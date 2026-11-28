@@ -25,15 +25,6 @@
   .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend i { width: 11px; height: 11px; display: inline-block; border-radius: 50%; }
-  .keys .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 44px); gap: 6px; }
-  .keys .pad [data-key="up"] { grid-column: 2; grid-row: 1; }
-  .keys .pad [data-key="left"] { grid-column: 1; grid-row: 2; }
-  .keys .pad [data-key="down"] { grid-column: 2; grid-row: 2; }
-  .keys .pad [data-key="right"] { grid-column: 3; grid-row: 2; }
-  .keys .pad button, .keys .run { padding: 0; min-width: 0; height: 44px; }
-  .keys .run { width: 80px; }
-  .keys button.down { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-  .keys p { margin: 0; flex: 1 1 260px; min-width: 0; }
 </style>
 </head>
 <body>
@@ -79,19 +70,12 @@
   </div>
 
   <div class="panel" id="panel" data-state="runner" aria-live="polite">
-    <p class="message"><b id="headline"></b> <span id="detail">Run from the child that is it.</span><span class="last" id="last"></span></p>
+    <p class="message"><b id="headline"></b> <span id="detail">Run from the child that is it.</span> <span class="last" id="last"></span></p>
     <span class="stamina" id="stamina" data-low="false">Stamina <span class="bar" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></span></span>
     <button class="main" id="go" type="button">New round</button>
   </div>
 
-  <div class="keys">
-    <div class="pad">
-      <button type="button" data-key="up" aria-label="Up">Up</button>
-      <button type="button" data-key="left" aria-label="Left">Left</button>
-      <button type="button" data-key="down" aria-label="Down">Down</button>
-      <button type="button" data-key="right" aria-label="Right">Right</button>
-    </div>
-    <button class="run" type="button" data-key="run">Run</button>
+  <div class="keys" id="keys">
     <p>Use the arrow keys or W, A, S and D to move. Hold Shift to run: running uses stamina, and the stamina comes back when you walk or stand.</p>
   </div>
   <p class="error" id="error" role="alert"></p>
@@ -140,7 +124,8 @@
 
     var headline = "", detail = "", state = more.you || "runner";
     var left = more.left + " seconds to the bell.";
-    if (more.phase === "over") {
+    over = more.phase === "over";
+    if (over) {
       state = more.won ? "won" : "lost";
       // In Freeze, the runners win or lose as a team.
       if (more.mode === "freeze") {
@@ -180,15 +165,16 @@
   // The trees are the rocks of the world: a crown of leaves on each, a
   // line of chalk around the yard, and a ring under you and under each
   // child that is it (the option beneath of Boids.scene).
-  function beneath(ctx, scale, height, c) {
+  var over = false;
+
+  function beneath(ctx, scale, height, c, now, sprites, view) {
     ctx.save();
     ctx.strokeStyle = c.panel; ctx.globalAlpha = 0.55; ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
     ctx.strokeRect(4 * scale, 4 * scale, 152 * scale, (height - 8) * scale);
     ctx.restore();
     trees.forEach(function (tree, n) {
       var x = tree[0] * scale, y = (height - tree[1]) * scale, r = tree[2] * scale;
-      ctx.save();
-      ctx.translate(x, y);
+      view.upright(x, y, function () {
       ctx.fillStyle = c.shade;
       ctx.beginPath(); ctx.ellipse(r * 0.25, r * 0.3, r * 1.25, r * 1.15, 0, 0, 2 * Math.PI); ctx.fill();
       ctx.fillStyle = c.leaf;
@@ -199,7 +185,7 @@
       ctx.beginPath(); ctx.arc(0, 0, r * 0.7, 0, 2 * Math.PI); ctx.fill();
       ctx.fillStyle = "rgba(255,255,255,0.16)";
       ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.4, 0, 2 * Math.PI); ctx.fill();
-      ctx.restore();
+      });
     });
     marks.forEach(function (mark) {
       ctx.save();
@@ -212,7 +198,9 @@
   }
 
   var scene = Boids.scene({
-    name: "tag-yard", canvas: el("field"), readings: el("readings"), source: el("source"),
+    name: "tag-yard", message: document.querySelector("#panel .message"),
+    keys: {into: el("keys"), pad: true, actions: [{key: "run", label: "Run", codes: ["ShiftLeft", "ShiftRight"]}], mirror: [{button: el("go"), when: function () { return over; }}]},
+    canvas: el("field"), readings: el("readings"), source: el("source"),
     beneath: beneath,
     onStart: function (header) { trees = header.rocks || []; },
     onMore: show,
@@ -224,37 +212,6 @@
     button.addEventListener("click", function () { scene.send({mode: button.getAttribute("data-mode")}); });
   });
 
-  // The keys of the person go to its child: a list of the keys that are down.
-  var down = {};
-  var codes = {
-    ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
-    ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down",
-    ShiftLeft: "run", ShiftRight: "run"
-  };
-  function send() { scene.send({keys: Object.keys(down)}); }
-  function set(name, on) {
-    if (!name || !!down[name] === on) { return; }
-    if (on) { down[name] = true; } else { delete down[name]; }
-    var button = document.querySelector('[data-key="' + name + '"]');
-    if (button) { button.classList.toggle("down", on); }
-    send();
-  }
-  window.addEventListener("keydown", function (event) {
-    var name = codes[event.code];
-    if (name && !event.target.closest("textarea, input, select")) { event.preventDefault(); set(name, true); }
-  });
-  window.addEventListener("keyup", function (event) { set(codes[event.code], false); });
-  // A window that loses the focus gets no keyup: the child stops.
-  window.addEventListener("blur", function () { Object.keys(down).forEach(function (name) { set(name, false); }); });
-  Array.prototype.forEach.call(document.querySelectorAll("[data-key]"), function (button) {
-    var name = button.getAttribute("data-key");
-    button.addEventListener("pointerdown", function (event) { event.preventDefault(); set(name, true); });
-    ["pointerup", "pointerleave", "pointercancel"].forEach(function (type) {
-      button.addEventListener(type, function () { set(name, false); });
-    });
-  });
-  // The child gets the keys again each second, while a key is down.
-  setInterval(function () { if (Object.keys(down).length > 0) { send(); } }, 1000);
 </script>
 </body>
 </html>
