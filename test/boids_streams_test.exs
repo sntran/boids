@@ -11,8 +11,9 @@ defmodule BoidsStreamsTest do
   #
   # A run of a corridor takes about 0.9 second, a run of a box 0.5 second
   # (two dimensions) or 1.3 second (three dimensions), and a run of the
-  # bridge 1.7 second. The runs of a test are done at the same time: the
-  # file takes about 7 seconds on a computer with 4 processors.
+  # bridge 1.7 second (30 boids) or 2.5 seconds (150 boids). The runs of a
+  # test are done at the same time: the file takes about 12 seconds on a
+  # computer with 4 processors.
   #
   # The runs use all the processors. The module is not async, so that
   # they do not slow the tests of the other modules that have a time
@@ -129,7 +130,7 @@ defmodule BoidsStreamsTest do
       (mean.(:west) - mean.(:east)) / width
     end
 
-    result = run(world, 120, lane, &:boids_vec.dist/2)
+    result = run(world, 120, lane, :cells)
     crossings = Enum.sum(for %{data: crossings} <- :boids.snapshot(world), do: crossings)
     :ok = :boids.stop_world(world)
     result |> Map.put(:crossings, crossings) |> Map.put(:lane, result.value)
@@ -169,16 +170,16 @@ defmodule BoidsStreamsTest do
     Map.put(result, :speed, result.value)
   end
 
-  # The scene of examples/bridge.exs with a bridge of 1 cell, for 120
-  # seconds: a land of 40 x 36 cells with a river (the rows 14 to 20) and
-  # a bridge (the column 19). 30 boids go from the nest to the food, and
-  # back. A field of the world for each end leads them, with a margin for
-  # the water. `walkable` is the option of the boids, and `seed` gives
+  # The scene of examples/bridge.exs with a bridge of 1 cell: a land of
+  # 40 x 36 cells with a river (the rows 14 to 20) and a bridge (the
+  # column 19). `count` boids go from the nest to the food, and back, for
+  # `seconds`. A field of the world for each end leads them, with a margin
+  # for the water. `walkable` is the option of the boids, and `seed` gives
   # their start: with 1, the start of the example.
   #
   # The result: the trips, the boids in the water (the mean of the
   # steps), the seconds that boids stood, and the near pairs.
-  defp bridge(walkable, rules, seed) do
+  defp bridge(walkable, rules, seed, count \\ 30, seconds \\ 120) do
     water? = fn {x, y} -> floor(y) in 14..20 and floor(x) != 19 end
     land = :boids_grid.new(size: {40, 36}, blocked: water?)
     {:ok, world} = :boids.start_world(%{bounds: {{0.0, 0.0}, {40.0, 36.0}}, cell_size: 2.0})
@@ -195,7 +196,7 @@ defmodule BoidsStreamsTest do
         end)
     }
 
-    for n <- 1..30 do
+    for n <- 1..count do
       carrier = %{
         pos: {16 + :rand.uniform() * 8, 2 + :rand.uniform() * 5},
         seed: (seed - 1) * 1000 + n,
@@ -210,7 +211,7 @@ defmodule BoidsStreamsTest do
     end
 
     wet = fn rows -> Enum.count(rows, fn %{pos: pos} -> water?.(pos) end) end
-    result = run(world, 120, wet, &:boids_vec.dist/2)
+    result = run(world, seconds, wet, :cells)
     trips = Enum.sum(for %{data: trips} <- :boids.snapshot(world), do: trips)
     :ok = :boids.stop_world(world)
     result |> Map.put(:trips, trips) |> Map.put(:wet, result.value)
@@ -227,7 +228,9 @@ defmodule BoidsStreamsTest do
   end
 
   # Steps of 0.1 second. After each step: the boids that stood for 3
-  # seconds or more, the near pairs, and a value of the scene.
+  # seconds or more, the near pairs, and a value of the scene. `dist` is
+  # the distance between two boids, or :cells for the distance in a scene
+  # with no wrap (a faster count of the same pairs).
   defp run(world, seconds, value, dist) do
     steps = seconds * 10
     zero = %{stood: 0, same: 0, opposite: 0, value: 0.0, slow: %{}}
@@ -242,7 +245,8 @@ defmodule BoidsStreamsTest do
             {id, if(:boids_vec.norm2(vel) < 0.16, do: Map.get(sums.slow, id, 0) + 1, else: 0)}
           end)
 
-        {same, opposite} = near(for(%{pos: pos, group: way} <- rows, do: {pos, way}), dist, 0, 0)
+        boids = for %{pos: pos, group: way} <- rows, do: {pos, way}
+        {same, opposite} = if dist == :cells, do: near_cells(boids), else: near(boids, dist, 0, 0)
 
         %{
           stood: sums.stood + Enum.count(slow, fn {_, count} -> count >= 30 end),
@@ -277,6 +281,25 @@ defmodule BoidsStreamsTest do
       end)
 
     near(rest, dist, same, opposite)
+  end
+
+  # The pairs of near/4 for a scene with no wrap: a boid that is near
+  # another boid is in a square of 0.35 beside the square of the other.
+  defp near_cells(boids) do
+    boids = Enum.with_index(boids)
+    square = fn {x, y} -> {floor(x / 0.35), floor(y / 0.35)} end
+    squares = Enum.group_by(boids, fn {{pos, _way}, _n} -> square.(pos) end)
+
+    for {{pos, way}, n} <- boids,
+        {i, j} = square.(pos),
+        di <- -1..1,
+        dj <- -1..1,
+        {{other, other_way}, m} <- Map.get(squares, {i + di, j + dj}, []),
+        m > n,
+        :boids_vec.dist(pos, other) < 0.35,
+        reduce: {0, 0} do
+      {same, opposite} -> if other_way == way, do: {same + 1, opposite}, else: {same, opposite + 1}
+    end
   end
 
   # The runs of the corridors, one time for all the tests.
@@ -397,6 +420,37 @@ defmodule BoidsStreamsTest do
       for default <- defaults, do: assert(default.opposite >= 300)
       trips = fn results -> Enum.sum(for %{trips: trips} <- results, do: trips) end
       assert trips.(pairs) >= 1.15 * trips.(defaults)
+    end
+  end
+
+  describe "two streams in a crowd on a bridge of 1 cell" do
+    # 150 boids for 60 seconds. With dodge for all the neighbors, the boids
+    # of the same stream are 75 % of its threats, and the two rules make
+    # about half of the trips of oncoming => false alone. The test has 3
+    # sets of seeds, and it compares the means.
+    test "with 150 boids, the two rules make most of the trips of oncoming => false alone, with few near pairs" do
+      runs =
+        together(
+          for seed <- 1..3, {name, rules} <- [alone: [@alone], pair: &pair/1] do
+            {{name, seed}, fn -> bridge({:named, :land}, rules, seed, 150, 60) end}
+          end
+        )
+
+      sum = fn name, key -> Enum.sum(for seed <- 1..3, do: Map.fetch!(runs[{name, seed}], key)) end
+      # For 20 sets of seeds: 170 to 187 trips with the option alone, and
+      # 126 to 154 with the two rules. For the means of each 3 of the 20
+      # sets, that is 70 to 85 %. With dodge for all the neighbors, it was
+      # 52 % (10 sets).
+      assert sum.(:pair, :trips) >= 0.65 * sum.(:alone, :trips)
+      # 13,566 to 15,215 near pairs of opposite boids with the option
+      # alone, and 715 to 1,128 with the two rules: 5.3 to 7.6 % for the
+      # means of each 3 sets.
+      assert sum.(:pair, :opposite) <= 0.1 * sum.(:alone, :opposite)
+
+      for seed <- 1..3 do
+        assert runs[{:pair, seed}].stood == 0
+        assert runs[{:pair, seed}].wet == 0
+      end
     end
   end
 
