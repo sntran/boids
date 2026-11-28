@@ -1,6 +1,7 @@
 defmodule BoidsStreamsTest do
   # Two streams of boids that go in opposite directions: the option
-  # oncoming of separation, with the rule dodge.
+  # oncoming of separation, with the rule dodge for the boids of the other
+  # stream.
   #
   # Each run has steps of 0.1 second with tick => manual, and a seed for
   # each boid: its result is always the same, and it does not change with
@@ -64,13 +65,26 @@ defmodule BoidsStreamsTest do
 
   @separation {:separation, 1.5, %{radius: 0.7}}
   @alone {:separation, 1.5, %{radius: 0.7, oncoming: false}}
-  # The two rules for two streams in a narrow way.
-  @pair [@alone, {:dodge, 4.0}]
   @body %{tick: :manual, max_speed: 4.0, max_force: 24.0, perception: 2.0}
+
+  # The two rules for two streams in a narrow way. The group of a boid is
+  # its stream, and dodge sees only the boids of the other stream.
+  defp pair(group), do: [@alone, {:dodge, 4.0, %{groups: [other(group)]}}]
+
+  defp other(:east), do: :west
+  defp other(:west), do: :east
+  defp other(:food), do: :nest
+  defp other(:nest), do: :food
+
+  # The rules of a run for a group: a list for all the groups, or a
+  # function of the group.
+  defp rules_for(rules, group) when is_function(rules, 1), do: rules.(group)
+  defp rules_for(rules, _group), do: rules
 
   # A corridor 40 long and `width` cells wide, with a hard limit at its
   # walls, for 120 seconds. 15 boids go to each end, and back. Each boid
-  # has the rule flow for its direction, and the rules `rules`.
+  # has the rule flow for its direction, and the rules `rules` (see
+  # rules_for/2).
   #
   # The result: the crossings (the arrivals at an end), the seconds that
   # boids stood (a speed less than 0.4 for 3 seconds or more), the near
@@ -85,8 +99,8 @@ defmodule BoidsStreamsTest do
     :rand.seed(:exsss, {1, 2, 3})
 
     ways = %{
-      east: [{:flow, 1.0, %{field: {1.0, 0.0}}} | rules],
-      west: [{:flow, 1.0, %{field: {-1.0, 0.0}}} | rules]
+      east: [{:flow, 1.0, %{field: {1.0, 0.0}}} | rules_for(rules, :east)],
+      west: [{:flow, 1.0, %{field: {-1.0, 0.0}}} | rules_for(rules, :west)]
     }
 
     for n <- 1..30 do
@@ -139,7 +153,7 @@ defmodule BoidsStreamsTest do
 
     for n <- 1..count do
       way = if rem(n, 2) == 0, do: :east, else: :west
-      rules = [{:flow, 1.0, %{field: fields[way]}} | rules]
+      rules = [{:flow, 1.0, %{field: fields[way]}} | rules_for(rules, way)]
       goer = %{pos: :boids_vec.random_in(min, max), seed: 1000 + n, group: way, rules: rules}
       {:ok, _} = :boids.add(world, Map.merge(@body, goer))
     end
@@ -175,7 +189,10 @@ defmodule BoidsStreamsTest do
 
     state = %{
       ends: %{food: {12.5, 29.5}, nest: {20.5, 4.5}},
-      rules: Map.new([:food, :nest], fn goal -> {goal, [{:flow, 1.0, %{field: {:named, goal}}} | rules]} end)
+      rules:
+        Map.new([:food, :nest], fn goal ->
+          {goal, [{:flow, 1.0, %{field: {:named, goal}}} | rules_for(rules, goal)]}
+        end)
     }
 
     for n <- 1..30 do
@@ -205,7 +222,7 @@ defmodule BoidsStreamsTest do
     together(
       default: fn -> box(dim, count, [@separation]) end,
       alone: fn -> box(dim, count, [@alone]) end,
-      pair: fn -> box(dim, count, @pair) end
+      pair: fn -> box(dim, count, &pair/1) end
     )
   end
 
@@ -271,10 +288,10 @@ defmodule BoidsStreamsTest do
       flow: fn -> corridor(1, []) end,
       default: fn -> corridor(1, [@separation]) end,
       alone: fn -> corridor(1, [@alone]) end,
-      pair: fn -> corridor(1, @pair) end,
+      pair: fn -> corridor(1, &pair/1) end,
       # The corridor of 2 cells.
       flow2: fn -> corridor(2, []) end,
-      pair2: fn -> corridor(2, @pair) end
+      pair2: fn -> corridor(2, &pair/1) end
     )
   end
 
@@ -295,20 +312,24 @@ defmodule BoidsStreamsTest do
            flow: flow,
            pair: pair
          } do
-      # 314 to 321 crossings: 95 % of flow only, or more.
+      # 311 to 319 crossings: 95 % of flow only, or more.
       assert pair.crossings >= 0.9 * flow.crossings
       assert pair.stood == 0
-      # 18 to 34 near pairs of opposite boids, and 9 to 28 of boids that
-      # go the same way.
+      # 16 to 36 near pairs of opposite boids, and 56 to 90 of boids that
+      # go the same way. dodge does not see the boids of the same stream,
+      # so they are nearer than when it saw them (9 to 28), but separation
+      # keeps them apart: 236 to 370 with no dodge, and 841 to 5,985 with
+      # flow only.
       assert pair.opposite <= 100
       assert pair.same <= 100
-      # 0.77 to 0.82: each stream is at its right wall.
+      # 0.77 to 0.81: each stream is at its right wall.
       assert pair.lane >= 0.5
     end
 
     test "the same in a way of 2 cells", %{flow2: flow, pair2: pair} do
-      # 313 to 321 crossings of 320 to 330, 12 to 44 near pairs of
-      # opposite boids, and a lane of 0.61 to 0.69.
+      # 309 to 320 crossings of 320 to 330, 17 to 32 near pairs of
+      # opposite boids, 47 to 62 of boids that go the same way, and a lane
+      # of 0.58 to 0.64.
       assert pair.crossings >= 0.9 * flow.crossings
       assert pair.stood == 0
       assert pair.opposite <= 100
@@ -326,7 +347,7 @@ defmodule BoidsStreamsTest do
       assert alone.stood == 0
       # But the boids of the two streams are as near as with no
       # separation: 1,356 to 1,631 near pairs, against 1,609 to 2,476
-      # with flow only, and 18 to 34 with dodge. There are no lanes.
+      # with flow only, and 16 to 36 with dodge. There are no lanes.
       assert alone.opposite > 0.5 * flow.opposite
       assert alone.opposite > 10 * pair.opposite
       assert abs(alone.lane) < 0.1
@@ -348,7 +369,7 @@ defmodule BoidsStreamsTest do
       runs =
         together(
           [{:flow, fn -> bridge(:all, [], 1) end}] ++
-            for seed <- 1..3, {name, rules} <- [default: [@separation], pair: @pair] do
+            for seed <- 1..3, {name, rules} <- [default: [@separation], pair: &pair/1] do
               {{name, seed}, fn -> bridge(limit, rules, seed) end}
             end
         )
@@ -360,19 +381,19 @@ defmodule BoidsStreamsTest do
       assert runs.flow.trips >= 200
 
       for pair <- pairs do
-        # For 12 sets of seeds: 141 to 153 trips, which is 67 to 73 % of
-        # flow only.
+        # For 10 sets of seeds: 149 to 150 trips, which is 71 % of flow
+        # only.
         assert pair.trips >= 0.55 * runs.flow.trips
         assert pair.stood == 0
         assert pair.wet == 0
-        # 14 to 34 near pairs of opposite boids.
+        # 4 to 21 near pairs of opposite boids.
         assert pair.opposite <= 100
       end
 
       # With separation as now: 443 to 877 near pairs of opposite boids,
-      # and 87 to 115 trips. The mean of 12 sets is 103.5 trips, and
-      # 146.5 with the two rules: 1.42 times. For the means of each 3 of
-      # the 12 sets, it is 1.30 times or more.
+      # and 87 to 115 trips. The mean of 10 sets is 103.0 trips, and
+      # 149.9 with the two rules: 1.46 times. For the means of each 3 of
+      # the 10 sets, it is 1.32 times or more.
       for default <- defaults, do: assert(default.opposite >= 300)
       trips = fn results -> Enum.sum(for %{trips: trips} <- results, do: trips) end
       assert trips.(pairs) >= 1.15 * trips.(defaults)
@@ -383,11 +404,12 @@ defmodule BoidsStreamsTest do
     test "in two dimensions, oncoming => false alone has more near pairs of opposite boids than the default" do
       %{default: default, alone: alone, pair: pair} = boxes(2, 30)
       # For 8 sets of seeds: 22 to 72 near pairs with separation as now,
-      # 196 to 420 with the option alone, and 0 to 3 with dodge too.
+      # and 196 to 420 with the option alone. For 12 sets: 0 to 3 with
+      # dodge too.
       assert alone.opposite >= 3 * default.opposite
       assert alone.opposite >= 100
       assert pair.opposite <= 10
-      # The speed with the two rules: 0.97 to 0.98 of the maximum speed.
+      # The speed with the two rules: 0.96 to 0.98 of the maximum speed.
       assert pair.speed >= 0.95
       for result <- [default, alone, pair], do: assert(result.stood == 0)
     end
@@ -395,7 +417,8 @@ defmodule BoidsStreamsTest do
     test "in three dimensions, the same" do
       %{default: default, alone: alone, pair: pair} = boxes(3, 60)
       # For 6 sets of seeds: 15 to 47 near pairs with separation as now,
-      # 106 to 206 with the option alone, and none with dodge too.
+      # and 106 to 206 with the option alone. For 12 sets: 0 to 2 with
+      # dodge too.
       assert alone.opposite >= 2 * default.opposite
       assert alone.opposite >= 50
       assert pair.opposite <= 5
