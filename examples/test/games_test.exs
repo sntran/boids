@@ -43,6 +43,72 @@ defmodule BoidsExamples.GamesTest do
     end
   end
 
+  test "each game page reads a point of the field with scene.toWorld, and draws all of the field in the scene" do
+    for game <- @games do
+      %{slug: slug} = game.info()
+      page = game.page()
+      assert page =~ ~s(<meta name="viewport" content="width=device-width, initial-scale=1">), slug
+      # scene.toWorld knows the size of the canvas and the box of the world.
+      refute page =~ "clientX - rect.left", "#{slug}: a point of the field with no scene.toWorld"
+      # A canvas over the field does not follow the canvas of the scene:
+      # the page draws with the options beneath and above.
+      refute page =~ ~r/<canvas[^>]*><\/canvas>\s*<canvas/, "#{slug}: a canvas over the field"
+    end
+  end
+
+  # The scene makes the keys of a game from data of the page (the option
+  # keys of Boids.scene): on a phone it changes an arrow of the screen to
+  # a direction of the world. The page has no key of its own.
+  test "the keys of each game come from data of its page" do
+    for game <- @games do
+      %{slug: slug} = game.info()
+      page = game.page()
+      refute page =~ ~r/<button[^>]*data-key=/, "#{slug}: a key in the markup of the page"
+      refute page =~ "keys: Object.keys(", "#{slug}: the page sends the keys itself"
+    end
+  end
+
+  # On a phone in portrait, the scene turns the world (examples/README.md,
+  # "On a phone"). A text that a page draws on the field has a top and a
+  # bottom: the page draws it with view.upright.
+  test "a text that a page draws on the field is upright" do
+    for game <- @games do
+      %{slug: slug} = game.info()
+
+      for [hook] <- Regex.scan(~r/function (?:beneath|above)\(.*?\n  \}\n/s, game.page()) do
+        if hook =~ ~r/\.(fillText|strokeText)\(/ do
+          assert hook =~ "view.upright(", "#{slug}: a text on the field with no view.upright"
+        end
+      end
+    end
+  end
+
+  # The right side of the world is the top of a phone in portrait.
+  test "a text of a game names a thing, not a direction" do
+    for game <- @games do
+      %{slug: slug, pitch: pitch, shows: shows} = game.info()
+
+      for text <- [game.page(), pitch, shows] do
+        refute text =~
+                 ~r/\b(on|to|from|at) the (right|left)\b|\b(right|left) (side|door)\b|\b(North|South|East|West) gate\b/,
+               "#{slug}: a text names a direction"
+      end
+    end
+  end
+
+  # On a phone the page is below the screen: the scene shows the message
+  # of the game on the field (the option message of Boids.scene).
+  test "a game with a message gives it to the scene" do
+    for game <- @games do
+      %{slug: slug} = game.info()
+      page = game.page()
+
+      if page =~ ~r/id="(message|status|result-text)"/ or page =~ ~s(class="message") do
+        assert page =~ ~r/Boids\.scene\(\{.*?\bmessage: /s, "#{slug}: the scene does not get the message of the game"
+      end
+    end
+  end
+
   test "the server gives the list, the page of each game, and moves the old addresses" do
     assert {200, _, body} = get("/showcases")
     for game <- @games, do: assert(body =~ game.info().title)
