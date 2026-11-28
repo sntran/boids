@@ -335,29 +335,29 @@ defmodule BoidsStreamsTest do
            flow: flow,
            pair: pair
          } do
-      # 311 to 319 crossings: 95 % of flow only, or more.
-      assert pair.crossings >= 0.9 * flow.crossings
+      # 313 to 320 crossings: 96 % of flow only, or more.
+      assert pair.crossings >= 0.93 * flow.crossings
       assert pair.stood == 0
-      # 16 to 36 near pairs of opposite boids, and 56 to 90 of boids that
+      # 15 to 42 near pairs of opposite boids, and 41 to 86 of boids that
       # go the same way. dodge does not see the boids of the same stream,
       # so they are nearer than when it saw them (9 to 28), but separation
       # keeps them apart: 236 to 370 with no dodge, and 841 to 5,985 with
       # flow only.
-      assert pair.opposite <= 100
+      assert pair.opposite <= 75
       assert pair.same <= 100
       # 0.77 to 0.81: each stream is at its right wall.
-      assert pair.lane >= 0.5
+      assert pair.lane >= 0.7
     end
 
     test "the same in a way of 2 cells", %{flow2: flow, pair2: pair} do
-      # 309 to 320 crossings of 320 to 330, 17 to 32 near pairs of
-      # opposite boids, 47 to 62 of boids that go the same way, and a lane
-      # of 0.58 to 0.64.
-      assert pair.crossings >= 0.9 * flow.crossings
+      # 313 to 323 crossings of 320 to 330 (96 % or more), 19 to 37 near
+      # pairs of opposite boids, 35 to 64 of boids that go the same way,
+      # and a lane of 0.60 to 0.64.
+      assert pair.crossings >= 0.93 * flow.crossings
       assert pair.stood == 0
-      assert pair.opposite <= 100
+      assert pair.opposite <= 75
       assert pair.same <= 100
-      assert pair.lane >= 0.5
+      assert pair.lane >= 0.55
     end
 
     test "with oncoming => false and no dodge, the two streams go through each other", %{
@@ -370,7 +370,7 @@ defmodule BoidsStreamsTest do
       assert alone.stood == 0
       # But the boids of the two streams are as near as with no
       # separation: 1,356 to 1,631 near pairs, against 1,609 to 2,476
-      # with flow only, and 16 to 36 with dodge. There are no lanes.
+      # with flow only, and 15 to 42 with dodge. There are no lanes.
       assert alone.opposite > 0.5 * flow.opposite
       assert alone.opposite > 10 * pair.opposite
       assert abs(alone.lane) < 0.1
@@ -404,30 +404,31 @@ defmodule BoidsStreamsTest do
       assert runs.flow.trips >= 200
 
       for pair <- pairs do
-        # For 10 sets of seeds: 149 to 150 trips, which is 71 % of flow
-        # only.
-        assert pair.trips >= 0.55 * runs.flow.trips
+        # For 10 sets of seeds: 151 to 159 trips, which is 72 to 76 % of
+        # flow only.
+        assert pair.trips >= 0.65 * runs.flow.trips
         assert pair.stood == 0
         assert pair.wet == 0
-        # 4 to 21 near pairs of opposite boids.
-        assert pair.opposite <= 100
+        # 7 to 25 near pairs of opposite boids.
+        assert pair.opposite <= 50
       end
 
       # With separation as now: 443 to 877 near pairs of opposite boids,
       # and 87 to 115 trips. The mean of 10 sets is 103.0 trips, and
-      # 149.9 with the two rules: 1.46 times. For the means of each 3 of
-      # the 10 sets, it is 1.32 times or more.
+      # 154.2 with the two rules: 1.50 times. For the means of each 3 of
+      # the 10 sets, it is 1.36 times or more.
       for default <- defaults, do: assert(default.opposite >= 300)
       trips = fn results -> Enum.sum(for %{trips: trips} <- results, do: trips) end
-      assert trips.(pairs) >= 1.15 * trips.(defaults)
+      assert trips.(pairs) >= 1.25 * trips.(defaults)
     end
   end
 
   describe "two streams in a crowd on a bridge of 1 cell" do
     # 150 boids for 60 seconds. With dodge for all the neighbors, the boids
-    # of the same stream are 75 % of its threats, and the two rules make
-    # about half of the trips of oncoming => false alone. The test has 3
-    # sets of seeds, and it compares the means.
+    # of the same stream are 75 % of its threats: the two rules make 78 %
+    # of the trips of oncoming => false alone (10 sets), and 52 % with the
+    # dodge that braked. The test has 3 sets of seeds, and it compares the
+    # means.
     test "with 150 boids, the two rules make most of the trips of oncoming => false alone, with few near pairs" do
       runs =
         together(
@@ -438,13 +439,12 @@ defmodule BoidsStreamsTest do
 
       sum = fn name, key -> Enum.sum(for seed <- 1..3, do: Map.fetch!(runs[{name, seed}], key)) end
       # For 20 sets of seeds: 170 to 187 trips with the option alone, and
-      # 126 to 154 with the two rules. For the means of each 3 of the 20
-      # sets, that is 70 to 85 %. With dodge for all the neighbors, it was
-      # 52 % (10 sets).
-      assert sum.(:pair, :trips) >= 0.65 * sum.(:alone, :trips)
+      # 161 to 174 with the two rules. For the means of each 3 of the 20
+      # sets, that is 89 to 97 % (70 to 85 % with the dodge that braked).
+      assert sum.(:pair, :trips) >= 0.85 * sum.(:alone, :trips)
       # 13,566 to 15,215 near pairs of opposite boids with the option
-      # alone, and 715 to 1,128 with the two rules: 5.3 to 7.6 % for the
-      # means of each 3 sets.
+      # alone, and 1,015 to 1,373 with the two rules: 7.1 to 9.3 % for the
+      # means of each 3 sets (with a dodge that braked: 5.3 to 7.6 %).
       assert sum.(:pair, :opposite) <= 0.1 * sum.(:alone, :opposite)
 
       for seed <- 1..3 do
