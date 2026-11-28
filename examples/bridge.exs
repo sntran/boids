@@ -79,7 +79,7 @@ defmodule Carrier do
     # The group of a boid is its goal, thus its stream. dodge sees only the
     # boids of the other stream: in a crowd, the boids of its own stream
     # are 75 % of the threats of dodge, and each of them pushes the boid to
-    # a side. With 150 boids, that halves the trips.
+    # a side. With 150 boids, that costs 15 % of the trips.
     dodge = {:dodge, 4.0, %{groups: [other(goal)]}}
 
     case mode do
