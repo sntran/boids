@@ -618,6 +618,14 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   boid to a side. With 150 boids on a bridge of 1 cell, the boids of
   the same stream are 75 % of the threats of `dodge`, and the two
   streams make half of the trips.
+- **Leave a group that stands or waits out of the `groups` of
+  `dodge`.** A boid that stands is a threat in each step to each boid
+  that comes near it, so `dodge` pushes each of them to a side, and
+  they do not get past it. In the scene of a game (a long bridge with a
+  neck of 1 cell, and 200 boids that wait at the far end; 60 s, the
+  mean of 10 seeds), 150 carriers make 43 trips with `groups =>
+  [Other]`, and 5 with `groups => [Other, waiting]`. With no `dodge`,
+  they make 144. With 30 carriers (2 seeds): 29, 2.5 and 34.5.
 - **The two rules are necessary to keep the streams apart.**
   `oncoming => false` with no `dodge` lets the two streams go through
   each other: the boids of the two streams are then as near to each
