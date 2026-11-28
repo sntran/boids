@@ -428,7 +428,7 @@ then loses against them after a split.
 | Action | When it can occur | In the code |
 |---|---|---|
 | `Change(n, k, v, d)` | A user changes the fact of the key `k` on the node `n`. The counter of the version is the largest counter that `n` knows, plus the step `d`. The world of `n` sends the fact to its peers. | the call `{set, Key, Value, Ack}` in `boids_world` |
-| `Learn(x)` | A fact comes to its node. The node takes it only when its version is larger than the version that the node has: the counter first, then the node. | `learn/2`, for the messages `{fact, Fact, Ack}` and `{facts, Facts}` |
+| `Learn(x)` | A fact comes to its node. The node takes it only when its version is larger than the version that the node has: the counter first, then the node. | `learn/2`, for the messages `{fact, Fact, Ack}`, `{facts, Facts}` and `{facts, Facts, Ack}`, and for the call `{merge, Facts, Ack}` |
 | `Split(n, m)` | The connection between two nodes ends. The messages between them are lost, and each of the two has one peer less. | the event `leave` of `pg` |
 | `Heal(n, m)` | The two nodes have a connection again. | |
 | `Join(n, m)` | The node `n` sees the node `m`: it sends all its facts and its marks to `m`, and `m` is one of its peers. | the event `join` of `pg` |
@@ -471,6 +471,46 @@ that time.
 The process that asks for a change waits for the answers of the other
 nodes (`boids_world:set/3`). The model does not have this wait: it
 changes nothing in the facts. No world waits for another world.
+
+A world can get facts with their versions from a save
+(`boids_world:merge/2`, which `boids:import/2` uses). The model has no
+action for this, because it is not a new flow. For the nodes, the facts
+of a save are facts that were on their way for a long time. The node
+that gets them takes each of them with `Learn`, and sends them to its
+peers, as a node that comes to the world does (`Join`). So `Same` holds
+for them as for each other fact. `NoReturn` has the limit of
+`MCFactsEarly.cfg`: a save that is older than the time of a mark can
+bring back a fact that the world removed, because the world dropped the
+mark of that removal.
+
+### The save and the load of a world have no specification
+
+`boids:export/1` and `boids:import/2` make no new flow. Each part of
+them is a part of a flow that has a specification, or it has one writer
+only.
+
+- An export is a read. Each boid answers the request of the export
+  between two of its steps, as it answers `boids:boid/2`: its process
+  handles one message at a time. The export writes nothing. As
+  `boids:snapshot/1`, it is not of one moment in a world with a clock.
+- A boid of a save starts as a new boid. Its process joins the world
+  with the action `Join` of `Members.tla`, which refuses an id that is
+  in the world. The boid made no move from node to node, as a boid of
+  `boids:add/2`: `Move.tla` and `MoveMany.tla` have nothing new. The
+  relations come after the boids, with `boids:relate/4`.
+- The facts of a save are facts with versions: see `Facts.tla` above.
+- The order of `boids:snapshot/1` is a number in the row of a boid. Only
+  the process of the world gives the number, in the join of the boid.
+  The process of the boid copies it at each write of its row. The
+  number is not in the copy of the row in the grid, so `Space.tla` does
+  not change. A boid that moves to another node takes the number with
+  it, as it takes its state: `Move.tla` does not have the state of a
+  boid.
+
+The result of a run with a save and a load is a behavior of the code,
+not an order of processes: the tests check it
+(`test/boids_save_test.exs`). 100 steps, a save, a load into a new
+world and 100 steps give the same rows as 200 steps.
 
 ## The replay: the code against the specification
 
@@ -586,6 +626,12 @@ join, the process of the row stopped, or not. The result is `:ok`,
 - In `Facts.tla`, a mark goes only when each node took it. In the code,
   a mark goes after a time (`boids:mark_time/0`): see the limit of
   `MCFactsEarly.cfg`.
+- `Facts.tla` has no save. The facts of a save have the versions of
+  another run of the world (`boids_world:merge/2`). They are facts as
+  the others while each version is the version of one change only. A
+  counter is the time of the system in microseconds, so two changes with
+  one version need a node with the same name and a clock that went back
+  to the same microsecond.
 - In `Kept.tla`, the boids keep one row. In the code, a boid can keep
   more than one grid and more than one field: it reads the number of
   the changes one time, and then one row for each name. `Kept.tla` has
