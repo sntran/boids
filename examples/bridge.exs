@@ -25,6 +25,7 @@
 #              narrow way: separation does not see a boid that comes from
 #              the front (oncoming => false), and dodge moves each boid to
 #              a side of a boid that comes to it.
+#   pass     - as "streams", with no dodge.
 #
 # The result: the trips, the steps that a boid ended in the water, the
 # seconds that boids stood (a speed less than 0.4 for 3 s or more), and
@@ -61,7 +62,7 @@ defmodule Carrier do
        max_speed: 4.0,
        max_force: 24.0,
        perception: 2.0,
-       walkable: if(mode in ["walkable", "walls", "streams"], do: {:named, :land}, else: :all),
+       walkable: if(mode in ["walkable", "walls", "streams", "pass"], do: {:named, :land}, else: :all),
        group: :food,
        rules: rules(:food),
        data: %{trips: 0},
@@ -80,6 +81,7 @@ defmodule Carrier do
       "ways" -> flow ++ [{:separation, 1.5, %{radius: 0.7, groups: [goal]}}]
       "walls" -> flow ++ [{:separation, 1.5, %{radius: 0.7}}, {:walls, 1.0}]
       "streams" -> flow ++ [{:separation, 1.5, %{radius: 0.7, oncoming: false}}, {:dodge, 4.0}]
+      "pass" -> flow ++ [{:separation, 1.5, %{radius: 0.7, oncoming: false}}]
       _ -> flow ++ [{:separation, 1.5, %{radius: 0.7}}]
     end
   end
