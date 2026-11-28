@@ -41,7 +41,7 @@ decides and acts.
 | `cruise` | keeps a speed |
 | `leader` | stays behind a leader, and moves out of its way |
 | `dodge` | moves away from a neighbor that will come too near |
-| `flow` | moves in the direction of a field |
+| `flow` | moves in the direction of a field: to a goal around the walls (`boids_field`) |
 | `walls` | moves away from the walls of its grid |
 | a function of yours | gets the force that the function gives |
 
@@ -483,8 +483,95 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
 
 `examples/bridge.exs` measures boids that carry things across a river on
 a narrow bridge: `mix run examples/bridge.exs walkable 1`. With
-`separation` and no limit, 29 % of the steps of the boids end in the
-water. With the option `walkable`, none does.
+`separation` and no limit, 21 % of the steps of the boids end in the
+water (the mean of 10 runs). With the option `walkable`, none does.
+
+## The ways of a world
+
+The rule `seek` goes straight to a target, through the walls. A field
+of directions (`boids_field`) has, for each place of a grid, the
+direction of the shortest way to a goal, around the walls. One field
+leads all the boids that go to the same goal, so its cost does not
+change with the number of the boids.
+
+```erlang
+%% A land of 40 x 30 with a wall, and a door of two cells in the wall.
+Land = boids_grid:new(#{
+    size => {40, 30},
+    blocked => [{20, J} || J <- lists:seq(0, 29), J =/= 14, J =/= 15]
+}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 30}}, defaults => #{walkable => {named, land}}}),
+ok = boids:set_grid(World, land, Land),
+%% The ways to the cell {35, 5}, at the other side of the wall. With the
+%% margin, a way keeps away from the wall where it has room.
+ok = boids:set_field(World, exit, boids_field:new(Land, [{35, 5}], #{margin => [3, 2]})),
+{ok, _People} = boids:populate(World, 30, #{
+    area => {{2, 2}, {15, 28}},
+    rules => [{flow, 1.0, #{field => {named, exit}}}, {separation, 1.5, #{radius => 0.7}}]
+}),
+%% The door closes, and another door opens: new walls, and new ways.
+Closed = boids_grid:set_cost(Land, [{20, 14}, {20, 15}], blocked),
+Land2 = boids_grid:set_cost(Closed, [{20, 3}, {20, 4}], 1),
+ok = boids:set_grid(World, land, Land2),
+ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => [3, 2]})).
+```
+
+- **A field comes from a grid and its goals:** `boids_field:new(Grid,
+  Goals)`, with one goal cell or more. With more than one goal, each
+  place has the way to the goal that costs the least: all the exits of
+  a house, or all the cells of a region.
+- **The world keeps fields by name,** as it keeps grids:
+  `boids:set_field/3`, `boids:remove_field/2`, `boids:field/2`. The rule
+  `{flow, Weight, #{field => {named, Name}}}` reads the field. There is
+  one copy of a field for all the boids of a node. A boid keeps the
+  field that it read, and reads it again only after a change.
+- **On several nodes, each node has all the fields.** A field is a fact
+  of the world, as a grid: a change is for all the nodes, a node that
+  comes later gets the fields, and after a split of the network the
+  last change of a field wins on all the nodes (see "A world on several
+  nodes"). A boid that moves to another node goes on to its goal there.
+- **A new field for the same name changes the ways** for all the boids,
+  from their next step: after a door opens, or when the goal moves. The
+  calculation is not in the process of the world: `boids_field:new/2`
+  runs in the process that calls it, so a large field does not stop the
+  world.
+- **The directions are at each angle.** A search from cell to cell gives
+  only 8 directions, and all the boids then go on the same 8 lines. The
+  library solves the eikonal equation on the grid. In the measurements,
+  the ways of a field are 1 to 2 % longer than the shortest ways, and
+  the ways of a search of 8 directions are 5 to 6 % longer
+  ([`docs/fields.md`](https://github.com/sntran/boids/blob/main/docs/fields.md)).
+- **Near a wall, the direction goes to the center of the next cell.**
+  A boid keeps half a cell from a wall where it can, it goes around a
+  corner and not across it, and it stays in the middle of a narrow way.
+- **A cell has a cost** (`boids_grid`): a way goes around a swamp when
+  that costs less.
+- **The option `margin` keeps the ways away from the walls.** The
+  shortest way goes along the walls and around the corners with no
+  distance from them, and the boids of all the directions come to the
+  same corners. With `#{margin => [3, 2]}`, the cost of an open cell at
+  1 cell from a wall is multiplied by 3, and at 2 cells by 2 (the
+  distance is in 8 directions, and the sides of the grid are walls). A
+  way then keeps away from the walls where it has room, and goes
+  through a door of one cell as before. In a measurement, the ways are
+  4.5 % longer on average. `examples/bridge.exs` has this margin for
+  its water.
+- **`boids_field:distance/2`** gives the cost of the way from a place to
+  its goal, or `infinity` for a place with no way. A way across one
+  cell with the cost 1 costs 1. It is not exactly the cost of the
+  shortest way: in the measurements it is 0 to 8 % more. With a
+  margin, the cost has the margin in it.
+- **`boids_field:path/2`** gives the points of the way from a place to
+  its goal: for one boid with the rule `follow`, for a picture, or for
+  the length of a way.
+- **A field does not limit a boid.** Another force can push a boid
+  into a wall, or out of the grid. There, `boids_field:direction/2`
+  goes to the nearest open cell with a way (at 3 cells or less), so the
+  boid comes back. For a hard limit, use the option `walkable` with the
+  same grid, as in the example.
+- A grid of 200 x 200 cells gives a field in about 40 milliseconds, and
+  a field is 6 bytes for each cell. A read of a direction takes 0.3
+  microsecond.
 
 ## The time
 
@@ -598,11 +685,13 @@ world on one node has no border and sends no message.
   `count/1`, `flocks/2`, `graph/2` and `step/2` give the result for
   the boids of all the nodes, from each node. With a last argument
   `local`, they are about the boids of this node only.
-- **The obstacles, the scale of the time and the grids are on all the
-  nodes.** `set_obstacle/4`, `remove_obstacle/2`, `set_time_scale/2`,
-  `set_grid/3` and `remove_grid/2` change the world on each node: a
-  rock is a rock for each boid, a wall is a wall on each node, and the
-  scale 0 stops all the world. A node that comes later gets them.
+- **The obstacles, the scale of the time, the grids and the fields are
+  on all the nodes.** `set_obstacle/4`, `remove_obstacle/2`,
+  `set_time_scale/2`, `set_grid/3`, `remove_grid/2`, `set_field/3` and
+  `remove_field/2` change the world on each node: a rock is a rock for
+  each boid, a wall is a wall on each node, a way is the same way on
+  each node, and the scale 0 stops all the world. A node that comes
+  later gets them.
 
 ```erlang
 %% From each node, for a boid on each node.
@@ -623,20 +712,27 @@ What changes for your code:
 - `step/2` does not wait for a node that has no connection: it makes
   the step on the other nodes.
 - `set_obstacle/4`, `remove_obstacle/2`, `set_time_scale/2`,
-  `set_grid/3` and `remove_grid/2` change the world on all its nodes.
+  `set_grid/3`, `remove_grid/2`, `set_field/3` and `remove_field/2`
+  change the world on all its nodes.
   When the result is `ok`, each node that has a connection to this node
   has the change. With no answer of a node in the time limit, the
   result is `{error, timeout}`: this node has the change, and that node
   gets it later. These functions have no form for one node only: all
-  the nodes must have the same obstacles, the same scale of the time
-  and the same grids.
-- `obstacles/1` and `grid/2` read the tables of this node, with no
-  message. Each node has all the obstacles and all the grids, so there
-  is no `obstacles(World, local)`.
+  the nodes must have the same obstacles, the same scale of the time,
+  the same grids and the same fields.
+- `obstacles/1`, `grid/2` and `field/2` read the tables of this node,
+  with no message. Each node has all the obstacles, all the grids and
+  all the fields, so there is no `obstacles(World, local)`.
 - A boid with the option `walkable` that moves to another node finds
   the same walls there: the option goes with the boid, and the grid is
   on each node. `set_grid/3` sends the grid to each node (320 KB for
   200 x 200 cells), and a node that comes later gets all the grids.
+- A boid with the rule `flow` and a field of the world that moves to
+  another node goes on to its goal there: the rule goes with the boid,
+  and the field is on each node. `set_field/3` sends the field to each
+  node (234 KB for 200 x 200 cells), and a node that comes later gets
+  all the fields. Make a field one time for all the nodes, on one node:
+  `boids_field:new/2` is not a part of the world.
 - The id of a boid is not its process. In a callback, the function
   `lookup` of `Seen` gives the row of a neighbor, with its process:
   `{ok, #{pid := Pid}} = (maps:get(lookup, Seen))(Id)`.
@@ -687,8 +783,8 @@ The move is safe when the network has faults:
   that no move, no split and no decision loses a boid, and that a boid
   has one process when all the nodes have a connection again.
 
-The obstacles, the scale of the time and the grids (the facts of a
-world) are safe when the network has faults too:
+The obstacles, the scale of the time, the grids and the fields (the
+facts of a world) are safe when the network has faults too:
 
 - **The last change wins: by the clocks of the computers when they
   agree, and in each case all the nodes get the same value.** Each
@@ -764,13 +860,15 @@ of the relations, and writes the relations of each boid to a table that
 the boids read.
 
 The process of the world is also the only process that writes the
-facts of the world: the obstacles, the scale of the time and the grids.
-`boids:set_obstacle/4`, `boids:remove_obstacle/2`,
-`boids:set_time_scale/2`, `boids:set_grid/3` and `boids:remove_grid/2`
-send it one message, and it makes one change after the other. The boids
-read these facts from its tables, with no message. A grid is large, so
-a boid keeps the grid that it read: the world counts the changes of its
-grids, and a boid reads a grid again only when that number changed.
+facts of the world: the obstacles, the scale of the time, the grids and
+the fields. `boids:set_obstacle/4`, `boids:remove_obstacle/2`,
+`boids:set_time_scale/2`, `boids:set_grid/3`, `boids:remove_grid/2`,
+`boids:set_field/3` and `boids:remove_field/2` send it one message, and
+it makes one change after the other. The boids read these facts from
+its tables, with no message. A grid and a field are large, so a boid
+keeps the grids and the fields that it read: the world counts the
+changes of its grids and fields, and a boid reads them again only when
+that number changed.
 
 A boid reads the rows while the other boids write them. Thus the
 neighbors that it sees are not all of the same moment, as for a bird.
@@ -780,13 +878,14 @@ neighbors that it sees are not all of the same moment, as for a bird.
 
 The flows where the order of the processes can change the result have a
 specification in TLA+ (`specs/`): the members of a world, a write
-against a read of the world, the step in two parts, the move of a
-boid to another node, the obstacles, the scale of the time and the
-grids on several nodes, and the grid that a boid keeps. The tests
-check a small model of each one, and fault models that must fail, with
-the native checker of [Accord](https://github.com/sntran/accord). They
-also replay the messages of the process of a real world as a
-behavior of `specs/Members.tla`. See [`docs/specs.md`](docs/specs.md).
+against a read of the world, the step in two parts, the move of a boid
+to another node, the obstacles, the scale of the time, the grids and the
+fields on several nodes, and the grid or the field that a boid keeps.
+The tests check a small model of each one, and fault models that must
+fail, with the native checker of
+[Accord](https://github.com/sntran/accord). They also replay the
+messages of the process of a real world as a behavior of
+`specs/Members.tla`. See [`docs/specs.md`](docs/specs.md).
 
 ## The speed
 
@@ -871,7 +970,21 @@ obstacle.
   world"). There are no polygons: a shape that is not made of cells
   becomes cells when the grid is made (`boids_grid:new/1` with a
   function).
-- A grid has two dimensions: a world of three dimensions has no walls.
+- A grid has two dimensions: a world of three dimensions has no walls,
+  and no fields of directions.
+- A field of directions (see "The ways of a world") is for a grid of
+  some hundred cells on each side: a field of 1,000 x 1,000 cells takes
+  more than one second. There are no tiles for very large maps, and no
+  repair of a field after a small change of the grid: a new field is a
+  new calculation.
+- A field does not know where the boids are. The boids of two
+  directions go on the same shortest way, and they are in the way of
+  each other in a narrow place.
+- The costs of a field are for regions, not for single cells: the
+  calculation uses the 4 cells beside a cell. Where the cost changes
+  much from each cell to the next (a checkerboard), the values of the
+  field are 2 to 4 times the cost of the best way, and the directions
+  are not the directions of that way (`docs/fields.md`).
 - The world does not move a boid when a grid changes. A boid in a cell
   that became blocked goes to the nearest walkable place at its next
   step: with `tick => manual`, at the next `boids:step/2`.
