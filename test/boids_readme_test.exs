@@ -296,8 +296,8 @@ defmodule BoidsReadmeTest do
       :ok = :boids.set_grid(world, :way, way)
       :rand.seed(:exsss, {1, 2, 3})
       people = %{max_speed: 4, max_force: 24, perception: 2, tick: :manual}
-      east = %{group: :east, seed: 100, rules: [{:flow, 1.0, %{field: {1, 0}}} | streams]}
-      west = %{group: :west, seed: 200, rules: [{:flow, 1.0, %{field: {-1, 0}}} | streams]}
+      east = %{group: :east, seed: 100, rules: [{:flow, 1.0, %{field: {1, 0}}} | streams.(:west)]}
+      west = %{group: :west, seed: 200, rules: [{:flow, 1.0, %{field: {-1, 0}}} | streams.(:east)]}
       {:ok, _} = :boids.populate(world, 15, Map.merge(people, east))
       {:ok, _} = :boids.populate(world, 15, Map.merge(people, west))
 
@@ -336,15 +336,15 @@ defmodule BoidsReadmeTest do
     # The two rules: the two streams go at their full speed, each along
     # the wall at its right, and no boid touches a boid of the other
     # stream.
-    streams = [{:separation, 1.5, %{radius: 0.7, oncoming: false}}, {:dodge, 4.0}]
-    together = run.(streams)
+    separation = {:separation, 1.5, %{radius: 0.7, oncoming: false}}
+    together = run.(fn other -> [separation, {:dodge, 4.0, %{groups: [other]}}] end)
     assert together.speed > 0.95
     assert together.apart > 1.5
     assert together.near == 0
 
     # With oncoming => false and no dodge, the two streams go through
     # each other.
-    through = run.([hd(streams)])
+    through = run.(fn _ -> [separation] end)
     assert through.speed > 0.95
     assert abs(through.apart) < 0.5
     assert through.near > 100

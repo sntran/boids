@@ -72,6 +72,14 @@ The first version. It needs Erlang/OTP 29.
   `examples/bridge.exs` has the two rules as its mode `streams`. Its
   result has the near pairs of boids that go opposite ways, and it has
   an argument for the seed.
+- In a crowd, `dodge` sees only the boids of the other stream: the
+  README and the mode `streams` of `examples/bridge.exs` give it
+  `groups => [Other]`. With all the neighbors, the boids of the same
+  stream are 75 % of its threats with 150 boids, and the two streams
+  make half of the trips. With the option, they make 80 % of the trips
+  of `separation` with `oncoming => false` alone on a bridge of 1 cell,
+  with 6 % of its near pairs. `examples/bridge.exs` has the mode
+  `pass`: the two streams with no `dodge`.
 - `Seen` has the key `grids`: the grids that the boid uses, by their
   names. A boid keeps the grid that it read, and reads it again only
   after a change of a grid of its world (`specs/Kept.tla`).
