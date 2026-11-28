@@ -611,21 +611,28 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   the two touch. When the two will be at the same point, each of them
   goes to its right. Between walls, the two streams thus make two
   lanes, as the people on a road.
+- **`dodge` steers, and does not brake.** Its force has no part against
+  the velocity of the boid. In a narrow way, a boid that brakes for each
+  boid that comes stops the boids behind it, and the streams make
+  queues.
 - **`dodge` with `groups => [Other]`** sees only the boids of the other
   stream. With no option `groups`, it sees all the neighbors. In a
   crowd, a boid of the same stream is then a threat too (a slower boid
   in front, or a boid that a push turned), and each threat pushes the
   boid to a side. With 150 boids on a bridge of 1 cell, the boids of
   the same stream are 75 % of the threats of `dodge`, and the two
-  streams make half of the trips.
+  streams make 78 % of the trips of `pass` (below), against 93 % with
+  `groups`.
 - **Leave a group that stands or waits out of the `groups` of
   `dodge`.** A boid that stands is a threat in each step to each boid
-  that comes near it, so `dodge` pushes each of them to a side, and
-  they do not get past it. In the scene of a game (a long bridge with a
-  neck of 1 cell, and 200 boids that wait at the far end; 60 s, the
-  mean of 10 seeds), 150 carriers make 43 trips with `groups =>
-  [Other]`, and 5 with `groups => [Other, waiting]`. With no `dodge`,
-  they make 144. With 30 carriers (2 seeds): 29, 2.5 and 34.5.
+  that comes near it, so `dodge` pushes each of them to a side. In the
+  scene of a game (a long bridge with a neck of 1 cell, and 200 boids
+  that wait at the far end; 60 s, the mean of 10 seeds), 150 carriers
+  make 69 trips with `groups => [Other]`, and 22 with `groups =>
+  [Other, waiting]`. With no `dodge`, they make 144. With 30 carriers
+  (2 seeds): 29.5, 11 and 34.5. With 150 carriers, the queues at the
+  neck stay: in that scene, `dodge` keeps the streams apart (19 % of
+  the near pairs of no `dodge`) for half of the trips.
 - **The two rules are necessary to keep the streams apart.**
   `oncoming => false` with no `dodge` lets the two streams go through
   each other: the boids of the two streams are then as near to each
@@ -634,21 +641,21 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   gives the most trips.
 - **The weight of `dodge` is the trade-off between trips and near pairs
   in a crowd.** With 150 boids on the bridge of 1 cell, the weight 4
-  gives 80 % of the trips of `oncoming => false` alone, with 6 % of its
-  near pairs. The weight 2 gives 83 % of the trips, with 22 % of the
+  gives 93 % of the trips of `oncoming => false` alone, with 8 % of its
+  near pairs. The weight 2 gives 95 % of the trips, with 24 % of the
   near pairs. With 30 boids in the corridors below, the weight 2 has up
-  to 116 near pairs (the weight 4: 36), and lanes of 0.46 (the weight
-  4: 0.58).
+  to 111 near pairs (the weight 4: 42), and lanes of 0.46 (the weight
+  4: 0.60).
 - **In three dimensions,** the option is the same. There is no right
   there: `dodge` gives the same side to all the boids that go one way
   (`boids_steer:dodge/4`).
 
 In a corridor of 40 x 1 with walls, 30 boids that go from end to end
 make 19 to 131 crossings in 120 seconds with `separation` and the
-default of the option, and 311 to 319 with the two rules. With no
+default of the option, and 313 to 320 with the two rules. With no
 `separation`, they make 320 to 330. In the steps of that time, the
-pairs of boids of the two streams that are nearer than 0.35 are 16 to
-36 with the two rules, and 1,356 to 1,631 with `oncoming => false` and
+pairs of boids of the two streams that are nearer than 0.35 are 15 to
+42 with the two rules, and 1,356 to 1,631 with `oncoming => false` and
 no `dodge`.
 
 `examples/bridge.exs` has the two rules as its mode `streams`: boids
@@ -664,12 +671,13 @@ percent of `pass`.
 
 | Bridge | Boids, seconds | `pass`: trips, near pairs | `streams` | `dodge` for all the neighbors | `walkable` |
 |---|---|---|---|---|---|
-| 1 cell | 30, 120 | 187 (1), 3,119 (132) | 80 %, 0.3 % | 78 %, 0.7 % | 55 %, 18 % |
-| 2 cells | 30, 120 | 187 (1), 1,500 (45) | 93 %, 0.8 % | 95 %, 0.4 % | 77 %, 35 % |
-| 1 cell | 150, 60 | 180 (5), 14,276 (456) | 80 %, 6 % | 52 %, 15 % | 32 %, 19 % |
-| 2 cells | 150, 60 | 255 (3), 11,970 (168) | 72 %, 5 % | 64 %, 12 % | 35 %, 24 % |
+| 1 cell | 30, 120 | 187 (1), 3,119 (132) | 82 %, 0.5 % | 83 %, 0.7 % | 55 %, 18 % |
+| 2 cells | 30, 120 | 187 (1), 1,500 (45) | 96 %, 0.5 % | 96 %, 0.6 % | 77 %, 35 % |
+| 1 cell | 150, 60 | 180 (5), 14,276 (456) | 93 %, 8 % | 78 %, 10 % | 32 %, 19 % |
+| 2 cells | 150, 60 | 255 (3), 11,970 (168) | 80 %, 6 % | 83 %, 9 % | 35 %, 24 % |
 
-With the two rules, no boid stands.
+With the two rules, a boid stood for 0.8 s in 1 of 20 runs of 150 boids
+on the bridge of 1 cell. In the other runs, no boid stands.
 
 ## The time
 

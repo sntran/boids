@@ -364,8 +364,8 @@ nearest open cell is the cell that the boid came from in most cases.
   the rules for neighbors: `separation` with `oncoming => false`, and
   `dodge` for the boids of the other stream (see "Two streams in a
   narrow way" in the README). The mode `streams` of the example has
-  them: with 30 boids on the bridge of 1 cell, 150 (0) trips against
-  103 (10) for `walkable`, and on the bridge of 2 cells, 175 (3)
+  them: with 30 boids on the bridge of 1 cell, 154 (3) trips against
+  103 (10) for `walkable`, and on the bridge of 2 cells, 179 (2)
   against 143 (3).
 - **The margin changes which way costs the least.** With `[3, 2]`, a
   cell of a way that is 1 or 2 cells wide costs 3 times the cost of a
