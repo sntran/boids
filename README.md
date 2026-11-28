@@ -582,7 +582,8 @@ When two streams of boids go in opposite directions through a narrow
 way (a bridge, a door, a corridor), `separation` pushes each boid back
 from the boids that come to it, and the two streams stop each other.
 Use these two rules together: `separation` with `oncoming => false`,
-and `dodge`.
+and `dodge` for the boids of the other stream. The group of a boid is
+its stream.
 
 ```erlang
 %% A way of 40 x 2 between two walls. With wrap, it has no end: a boid
@@ -594,10 +595,11 @@ Way = boids_grid:from_rows([
 ], #{cell_size => 2.0}),
 {ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 6}}, wrap => true, defaults => #{walkable => {named, way}}}),
 ok = boids:set_grid(World, way, Way),
-Streams = [{separation, 1.5, #{radius => 0.7, oncoming => false}}, {dodge, 4.0}],
+%% The two rules for a stream, with the group of the other stream.
+Streams = fun(Other) -> [{separation, 1.5, #{radius => 0.7, oncoming => false}}, {dodge, 4.0, #{groups => [Other]}}] end,
 People = #{max_speed => 4, max_force => 24, perception => 2},
-{ok, _East} = boids:populate(World, 15, People#{group => east, rules => [{flow, 1.0, #{field => {1, 0}}} | Streams]}),
-{ok, _West} = boids:populate(World, 15, People#{group => west, rules => [{flow, 1.0, #{field => {-1, 0}}} | Streams]}).
+{ok, _East} = boids:populate(World, 15, People#{group => east, rules => [{flow, 1.0, #{field => {1, 0}}} | Streams(west)]}),
+{ok, _West} = boids:populate(World, 15, People#{group => west, rules => [{flow, 1.0, #{field => {-1, 0}}} | Streams(east)]}).
 ```
 
 - **`separation` with `oncoming => false`** does not see a neighbor
@@ -609,40 +611,55 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   the two touch. When the two will be at the same point, each of them
   goes to its right. Between walls, the two streams thus make two
   lanes, as the people on a road.
-- **The two rules are necessary.** `oncoming => false` with no `dodge`
-  lets the two streams go through each other: the boids of the two
-  streams are then as near to each other as with no `separation`.
-- **The weight of `dodge` is the adjustment.** A smaller weight lets
-  more boids through a very narrow way, and a larger weight keeps the
-  boids of the two streams farther apart.
+- **`dodge` with `groups => [Other]`** sees only the boids of the other
+  stream. With no option `groups`, it sees all the neighbors. In a
+  crowd, a boid of the same stream is then a threat too (a slower boid
+  in front, or a boid that a push turned), and each threat pushes the
+  boid to a side. With 150 boids on a bridge of 1 cell, the boids of
+  the same stream are 75 % of the threats of `dodge`, and the two
+  streams make half of the trips.
+- **The two rules are necessary to keep the streams apart.**
+  `oncoming => false` with no `dodge` lets the two streams go through
+  each other: the boids of the two streams are then as near to each
+  other as with no `separation`. When the boids may go through each
+  other, leave out `dodge`: `separation` with `oncoming => false` alone
+  gives the most trips.
+- **The weight of `dodge` is the trade-off between trips and near pairs
+  in a crowd.** With 150 boids on the bridge of 1 cell, the weight 4
+  gives 80 % of the trips of `oncoming => false` alone, with 6 % of its
+  near pairs. The weight 2 gives 83 % of the trips, with 22 % of the
+  near pairs. With 30 boids in the corridors below, the weight 2 has up
+  to 116 near pairs (the weight 4: 36), and lanes of 0.46 (the weight
+  4: 0.58).
 - **In three dimensions,** the option is the same. There is no right
   there: `dodge` gives the same side to all the boids that go one way
   (`boids_steer:dodge/4`).
 
 In a corridor of 40 x 1 with walls, 30 boids that go from end to end
 make 19 to 131 crossings in 120 seconds with `separation` and the
-default of the option, and 314 to 321 with the two rules. With no
+default of the option, and 311 to 319 with the two rules. With no
 `separation`, they make 320 to 330. In the steps of that time, the
-pairs of boids of the two streams that are nearer than 0.35 are 18 to
-34 with the two rules, and 1,356 to 1,631 with `oncoming => false` and
+pairs of boids of the two streams that are nearer than 0.35 are 16 to
+36 with the two rules, and 1,356 to 1,631 with `oncoming => false` and
 no `dodge`.
 
 `examples/bridge.exs` has the two rules as its mode `streams`: boids
 that go two ways across a bridge, with a field of directions for each
-way (`mix run examples/bridge.exs streams 1`). The scene is chaotic, so
-the table has the means of 10 runs with different seeds, and the spread
-of one run in brackets. A near pair is a boid that goes one way and a
-boid that goes the other way with a distance less than 0.35, in one
-step.
+way (`mix run examples/bridge.exs streams 1`). Its mode `pass` has
+`separation` with `oncoming => false` and no `dodge`, and its mode
+`walkable` has `separation` as now. A near pair is a boid that goes one
+way and a boid that goes the other way with a distance less than 0.35,
+in one step. The scene is chaotic, so the table has the means of 10
+runs with different seeds (`mix run examples/bridge.exs streams 1 150
+60 SEED`), and the spread of one run in brackets. The other modes are a
+percent of `pass`.
 
-| Mode | Bridge | Trips | Near pairs |
-|---|---|---|---|
-| `through`: no `separation` | 1 cell | 210 | 654 (78) |
-| `walkable`: `separation` | 1 cell | 103 (10) | 574 (123) |
-| `streams`: the two rules | 1 cell | 146 (5) | 22 (4) |
-| `through` | 2 cells | 210 | 620 (56) |
-| `walkable` | 2 cells | 143 (3) | 526 (52) |
-| `streams` | 2 cells | 178 (1) | 5 (2) |
+| Bridge | Boids, seconds | `pass`: trips, near pairs | `streams` | `dodge` for all the neighbors | `walkable` |
+|---|---|---|---|---|---|
+| 1 cell | 30, 120 | 187 (1), 3,119 (132) | 80 %, 0.3 % | 78 %, 0.7 % | 55 %, 18 % |
+| 2 cells | 30, 120 | 187 (1), 1,500 (45) | 93 %, 0.8 % | 95 %, 0.4 % | 77 %, 35 % |
+| 1 cell | 150, 60 | 180 (5), 14,276 (456) | 80 %, 6 % | 52 %, 15 % | 32 %, 19 % |
+| 2 cells | 150, 60 | 255 (3), 11,970 (168) | 72 %, 5 % | 64 %, 12 % | 35 %, 24 % |
 
 With the two rules, no boid stands.
 

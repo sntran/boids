@@ -53,7 +53,7 @@ is the three rules of a flock:
 | `follow` | `path`, `ahead` (`perception`), `predict` (`0.5` second), `loop` (`false`) | Move along a list of points. |
 | `cruise` | `speed` (`max_speed`) | Keep a speed in the direction of the movement. |
 | `leader` | `target`, `distance` (half of `perception`), `slow_radius` (`perception`) | Stay behind a leader, and move out of its way. |
-| `dodge` | `radius` (a quarter of `perception`), `horizon` (`2.0` seconds), `groups` (`all`) | Move away from a neighbor that comes too near in the time of the horizon. |
+| `dodge` | `radius` (a quarter of `perception`), `horizon` (`2.0` seconds), `groups` (`all`) | Move away from a neighbor that comes too near in the time of the horizon. For two streams, give `groups` the group of the other stream: in a crowd, the boids of the same stream are most of the threats. |
 | `flow` | `field`, `predict` (`0.5` second) | Move in the direction of a field: a vector, a function of a position, or `{named, Name}` for a field of the world (`boids:set_field/3`, `boids_field`). |
 | `walls` | `margin` (half of `perception`) | Move away from the walls of the grid of the boid (`walkable`) that are nearer than the margin. |
 
@@ -112,26 +112,30 @@ from the boids that come to it, and the two streams stop each other.
 Use these two rules together:
 
 ```erlang
+%% Other is the group of the other stream.
 [
     {separation, 1.5, #{radius => 0.7, oncoming => false}},
-    {dodge, 4.0}
+    {dodge, 4.0, #{groups => [Other]}}
 ]
 ```
 
 - `separation` with `oncoming => false` keeps the space between the
   boids that go the same way, and does not push a boid back from a boid
   that comes from the front.
-- `dodge` moves each boid to a side of a boid that comes to it, before
-  the two touch. When the two will be at the same point, each of them
-  goes to its right (`boids_steer:dodge/4`): with walls, the two
-  streams then make two lanes.
+- `dodge` moves each boid to a side of a boid of the other stream that
+  comes to it, before the two touch. When the two will be at the same
+  point, each of them goes to its right (`boids_steer:dodge/4`): with
+  walls, the two streams then make two lanes. With no option `groups`,
+  `dodge` sees the boids of the same stream too. In a crowd they are
+  most of its threats, and each of them pushes the boid to a side.
 
-The two rules are necessary. With `oncoming => false` and no `dodge`,
-the two streams go through each other: a boid is then as near to a boid
-from the front as with no `separation` at all. The weight of `dodge` is
-the adjustment: a smaller weight lets more boids through a very narrow
-way, and a larger weight keeps the boids of the two streams farther
-apart.
+The two rules are necessary to keep the streams apart. With
+`oncoming => false` and no `dodge`, the two streams go through each
+other: a boid is then as near to a boid from the front as with no
+`separation` at all. When the boids may go through each other, leave
+out `dodge`: that gives the most trips. The weight of `dodge` is the
+adjustment: a smaller weight lets more boids through a very narrow way,
+and a larger weight keeps the boids of the two streams farther apart.
 
 ## The places where a boid can walk
 
