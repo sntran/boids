@@ -26,15 +26,6 @@
   .radio li i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
   .radio li .age { margin-left: auto; font-family: var(--data); color: var(--muted); font-variant-numeric: tabular-nums; }
   .radio .none { color: var(--muted); }
-  .keys .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 44px); gap: 6px; }
-  .keys .pad [data-key="up"] { grid-column: 2; grid-row: 1; }
-  .keys .pad [data-key="left"] { grid-column: 1; grid-row: 2; }
-  .keys .pad [data-key="down"] { grid-column: 2; grid-row: 2; }
-  .keys .pad [data-key="right"] { grid-column: 3; grid-row: 2; }
-  .keys .pad button, .keys .act { padding: 0; min-width: 0; height: 44px; }
-  .keys .act { width: 80px; }
-  .keys button.down { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-  .keys p { margin: 0; flex: 1 1 260px; min-width: 0; }
 </style>
 </head>
 <body>
@@ -80,16 +71,7 @@
   </div>
 
   <div class="board">
-    <div class="keys">
-      <div class="pad">
-        <button type="button" data-key="up" aria-label="Up">Up</button>
-        <button type="button" data-key="left" aria-label="Left">Left</button>
-        <button type="button" data-key="down" aria-label="Down">Down</button>
-        <button type="button" data-key="right" aria-label="Right">Right</button>
-      </div>
-      <button class="act" type="button" data-key="run">Run</button>
-      <button class="act" type="button" id="steal">Steal</button>
-      <button class="act" type="button" id="coat">Coat</button>
+    <div class="keys" id="keys">
       <p>Walk with the arrow keys or W, A, S and D. Hold Shift to run: it is fast, but each citizen that sees you tells the police. Stop next to a gold purse and press Space to steal it. Press C at the Coats stall for a new coat.</p>
     </div>
     <div>
@@ -133,12 +115,11 @@
   var words = {theft: "a theft", running: "a person that runs", coat: "the coat", officer: "an officer saw"};
 
   // The stalls and the sightings, on the ground under the boids.
-  function beneath(ctx, scale, height, c, now) {
+  function beneath(ctx, scale, height, c, now, sprites, view) {
     market.stalls.forEach(function (stall) {
       var name = stall[0], x = stall[1] * scale, y = (height - stall[2]) * scale, r = stall[3] * scale, kind = stall[4];
       var w = r * 2.2, h = r * 1.7, color = c[stallColors[name]] || c.rock;
-      ctx.save();
-      ctx.translate(x, y);
+      view.upright(x, y, function () {
       ctx.fillStyle = c.shade;
       ctx.fillRect(-w / 2 + r * 0.12, -h / 2 + r * 0.16, w, h);
       // The awning: stripes of the color of the stall and of wool.
@@ -168,7 +149,7 @@
         ctx.strokeStyle = c.edge;
         ctx.stroke();
       }
-      ctx.restore();
+      });
     });
 
     market.sightings.forEach(function (s) {
@@ -187,7 +168,7 @@
       ctx.font = "700 " + Math.round(2.6 * scale) + "px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("?", x, y);
+      view.upright(x, y, function () { ctx.fillText("?", 0, 0); });
       ctx.restore();
     });
   }
@@ -257,49 +238,23 @@
   }
 
   var scene = Boids.scene({
-    name: "last-seen", canvas: el("field"), beneath: beneath, readings: el("readings"), source: el("source"),
+    name: "last-seen", message: el("message"),
+    keys: {
+      into: el("keys"), pad: true,
+      actions: [
+        {key: "run", label: "Run", codes: ["ShiftLeft", "ShiftRight"]},
+        {label: "Steal", send: {steal: true}, codes: ["Space"]},
+        {label: "Coat", send: {coat: true}, codes: ["KeyC"]}
+      ],
+      mirror: [el("go")]
+    },
+    canvas: el("field"), beneath: beneath, readings: el("readings"), source: el("source"),
     onMore: show,
     onError: function (text) { el("error").textContent = text; }
   });
   Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
   el("go").addEventListener("click", function () { scene.send({go: true}); });
-  el("steal").addEventListener("click", function () { scene.send({steal: true}); });
-  el("coat").addEventListener("click", function () { scene.send({coat: true}); });
 
-  // The keys of the person go to the thief: a list of the keys that are down.
-  var down = {};
-  var codes = {
-    ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
-    ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down",
-    ShiftLeft: "run", ShiftRight: "run"
-  };
-  function send() { scene.send({keys: Object.keys(down)}); }
-  function set(name, on) {
-    if (!name || !!down[name] === on) { return; }
-    if (on) { down[name] = true; } else { delete down[name]; }
-    var button = document.querySelector('[data-key="' + name + '"]');
-    if (button) { button.classList.toggle("down", on); }
-    send();
-  }
-  window.addEventListener("keydown", function (event) {
-    if (event.target.closest("textarea, input, select")) { return; }
-    if (event.code === "Space") { event.preventDefault(); if (!event.repeat) { scene.send({steal: true}); } return; }
-    if (event.code === "KeyC") { if (!event.repeat) { scene.send({coat: true}); } return; }
-    var name = codes[event.code];
-    if (name) { event.preventDefault(); set(name, true); }
-  });
-  window.addEventListener("keyup", function (event) { set(codes[event.code], false); });
-  // A window that loses the focus gets no keyup: the thief stops.
-  window.addEventListener("blur", function () { Object.keys(down).forEach(function (name) { set(name, false); }); });
-  Array.prototype.forEach.call(document.querySelectorAll("[data-key]"), function (button) {
-    var name = button.getAttribute("data-key");
-    button.addEventListener("pointerdown", function (event) { event.preventDefault(); set(name, true); });
-    ["pointerup", "pointerleave", "pointercancel"].forEach(function (type) {
-      button.addEventListener(type, function () { set(name, false); });
-    });
-  });
-  // The thief gets the keys again each second, while a key is down.
-  setInterval(function () { if (Object.keys(down).length > 0) { send(); } }, 1000);
 </script>
 </body>
 </html>
