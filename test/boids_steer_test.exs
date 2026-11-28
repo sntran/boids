@@ -426,6 +426,79 @@ defmodule BoidsSteerTest do
       assert :boids_steer.dodge(boid, [late, soon], 2, 10) == :boids_steer.dodge(boid, [soon], 2, 10)
       assert :boids_steer.dodge(boid, [late, soon], 2, 10) != :boids_steer.dodge(boid, [late], 2, 10)
     end
+
+    test "the force steers the boid to a side, and does not brake it" do
+      # A neighbor that crosses in front of the boid: the two are the
+      # nearest after 1.5 seconds, when the neighbor is at {0.5, -0.5}
+      # from the boid. The direction away from it is {-1, 1} / sqrt(2),
+      # and the size of the force is 10 * (1 - 1.5 / 10) = 8.5. The part
+      # back, {-6.01, 0}, would brake the boid: the force does not have it.
+      # The part at a right angle stays.
+      crossing = neighbor(@me, {2, 1}, {0, -1})
+      side = 8.5 / :math.sqrt(2)
+      assert_vec(:boids_steer.dodge(body(@me, {1, 0}), [crossing], 2, 10), {0.0, side})
+      # The same with the same velocity of the neighbor relative to the
+      # boid.
+      assert_vec(:boids_steer.dodge(body(@me, {3, 0}), [neighbor(@me, {2, 1}, {2, -1})], 2, 10), {0.0, side})
+      # The neighbor passes in front of the boid: its force goes forward
+      # and to a side, so it keeps all of it.
+      other = :boids_steer.dodge(body({2, 1}, {0, -1}), [neighbor({2, 1}, @me, {1, 0})], 2, 10)
+      assert_vec(other, {side, -side})
+    end
+
+    test "a force with no part back does not change" do
+      # A neighbor that will pass behind the boid: the direction away from
+      # it goes forward and to a side, and the force has all of it.
+      # Nearest after 0.6 seconds, at {-0.7, 1.4} from the boid.
+      behind = neighbor(@me, {0.5, 2}, {-1, -1})
+      away = :boids_vec.normalize({0.7, -1.4})
+      force = :boids_steer.dodge(body(@me, {1, 0}), [behind], 2, 10)
+      assert_vec(force, :boids_vec.scale(away, 10 * (1 - 0.6 / 10)))
+      assert :boids_vec.dot(force, {1, 0}) > 0
+    end
+
+    test "a boid with no velocity gets the force as it is, in each direction" do
+      # The neighbor comes to the boid, and passes it at 0.5: the force is
+      # away from it, with the size 10 * (1 - 5 / 10).
+      coming = neighbor(@me, {5, 0.5}, {-1, 0})
+      assert_vec(:boids_steer.dodge(body(@me, {0, 0}), [coming], 2, 10), {0.0, -5.0})
+      # Nearest after 2 seconds, at {1, -1}: away is {-1, 1} / sqrt(2),
+      # and the size is 10 * (1 - 2 / 10) = 8.
+      diagonal = neighbor(@me, {3, 1}, {-1, -1})
+      part = 8 / :math.sqrt(2)
+      assert_vec(:boids_steer.dodge(body(@me, {0, 0}), [diagonal], 2, 10), {-part, part})
+
+      assert_vec(
+        :boids_steer.dodge(body({0, 0, 0}, {0, 0, 0}), [neighbor({0, 0, 0}, {3, 1, 0}, {-1, -1, 0})], 2, 10),
+        {-part, part, 0.0}
+      )
+    end
+
+    test "in three dimensions, the force has no part back either" do
+      me = {0, 0, 0}
+      # In the plane of x and z, as in two dimensions: the part back goes.
+      crossing = neighbor(me, {2, 0, 1}, {0, 0, -1})
+      side = 8.5 / :math.sqrt(2)
+      assert_vec(:boids_steer.dodge(body(me, {1, 0, 0}), [crossing], 2, 10), {0.0, 0.0, side})
+      # A velocity that is not along an axis.
+      vel = {1, 2, 2}
+      force = :boids_steer.dodge(body(me, vel), [neighbor(me, {3, 3, 4}, {-1, 0, -2})], 2, 10)
+      assert :boids_vec.norm(force) > 0
+      assert_in_delta :boids_vec.dot(force, vel), 0.0, 1.0e-9
+    end
+
+    property "the force never has a part against the velocity of the boid" do
+      check all(
+              d <- dim(),
+              vel <- vec(d, 10.0),
+              pos <- vec(d, 5.0),
+              other <- vec(d, 10.0)
+            ) do
+        me = :boids_vec.zero(d)
+        force = :boids_steer.dodge(body(me, vel), [neighbor(me, pos, other)], 3, 5)
+        assert :boids_vec.dot(force, vel) >= -1.0e-9 * :boids_vec.norm(force) * :boids_vec.norm(vel)
+      end
+    end
   end
 
   describe "flow/2" do

@@ -53,7 +53,7 @@ is the three rules of a flock:
 | `follow` | `path`, `ahead` (`perception`), `predict` (`0.5` second), `loop` (`false`) | Move along a list of points. |
 | `cruise` | `speed` (`max_speed`) | Keep a speed in the direction of the movement. |
 | `leader` | `target`, `distance` (half of `perception`), `slow_radius` (`perception`) | Stay behind a leader, and move out of its way. |
-| `dodge` | `radius` (a quarter of `perception`), `horizon` (`2.0` seconds), `groups` (`all`) | Move away from a neighbor that comes too near in the time of the horizon. For two streams, give `groups` the group of the other stream: in a crowd, the boids of the same stream are most of the threats. |
+| `dodge` | `radius` (a quarter of `perception`), `horizon` (`2.0` seconds), `groups` (`all`) | Move to a side of a neighbor that comes too near in the time of the horizon. The force does not brake the boid: in a narrow way, a brake makes queues. For two streams, give `groups` the group of the other stream: in a crowd, the boids of the same stream are most of the threats. |
 | `flow` | `field`, `predict` (`0.5` second) | Move in the direction of a field: a vector, a function of a position, or `{named, Name}` for a field of the world (`boids:set_field/3`, `boids_field`). |
 | `walls` | `margin` (half of `perception`) | Move away from the walls of the grid of the boid (`walkable`) that are nearer than the margin. |
 
@@ -128,6 +128,8 @@ Use these two rules together:
   walls, the two streams then make two lanes. With no option `groups`,
   `dodge` sees the boids of the same stream too. In a crowd they are
   most of its threats, and each of them pushes the boid to a side.
+  `dodge` does not brake the boid: a boid that brakes in a narrow way
+  stops the boids behind it.
 
 The two rules are necessary to keep the streams apart. With
 `oncoming => false` and no `dodge`, the two streams go through each

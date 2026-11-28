@@ -354,12 +354,27 @@ This case makes the lanes of two streams in a narrow way. Boids that
 slide along a wall are at the same distance from it, so two of them
 that meet will be at the same point, and each of them goes to its side
 of the way.
+
+The force steers the boid to a side, and does not brake it: when the
+direction away from the neighbor has a part against the velocity of the
+boid, the force does not have that part. The part at a right angle to
+the velocity, and a part forward, stay. In a narrow way, a boid that
+brakes for each boid that comes stops the boids behind it, and the two
+streams make queues. A boid with no velocity gets the force as it is.
 """.
 -spec dodge(body(), [neighbor()], number(), number()) -> vec().
 dodge(#{vel := Vel, max_speed := Max}, Neighbors, Radius, Horizon) ->
     case lists:sort([Threat || N <- Neighbors, Threat <- approach(Vel, N, Radius, Horizon)]) of
         [] -> boids_vec:zero(boids_vec:dim(Vel));
-        [{Time, Away} | _] -> boids_vec:scale(Away, Max * (1 - Time / Horizon))
+        [{Time, Away} | _] -> no_brake(boids_vec:scale(Away, Max * (1 - Time / Horizon)), Vel)
+    end.
+
+%% A force with no part against the velocity Vel. With no velocity, the
+%% product is 0 and the force stays.
+no_brake(Force, Vel) ->
+    case boids_vec:dot(Force, Vel) of
+        Dot when Dot < 0 -> boids_vec:sub(Force, boids_vec:scale(Vel, Dot / boids_vec:norm2(Vel)));
+        _ -> Force
     end.
 
 %% The moment when a neighbor is the nearest, and the direction away
