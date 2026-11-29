@@ -1059,7 +1059,11 @@ The result is `{ok, Result}`, with a map:
 | another term | `handle_load/2` gave `{stop, Reason}`. |
 
 An export with another number of format gives `{error, {format,
-Number}}`, and the world does not change.
+Number}}`, and the world does not change. So does an export with a grid
+or a field that this version of the library cannot read: `{error,
+{fact, Key}}` for the first such fact. The data of a field of an older
+version can have another form: make the field again, and give it to
+the world with `set_field/3`.
 
 In a world with a clock, each boid starts its clock when it starts: the
 first boid moves before the last boid starts. For a start of all the
@@ -1077,8 +1081,27 @@ code that the boid calls.
         not_related := [{{From :: term(), Label :: term(), To :: term()}, Reason :: term()}],
         facts := ok | {error, badarg | timeout}
     }}
-    | {error, {format, term()}}.
-import(World, #{format := ?FORMAT, boids := Boids, facts := Facts}) ->
+    | {error, {format, term()} | {fact, term()}}.
+import(World, Export = #{format := ?FORMAT, boids := _, facts := Facts}) ->
+    case unreadable(Facts) of
+        [Key | _] -> {error, {fact, Key}};
+        [] -> restore(World, Export)
+    end;
+import(_World, #{format := Format}) ->
+    {error, {format, Format}}.
+
+%% The grids and the fields of a save that this version cannot read: a
+%% field of an older version has another form. The world would not write
+%% them, and a boid would find no grid or no field.
+%% Facts that are not a list are an error of merge/2.
+unreadable(Facts) ->
+    [Key || is_list(Facts), {Key = {Kind, _Name}, Value, _Version} <- Facts, Value =/= none, not readable(Kind, Value)].
+
+readable(grid, Value) -> boids_grid:is_grid(Value);
+readable(field, Value) -> boids_field:is_field(Value);
+readable(_Kind, _Value) -> true.
+
+restore(World, #{boids := Boids, facts := Facts}) ->
     Space = space(World),
     %% The facts come first: a boid that starts finds its grid and its
     %% field.
@@ -1104,9 +1127,7 @@ import(World, #{format := ?FORMAT, boids := Boids, facts := Facts}) ->
         not_started => [{Id, Reason} || {Id, _Relations, {error, Reason}} <- Results],
         not_related => NotRelated,
         facts => Learned
-    }};
-import(_World, #{format := Format}) ->
-    {error, {format, Format}}.
+    }}.
 
 %% Start a saved boid, when no other node has a boid with its id, and
 %% this node can call each function that the boid has.
