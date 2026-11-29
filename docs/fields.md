@@ -5,7 +5,7 @@ the shortest way to a goal, around the walls of a grid. This document
 tells how the library makes a field, why it makes it in this way, what
 the measurements are, and what a field cannot do. The last part, "A
 grid of hexagons", tells how the walls of a grid of hexagons work, and
-what the field on hexagons will be.
+how a field on hexagons is made.
 
 ## What a field is for
 
@@ -488,9 +488,10 @@ nearest open cell is the cell that the boid came from in most cases.
 - **Two dimensions.** A field is for a grid, and a grid has two
   dimensions. A boid with three dimensions cannot have a field of the
   world.
-- **Squares only.** The march has the 4 neighbors of a square in each
-  function. `new/3` with a grid of hexagons gives the error `badarg`
-  (see "A grid of hexagons").
+- **On hexagons, a way loses up to about a width at a corner of a
+  wall.** The ways are not always at 5 % or less of the shortest way: on
+  random walls, the cost of a short way around a corner was up to 29 %
+  more, and the way up to 29 % longer (see "The field on hexagons").
 - **A step into a cell costs the cost of that cell.** A step of
   `boids_grid:steps/2` costs the mean of the costs of its two cells.
   The cost of a way across a region of high cost is the same with the
@@ -568,10 +569,11 @@ nearest open cell is the cell that the boid came from in most cases.
 
 Many maps of games have hexagons. `boids_grid` has grids of hexagons:
 the option `shape => {hex, Orientation, Offset}` (see the documentation
-of `boids_grid`). This is the first part of issue 19: the grid, and the
-limit `walkable` and the rule `walls` on it. The second part is the
-field of directions on hexagons (see "The second part"). Until then,
-`boids_field:new/3` with a grid of hexagons gives the error `badarg`.
+of `boids_grid`), and `boids_field` makes fields of directions on them.
+Issue 19 has two parts: the grid, with the limit `walkable` and the rule
+`walls` on it (from "The problem" to "The measurements on hexagons"),
+and the field of directions on hexagons (from "The field on
+hexagons").
 
 ### The problem
 
@@ -714,31 +716,234 @@ But a step of a boid has much more work than its grid (its neighbors and
 its rules), so the step of 1,000 boids takes 4 to 6 % more time on
 hexagons.
 
-### The second part
+## The field on hexagons
 
-The second part is the field of directions on hexagons, and it closes
-issue 19:
+A field on a grid of hexagons has a solver of its own, in the internal
+module `boids_hex_field`. `boids_field` has the public functions, and in
+each of them the clause of squares comes first. A field on squares, its
+record, its saves and its march did not change.
 
-- **A solver of its own:** the eikonal equation, solved by a march on
-  the triangles between the centers of three neighbors (the method of
-  Kimmel and Sethian for triangles). The triangles have three equal
-  sides, so the update has a closed form. The march of squares is fast
-  because its neighbors are fixed numbers: the same code for hexagons
-  would make the squares slower.
-- The same rules as the squares: the values as integers, the buckets,
-  the start with the exact distance near a goal, the margin by rings of
-  hexagons, and the option `limit` with its window.
-- `direction/2`, `distance/2`, `path/2` and `has_way/2` on hexagons: the
-  direction at a position is the mean of the 3 hexagons whose centers
-  make the triangle around the position.
-- A test: the ways of a field on hexagons are at most 5 % longer than
-  the shortest ways.
-- An example, `examples/hexes.exs`, on the map above, with its numbers
-  in this document.
+### The march on triangles
 
-The field on the map above has 3,599 cells, and the squares of the
-workaround have 50,676 cells: a field on hexagons is about 14 times
-smaller.
+The centers of the hexagons make a net of triangles with three equal
+sides: a cell and two of its neighbors that are neighbors too. A cell
+has 6 such triangles. The library solves the eikonal equation on these
+triangles (the method of Kimmel and Sethian). For a cell with the cost
+`F`, the width `h` (the distance between two centers), and two corners
+of one of its triangles with the values `A =< B`:
+
+- when `B - A =< h * F / 2`, the value is that of a plane front through
+  the two corners: `T = (A + B) / 2 + (sqrt(3) / 2) * sqrt(h^2 * F^2 - (B - A)^2)`;
+- else the front comes from out of the triangle, along its edge:
+  `T = A + h * F`.
+
+The two formulas are equal at `B - A = h * F / 2`. A cell takes the
+smallest value of its 6 triangles. The value is exact for a straight
+front at each angle.
+
+- **The same rules as on squares:** the values are integers (a cost of 1
+  is 65,536), in buckets of half the least cost, and each smaller value
+  is a change.
+- **When the march takes a cell, each of its 6 neighbors gets the value
+  of its 2 triangles that have the cell.** The other triangles of that
+  neighbor do not change: each one gets its value when the march takes
+  one of its corners. As integers, the value of a triangle does not
+  become smaller when a corner becomes larger. So the value of a cell is
+  the least value of its 6 triangles with the last values of their
+  corners, and the march comes to the same values in each order of the
+  cells. The limit needs this (rule 1 of "The limit").
+- **The cells are in offset coordinates,** with one more cell on each
+  side, as on squares. A flat grid is a pointy grid with x and y changed
+  (a frame of rows). The 6 neighbors of a cell are fixed numbers for the
+  rows in offset, and other fixed numbers for the other rows.
+- **The start (`exact`)** is in rings of hexagons. Between two
+  directions to neighbors, the cell at `I` steps in one direction and
+  `J` in the other is at `sqrt(I^2 + J^2 + I * J)` widths from the goal.
+  The straight line between the two centers is in the parallelogram of
+  the cells at `I' =< I` and `J' =< J` steps: the triangles of these
+  cells cover it, and each point of a triangle is in the hexagon of one
+  of its corners. So a cell starts with the exact cost when all the cells
+  of its parallelogram are open with the cost of the goal.
+- **The margin** is by rings of hexagons: a neighbor of a blocked cell or
+  of a side of the grid is at 1 ring.
+- **The limit:** the window is a rectangle of the cells of the grid, with
+  the same check as on squares. A value grows from cell to cell by
+  `sqrt(3) / 2` of the least cost or more (the height of a triangle), so
+  a cell with a value of not more than `Stop` is at
+  `Stop / (Least * sqrt(3) / 2)` rings or less from a goal, and so at
+  that number of columns and of rows or less. The argument of exactness
+  is in the comment of `grow/7` in `src/boids_hex_field.erl`. (A first
+  version had a bound from the straight distance to the nearest goal,
+  which is smaller along a row. With more than one goal, that distance is
+  not convex, and the argument was not exact.)
+- **The direction of a cell** is down the plane through its triangle of
+  the least value. When its value comes from one corner, it goes to that
+  corner. A cell of the start goes straight to its goal.
+
+### The read on hexagons
+
+- **The cell of a position** is the corner of the triangle around the
+  position with the largest barycentric weight: the nearest center. It
+  is the hexagon of `boids_grid:cell/2` (to the precision of the floats,
+  on an edge between two hexagons).
+- **In open land, `direction/2`** is the mean of the directions of the 3
+  hexagons whose centers make the triangle around the position, with
+  their barycentric weights. A mean of a length less than 1.0e-6 of the
+  length 127 of a direction is zero (two goals with opposite
+  directions): then the direction is that of the cell.
+- **Near a wall** (one of the 6 neighbors of the cell has no way), the
+  direction goes to the center of the next cell of the way, as on
+  squares. The next cell is a neighbor, or the cell across a corner (at
+  `sqrt(3)` widths, beside two neighbors) when the two neighbors beside it
+  have a way: the one whose direction is the nearest to the direction of
+  the cell. A line from a place of the cell to the center of that cell
+  stays in these cells. The rule is for the 6 neighbors, and not only
+  for the 3 corners of the triangle: a blocked hexagon that is not a
+  corner can be at 0.29 widths from the position, and in a test the mean
+  then led a way into it after 0.4 widths. A blocked hexagon that is not
+  a neighbor is at 0.58 widths or more.
+- **In a blocked hexagon and outside the grid,** the direction goes to
+  the center of the nearest cell with a way at 3 rings or less (37
+  cells).
+- **`distance/2`** is the mean of the values of the corners of the
+  triangle that have a way, with their weights. At the center of a cell,
+  it is the value of the cell to the precision of the floats (the two
+  other weights are about 1.0e-16).
+- **`path/2`** goes down the field in steps of half a width, and then
+  from cell to cell: to the cell around with the largest drop of the cost
+  for each width (a neighbor, or a cell across a corner). The cells
+  across a corner are at `sqrt(3)` widths, so their cost is less also
+  when the way goes to a neighbor: the least cost, as on squares, made
+  the last cells of a way zigzag.
+
+### The measurements of the field on hexagons
+
+The computer: 4 virtual processors (Intel Xeon), Erlang/OTP 29 with the
+JIT, and a load of less than 1.5.
+
+**A straight front.** One goal in open land of 90 x 90 hexagons, on the
+four layouts: the value of each cell at more than 2 widths from the goal
+is the distance between the centers, in widths, to 0.76 % or better,
+and never less. In open land of 90 x 90 hexagons (5,000 places at more
+than 2 widths from the goal and 3 widths from the sides, on 3 layouts),
+the angle between the direction and the straight line to the goal is
+0.31 degrees on average, 0.57 degrees for 95 % of the places, and 2.4
+degrees at most (on squares: 0.4, 1.1 and 2.5 degrees).
+
+With no exact start (`exact => 0`), the error of the values at 36 widths
+from one goal is 0.46 widths on hexagons, and 1.11 cells on squares.
+With the start of 8 rings, it is 0.24 widths.
+
+**The ways.** The shortest way is the exact way in the plane around the
+blocked hexagons (and the hexagons outside the grid): a search in the
+graph of the start, the goal, and the corners of one blocked hexagon of
+their three that see each other. A segment that goes along the edge of
+two blocked hexagons does not see. The table has how much longer than
+the shortest way the cost of `distance/2` and the length of `path/2`
+are, at the center of a start with a way of 2 widths or more (3 widths
+or more for the random blocks): the mean, the value that 95 % of the
+ways are below, and the largest. Each start is in a cell with a way, at
+random. Neither of the two was less than the shortest way (to 1.0e-5).
+
+| Land | `distance/2` | `path/2` |
+|---|---|---|
+| Open land, 64 x 64 hexagons, 300 starts | +0.4 % (+0.7 %), largest +0.8 % | 0.0 % (+0.01 %), largest +0.2 % |
+| The 14 blocks of "The quality of the ways", 64 x 64 hexagons, 298 starts | +2.2 % (+5.0 %), largest +7.3 % | +1.1 % (+2.7 %), largest +8.2 % |
+| Random blocks, 1,600 maps of 17 to 26 cells on each side (the four layouts), 14,995 starts | +3.1 % (+8.9 %), largest +29 % | +2.0 % (+6.1 %), largest +29 % |
+
+The random blocks are those of the property test of
+`test/boids_hex_field_test.exs`: up to 6 rectangles of offset cells, 2
+cells or more from each other and from the sides. On squares, the 14
+blocks give +2.5 % (largest +7.8 %) for `distance/2` and +1.1 % (95 %:
++3.5 %) for `path/2`: the two shapes are near.
+
+**Not each way is at 5 % or less.** On the random blocks, 3,339 of
+14,995 costs (22 %) and 1,275 of 14,995 ways (8.5 %) are more than 5 %
+longer. A way loses up to about a width at a corner of a wall: when a
+way is more than 5 % longer, the cost is at most 1.6 widths more than
+5 %, and the way 1.6 widths. So the largest differences are on short
+ways: +29 % for `distance/2` and for `path/2` on a way of 3.9 widths,
+with a block of 2 x 4 hexagons between the start and the goal (the
+layouts `{hex, pointy, odd}` and `{hex, flat, odd}`, seed 326). The
+shortest way goes over the corner of the block, and the field goes
+around it on the lines between the centers: 5 widths. On the ways of 10
+widths or more, the largest are +17 % and +16 %. The two causes:
+
+- **A corner of a wall.** Behind a corner, the values go out from the
+  corner as from a new goal, with no exact start. One blocked hexagon
+  gives 0.38 widths more right behind it, and a wall of 5 hexagons 0.88
+  widths (on squares: 0.84 and 1.2 cells).
+- **A wall along a column of pointy hexagons (or a row of flat ones).**
+  Its side is a zigzag. A triangle with a blocked corner gives only the
+  value along its open edge, at 30 degrees from the wall, so a front
+  along the wall goes 15 % slower in the cells beside it. Near a wall,
+  the direction goes to the centers of the next cells, so a way beside
+  such a wall goes in a zigzag of 30 degrees too: half a width from the
+  wall, as on squares.
+
+The property test asserts what is true: each cost and each way is not
+less than the shortest way, and at most 5 % and 2 widths more.
+
+An experiment that is not in the library: a triangle with a blocked
+corner "unfolds" to the next center across that corner (as Kimmel and
+Sethian do for a triangle with an obtuse angle), and the march also
+updates the cells at `sqrt(3)` widths. On the random blocks, the cost of
+`distance/2` was then +1.4 % on average (95 %: +3.8 %, largest +13 %),
+but the ways of `path/2` were not shorter (+2.4 %), because they follow
+the rule near a wall. It needs a test of the integers for the limit,
+and it is not the method of the decision.
+
+**The time.** `boids_field:new/3`, the least of 27 runs (3 times 9).
+The map of issue 19 is the map of "The measurements on hexagons", with
+the goal `{5, 5}`. On the squares of the workaround, `limit => 40` is
+40 squares (10 widths), and `limit => 160` is 40 widths, the same
+distance in the world as `limit => 40` on hexagons.
+
+| Field | Hexagons | Squares |
+|---|---|---|
+| The map of issue 19 (3,599 hexagons, and 246 x 206 squares of 0.25) | 2.7 ms (324,000 reductions) | 46 ms (2.9 million) |
+| the same, `limit => 40` | 1.6 ms (196,000) | 3.5 ms (287,000); `limit => 160`: 23 ms (1.6 million) |
+| the same, `margin => [3, 2]` | 3.4 ms (371,000) | 57 ms (3.4 million) |
+| 200 x 200 cells, 7 to 10 % blocked | 45 ms (4.0 million) | 41 ms (2.5 million) |
+| the same, `margin => [3, 2]` | 56 ms (4.5 million) | 52 ms (3.0 million) |
+
+On the map of issue 19, a field on hexagons is 14 times smaller (3,599
+cells against 50,676) and 17 times faster. With the same number of
+cells, a field on hexagons takes 1.1 times the time of a field on
+squares: a cell has 6 neighbors and 2 triangles for each, and the
+direction of a cell needs its 6 triangles. A field on squares takes the
+same time and the same reductions as before. The rows of "A large map
+and a door" on this version and on the version before, one after the
+other (the least of 27 runs, and of 36 for some rows), were 0.89 to 0.92
+s with no limit, 1.17 to 1.24 s with the margin, 2.4 to 2.7 ms for
+`limit => 40`, 4.1 ms with the margin, 14 ms for `limit => 100`, 8.5 to
+8.9 ms for the 10 goals, 9.5 to 9.9 ms for the banks and 58 to 62 ms for
+the banks with the margin. The differences go in the two directions, in
+the spread of the measurements. A field of 200 x 200 squares took 41
+ms on the two versions (52 ms with the margin).
+
+### The example of hexagons
+
+`examples/hexes.exs` has the scene of issue 19 with fields: 350 boids
+with `walkable` walk for 60 s (10 steps each second) on the map above.
+Each boid goes to one of 12 goals on all the parts of the land, with a
+field for each goal, and to another goal when it comes to its goal (1.5
+or nearer). Its rules are `wander`, `flow`, `separation` and `walls`.
+Two modes: the grid of hexagons with the fields on it, and the squares of
+the workaround with the fields on them. 5 runs, with the seeds 1 to 5:
+
+| Grid | In a hexagon of water | The boids that came to a goal | Trips |
+|---|---|---|---|
+| Squares of 0.25 of the width (246 x 206) | 0.19 % (0.14 to 0.24 %) | 84 % (79 to 88 %) | 502 (475 to 527) |
+| Hexagons | 0 (none of 1,050,000) | 84 % (82 to 86 %) | 491 (468 to 529) |
+
+The boids that did not come to a goal were on their way: in the run of
+the seed 1 on hexagons, they started 26 to 69 widths from their goal,
+and they were 2 to 39 widths from it after 60 s. With the fields, the
+boids stay on the ways, away from the edges of the water, so the
+workaround has fewer positions in the water than with `seek` (4.75 %,
+above): but not none. The script also prints the time of a field to one
+goal.
 
 ## The sources
 
