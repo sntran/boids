@@ -72,6 +72,26 @@ The first version. It needs Erlang/OTP 29.
   `examples/bridge.exs` has the two rules as its mode `streams`. Its
   result has the near pairs of boids that go opposite ways, and it has
   an argument for the seed.
+- In a crowd, `dodge` sees only the boids of the other stream: the
+  README and the mode `streams` of `examples/bridge.exs` give it
+  `groups => [Other], brake => false`. With all the neighbors, the
+  boids of the same stream are 75 % of its threats with 150 boids. With
+  the two options, the two streams make 93 % of the trips of
+  `separation` with `oncoming => false` alone on a bridge of 1 cell,
+  with 8 % of its near pairs. `examples/bridge.exs` has the mode
+  `pass`: the two streams with no `dodge`.
+- The rule `dodge` has the option `brake`: `true` (the default) gives
+  the force as before, which can brake the boid. With `false`, the force
+  has no part against the velocity of the boid: it steers the boid to a
+  side, and does not brake it (`boids_steer:dodge/5`). The behavior of
+  `dodge` with no option does not change. In a narrow way, a boid that
+  brakes for each boid that comes stops the boids behind it, and two
+  streams make queues: with 150 boids on a bridge of 1 cell, the two
+  rules make 93 % of the trips of no `dodge` with `brake => false`, and
+  80 % with the brake; in a scene of a game with a neck of 1 wide, 48 %
+  and 30 %. In open land, the brake keeps the boids apart: two streams
+  of 80 boids that cross at a right angle have 0.6 contacts with the
+  brake and 7.0 with no brake (`examples/crossing.exs`).
 - `Seen` has the key `grids`: the grids that the boid uses, by their
   names. A boid keeps the grid that it read, and reads it again only
   after a change of a grid of its world (`specs/Kept.tla`).

@@ -152,6 +152,8 @@ defmodule BoidsBoidTest do
         {:cruise, 1, speed: 3},
         {:leader, 1, target: {:boid, 1}, distance: 2, slow_radius: 3},
         {:dodge, 1, radius: 1, horizon: 3, groups: :all},
+        {:dodge, 1, brake: false},
+        {:dodge, 1, brake: true, groups: [:a]},
         {:flow, 1, field: {1, 0}},
         {:flow, 1, field: fn pos -> pos end, predict: 1},
         {:walls, 1},
@@ -228,6 +230,9 @@ defmodule BoidsBoidTest do
             {:separation, 1, oncoming: 0},
             {:cohesion, 1, oncoming: :no},
             {:dodge, 1, oncoming: false},
+            {:dodge, 1, brake: :no},
+            {:dodge, 1, brake: 0},
+            {:separation, 1, brake: false},
             {:seek, 1, target: {1, 2}, oncoming: false},
             {{:boids_vec, "zero", []}, 1},
             {"separation", 1}
@@ -760,6 +765,21 @@ defmodule BoidsBoidTest do
 
       assert force({:dodge, 1, horizon: 9, groups: [:cars]}, opts, [near, far]) ==
                :boids_steer.dodge(body, [near], 2.5, 9)
+    end
+
+    test "dodge brakes by default, and does not brake with brake => false" do
+      body = body({0, 0}, {1, 0})
+      # A neighbor that crosses in front of the boid.
+      crossing = neighbor({0, 0}, {1, 0.5}, {0, -1})
+      opts = %{vel: {1, 0}}
+      braking = force({:dodge, 1}, opts, [crossing])
+      assert braking == :boids_steer.dodge(body, [crossing], 2.5, 2.0, true)
+      assert force({:dodge, 1, brake: true}, opts, [crossing]) == braking
+      assert {back, _} = braking
+      assert back < 0
+      steering = force({:dodge, 1, brake: false}, opts, [crossing])
+      assert steering == :boids_steer.dodge(body, [crossing], 2.5, 2.0, false)
+      assert_vec(steering, {0.0, elem(braking, 1)})
     end
 
     test "flow uses a vector, or a function of the position after the time of the prediction" do
