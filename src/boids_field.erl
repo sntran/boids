@@ -64,6 +64,10 @@ milliseconds, and a field with no limit about 1 second.
   the window (with the margin). A cell out of the window has no way.
 - **Goals far apart give a large window**, up to all the grid: make a
   field for each group of goals that are near each other.
+- **A large cost near the goals gives a large window,** because `Most`
+  counts 2 times. On the grid of 250 x 3,300 cells, banks of the cost
+  96 near the goal make a field with `limit => 40` and
+  `margin => [3, 2]` take 118 ms, and not 4 ms (`docs/fields.md`).
 - **In the limit, a field is the field with no limit.** A position in a
   cell with a cost not more than the limit has the same `direction/2`,
   `distance/2` and `path/2` as with no limit. The march goes past the
@@ -204,7 +208,9 @@ The time is in proportion to the number of the cells of the window:
 with no limit, all the cells of the grid. A grid of 200 x 200 cells
 takes about 40 milliseconds, and a grid of 1,000 x 1,000 cells more
 than 1 second (`docs/fields.md`). With `limit => 40`, a field takes
-some milliseconds on each grid.
+some milliseconds on each grid, when the cells near the goals have
+small costs. A large cost near the goals gives a larger window (see
+"The limit").
 """.
 -spec new(boids_grid:grid(), [cell()], map() | [{atom(), term()}]) -> field().
 new(Grid, Goals0, Opts0) ->
