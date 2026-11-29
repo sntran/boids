@@ -95,7 +95,8 @@ door of one cell, the way is the same.
 - The distance to a wall is in cells, in 8 directions: a cell that
   touches a blocked cell at a side or at a corner is at 1 cell. So the
   cell across the corner of a wall costs more too, and a way goes
-  around a corner at a distance.
+  around a corner at a distance. On hexagons, the distance is in rings
+  of hexagons: a neighbor of a blocked cell is at 1 ring.
 - The sides of the grid are walls for the margin, because a place
   outside the grid is blocked (`boids_grid`).
 - The cost of the grid is multiplied: a cell with the cost 2 at 1 cell
@@ -127,14 +128,60 @@ copy.
 
 **A field has two dimensions**, as a grid has.
 
-**A field is for a grid of squares.** `new/3` with a grid of hexagons
-(`boids_grid:shape/1`) gives the error `badarg`: the march of this
-module has the 4 neighbors of a square.
+## A field on hexagons
+
+On a grid of hexagons (`boids_grid:shape/1`), a field has a solver of
+its own: a march on the triangles between the centers of three
+neighbors (the method of Kimmel and Sethian), with the same rules as on
+squares: the integers, the buckets, the start, the margin and the
+limit. The functions are the same, and a field on squares does not
+change.
+
+```erlang
+Map = boids_grid:from_rows([
+    "..........",
+    "...####...",
+    "......#...",
+    ".........."
+], #{shape => {hex, pointy, odd}}),
+Ways = boids_field:new(Map, [{8, 2}]),
+Start = boids_grid:center(Map, {1, 2}),
+true = boids_field:distance(Ways, Start) > 7.0,
+[Start | _] = boids_field:path(Ways, Start).
+```
+
+- **The unit is the width of a hexagon** (`boids_grid:cell_size/1`): a
+  way across one hexagon with the cost 1 costs 1. `size/1`, `cell_size/1`
+  and `origin/1` are those of the grid.
+- **The value of a cell** comes from the triangle of the least value:
+  the cell and two neighbors that are neighbors too. In open land, the
+  value is the straight distance to the goal, to 0.8 % at each angle.
+- **The options are in rings of hexagons:** `exact` is the number of
+  rings around a goal that start with the exact distance, and `margin`
+  multiplies the cost of a cell by the number of its ring from a wall
+  (a neighbor of a blocked cell or of a side of the grid is at 1 ring).
+  `limit` is a cost, as on squares.
+- **The direction at a position** is the mean of the directions of the
+  3 hexagons whose centers make the triangle around the position, each
+  with its weight (barycentric). Near a wall (a neighbor of the hexagon
+  of the position has no way), it goes to the center of the next cell of
+  the way: a neighbor, or the cell across a corner when the two
+  neighbors beside that corner have a way. In a blocked hexagon, it
+  goes to the nearest hexagon with a way at 3 rings or less.
+- **The ways are near the shortest ways, but not always at 5 % or
+  less:** around a corner of a wall, a way loses up to about a width.
+  On maps with random walls, `path/2` is 2 % longer than the shortest
+  way on average (`docs/fields.md`).
+- **The time:** a field on the map of 61 x 59 hexagons of issue 19 takes
+  about 3 milliseconds, against 45 milliseconds on squares of 0.25 of
+  the width of a hexagon. A field of 200 x 200 hexagons takes about 1.1
+  times the time of 200 x 200 squares.
 """.
 
 -export([new/2, new/3, is_field/1]).
 -export([size/1, cell_size/1, origin/1, goals/1]).
 -export([direction/2, distance/2, has_way/2, path/2]).
+-export([straight/2]).
 
 -export_type([field/0]).
 
@@ -167,7 +214,7 @@ module has the 4 neighbors of a square.
     dirs :: binary()
 }).
 
--opaque field() :: #boids_field{}.
+-opaque field() :: #boids_field{} | boids_hex_field:field().
 -type cell() :: boids_grid:cell().
 -type vec() :: {number(), number()}.
 
@@ -210,8 +257,8 @@ cells of the grid. The options (a map, or a list of `{Key, Value}`):
 
 A goal that is not an open cell of the grid gives the error
 `{bad_option, {goals, Goal}}`. A value that is not a grid gives the
-error `badarg`. So does a grid of hexagons (`boids_grid:shape/1`): this
-version has fields only on grids of squares.
+error `badarg`. On a grid of hexagons, `exact` and `margin` are in rings
+of hexagons (see "A field on hexagons").
 
 The time is in proportion to the number of the cells of the window:
 with no limit, all the cells of the grid. A grid of 200 x 200 cells
@@ -223,7 +270,7 @@ small costs. A large cost near the goals makes the march go farther
 """.
 -spec new(boids_grid:grid(), [cell()], map() | [{atom(), term()}]) -> field().
 new(Grid, Goals0, Opts0) ->
-    boids_grid:is_grid(Grid) andalso boids_grid:shape(Grid) =:= square orelse error(badarg),
+    boids_grid:is_grid(Grid) orelse error(badarg),
     Opts = boids_boid:to_map(Opts0),
     [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [exact, margin, limit])],
     Exact = maps:get(exact, Opts, 8),
@@ -238,6 +285,12 @@ new(Grid, Goals0, Opts0) ->
     [error({bad_option, {goals, Goal}}) || Goal <- Goals0, not open(Grid, Goal)],
     Goals = lists:usort(Goals0),
     Reach = min(Exact, (trunc(math:sqrt(?START div length(Goals))) - 1) div 2),
+    case boids_grid:shape(Grid) of
+        square -> new(Grid, Goals, Limit, Margin, Reach);
+        _Hex -> boids_hex_field:new(Grid, Goals, Limit, Margin, Reach)
+    end.
+
+new(Grid, Goals, Limit, Margin, Reach) ->
     {Corner, {Cols, Rows}, Ix, Field = {_, _, _, _, _, Least, _}} = window(Grid, Goals, Limit, Margin, Reach),
     {CostsOut, DirsOut} = cells(Ix, Cols, Rows, Cols, Field, <<>>, <<>>),
     #boids_field{
@@ -761,25 +814,29 @@ sign(_N) -> -1.
 
 %% --- What a field is ----------------------------------------------------
 
--doc "True for a field of this module.".
+-doc "True for a field of this module: on a grid of squares or of hexagons.".
 -spec is_field(term()) -> boolean().
-is_field(Term) -> is_record(Term, boids_field).
+is_field(Term) -> is_record(Term, boids_field) orelse boids_hex_field:is_field(Term).
 
 -doc "The number of cells of the grid of the field: `{Columns, Rows}`.".
 -spec size(field()) -> {pos_integer(), pos_integer()}.
-size(#boids_field{grid = Size}) -> Size.
+size(#boids_field{grid = Size}) -> Size;
+size(Field) -> boids_hex_field:size(Field).
 
--doc "The side of a cell.".
+-doc "The side of a cell. For hexagons, the width of a hexagon (`boids_grid:cell_size/1`).".
 -spec cell_size(field()) -> float().
-cell_size(#boids_field{cell_size = Side}) -> Side.
+cell_size(#boids_field{cell_size = Side}) -> Side;
+cell_size(Field) -> boids_hex_field:cell_size(Field).
 
--doc "The corner of the cell `{0, 0}`.".
+-doc "The corner of the cell `{0, 0}`. For hexagons, the origin of the grid (`boids_grid:origin/1`).".
 -spec origin(field()) -> {float(), float()}.
-origin(#boids_field{origin = Origin}) -> Origin.
+origin(#boids_field{origin = Origin}) -> Origin;
+origin(Field) -> boids_hex_field:origin(Field).
 
 -doc "The goals of the field: its cells, in their order.".
 -spec goals(field()) -> [cell()].
-goals(#boids_field{goals = Goals}) -> Goals.
+goals(#boids_field{goals = Goals}) -> Goals;
+goals(Field) -> boids_hex_field:goals(Field).
 
 %% --- The reads ----------------------------------------------------------
 
@@ -811,6 +868,12 @@ A field does not stop a boid at a wall: only the option `walkable` of a
 boid does that. A boid with no such limit that other forces push into a
 blocked cell, or out of the grid, gets the direction out of it, so it
 comes back to the way.
+
+On hexagons, the mean is of the 3 hexagons whose centers make the
+triangle around the position, and the position is near a wall when a
+neighbor of its hexagon has no way. From a blocked hexagon, the
+direction goes to the nearest hexagon with a way at 3 rings or less (see
+"A field on hexagons").
 """.
 -spec direction(field(), vec()) -> {float(), float()}.
 direction(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
@@ -830,7 +893,9 @@ direction(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
                 true -> direction(Field, I, J, Gx, Gy, Own);
                 false -> {0.0, 0.0}
             end
-    end.
+    end;
+direction(Field, Pos) ->
+    boids_hex_field:direction(Field, Pos).
 
 %% The direction in a cell with a way, in the limit. The cells beside the
 %% cell of the position, on the sides of the position: one on each axis,
@@ -946,14 +1011,17 @@ and outside the grid.
 has_way(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
     I = floor((X - Ox) / Side),
     J = floor((Y - Oy) / Side),
-    is_tuple(vector(Field, I, J)) andalso within(Field, I, J).
+    is_tuple(vector(Field, I, J)) andalso within(Field, I, J);
+has_way(Field, Pos) ->
+    boids_hex_field:has_way(Field, Pos).
 
 -doc """
 The cost of the way from a position to the nearest goal, or `infinity`
 in a blocked cell, in a place with no way to a goal, out of the limit,
 and outside the grid. A way across one cell with the cost 1 costs 1
 (see the documentation of the module). The cost is the mean of the
-costs of the cells around the position that have a way.
+costs of the cells around the position that have a way. On hexagons,
+these are the 3 hexagons of the triangle around the position.
 """.
 -spec distance(field(), vec()) -> float() | infinity.
 distance(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
@@ -978,7 +1046,9 @@ distance(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
             {Sum2, Weight2} = weigh(Below, (1 - Ax) * Ay, Sum1, Weight1),
             {Sum, Weight} = weigh(Across, Ax * Ay, Sum2, Weight2),
             Sum / Weight
-    end.
+    end;
+distance(Field, Pos) ->
+    boids_hex_field:distance(Field, Pos).
 
 weigh(none, _Part, Sum, Weight) -> {Sum, Weight};
 weigh(Value, Part, Sum, Weight) -> {Sum + Value * Part, Weight + Part}.
@@ -1020,7 +1090,9 @@ path(Field = #boids_field{cell_size = Side, least = Least}, Pos = {X, Y}) ->
             %% The way ends at the center of the cell of the goal.
             Goal = center(Field, cell(Field, End)),
             straight(lists:reverse([Goal || Goal =/= End] ++ Down), Side / 10)
-    end.
+    end;
+path(Field, Pos) ->
+    boids_hex_field:path(Field, Pos).
 
 %% Go down the field in steps of half a cell, while each step makes the
 %% cost smaller and the goal is not near. Each step makes the cost
@@ -1062,6 +1134,8 @@ center(#boids_field{cell_size = Side, origin = {Ox, Oy}}, {I, J}) ->
 %% Remove the points of a way that are on a straight part of it: the
 %% points that stay are those that are farther than Far from the line
 %% between two points that stay (the algorithm of Douglas and Peucker).
+%% The field on hexagons uses it too.
+-doc false.
 straight([First | Rest = [_, _ | _]], Far) ->
     Last = lists:last(Rest),
     Middle = lists:droplast(Rest),
