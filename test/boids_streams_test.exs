@@ -69,8 +69,9 @@ defmodule BoidsStreamsTest do
   @body %{tick: :manual, max_speed: 4.0, max_force: 24.0, perception: 2.0}
 
   # The two rules for two streams in a narrow way. The group of a boid is
-  # its stream, and dodge sees only the boids of the other stream.
-  defp pair(group), do: [@alone, {:dodge, 4.0, %{groups: [other(group)]}}]
+  # its stream, and dodge sees only the boids of the other stream, with no
+  # brake.
+  defp pair(group), do: [@alone, {:dodge, 4.0, %{groups: [other(group)], brake: false}}]
 
   defp other(:east), do: :west
   defp other(:west), do: :east
