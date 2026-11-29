@@ -64,6 +64,29 @@ defmodule BoidsStreamsTest do
     end
   end
 
+  defmodule Walker do
+    # A boid of a stream in open land: at the far side, it starts again at
+    # its own side. Its data is the number of its crossings, and its state
+    # the angle of the two streams.
+    @behaviour :gen_boid
+
+    @impl true
+    def init(options), do: {:ok, options}
+
+    @impl true
+    def handle_act(%{group: stream, pos: {x, y}, data: n, state: angle} = boid) do
+      again =
+        case {stream, angle} do
+          {:a, _} when x > 38.0 -> {2.0, y}
+          {:b, :head} when x < 2.0 -> {38.0, y}
+          {:b, :cross} when y > 38.0 -> {x, 2.0}
+          _ -> nil
+        end
+
+      if again, do: {:ok, %{boid | pos: again, data: n + 1}}, else: {:ok, boid}
+    end
+  end
+
   @separation {:separation, 1.5, %{radius: 0.7}}
   @alone {:separation, 1.5, %{radius: 0.7, oncoming: false}}
   @body %{tick: :manual, max_speed: 4.0, max_force: 24.0, perception: 2.0}
@@ -216,6 +239,52 @@ defmodule BoidsStreamsTest do
     trips = Enum.sum(for %{data: trips} <- :boids.snapshot(world), do: trips)
     :ok = :boids.stop_world(world)
     result |> Map.put(:trips, trips) |> Map.put(:wet, result.value)
+  end
+
+  # The scene of examples/crossing.exs: two streams of 80 boids in open
+  # land of 40 x 40, head-on (:head) or at a right angle (:cross), for 40
+  # seconds. The rules: flow, separation with oncoming => false, and dodge
+  # for all the neighbors, with the brake or not. The result has the
+  # crossings and the contacts: the near pairs of boids of the two streams.
+  defp open_land(angle, brake, seed) do
+    {:ok, world} = :boids.start_world(%{bounds: {{0.0, 0.0}, {40.0, 40.0}}, cell_size: 2.0})
+    :rand.seed(:exsss, {seed, seed, seed})
+    band = fn -> 14.0 + :rand.uniform() * 12.0 end
+    along = fn -> 2.0 + :rand.uniform() * 14.0 end
+    dir = %{a: {1.0, 0.0}, b: if(angle == :head, do: {-1.0, 0.0}, else: {0.0, 1.0})}
+
+    start = fn stream, pos, seed ->
+      walker = %{
+        pos: pos,
+        vel: :boids_vec.scale(dir[stream], 2.0),
+        tick: :manual,
+        seed: seed,
+        max_speed: 3.0,
+        max_force: 24.0,
+        perception: 2.0,
+        group: stream,
+        data: 0,
+        state: angle,
+        rules: [{:flow, 1.0, %{field: dir[stream]}}, @alone, {:dodge, 4.0, %{brake: brake}}]
+      }
+
+      {:ok, _} = :gen_boid.start(world, Walker, walker)
+    end
+
+    for k <- 1..80 do
+      start.(:a, {along.(), band.()}, seed * 1000 + k)
+
+      start.(
+        :b,
+        if(angle == :head, do: {40.0 - along.(), band.()}, else: {band.(), along.()}),
+        seed * 1000 + 500 + k
+      )
+    end
+
+    result = run(world, 40, fn _ -> 0.0 end, :cells)
+    crossings = Enum.sum(for %{data: n} <- :boids.snapshot(world), do: n)
+    :ok = :boids.stop_world(world)
+    %{crossings: crossings, contacts: result.opposite}
   end
 
   # The box with separation as now, with the option alone, and with the
@@ -452,6 +521,38 @@ defmodule BoidsStreamsTest do
         assert runs[{:pair, seed}].stood == 0
         assert runs[{:pair, seed}].wet == 0
       end
+    end
+  end
+
+  describe "two streams in open land" do
+    # The brake of dodge keeps the boids apart: a boid that crosses a
+    # stream can only brake to let the other boids pass, or turn, and a
+    # turn can take it along the other stream. 3 sets of seeds, and the
+    # means.
+    test "with the brake (the default), dodge keeps the boids of two streams farther apart than with no brake" do
+      runs =
+        together(
+          for angle <- [:head, :cross], brake <- [true, false], seed <- 1..3 do
+            {{angle, brake, seed}, fn -> open_land(angle, brake, seed) end}
+          end
+        )
+
+      contacts = fn angle, brake ->
+        Enum.sum(for seed <- 1..3, do: runs[{angle, brake, seed}].contacts) / 3
+      end
+
+      # For 10 sets of seeds, the contacts of one run with the brake:
+      # 4 to 19 head-on, 0 to 6 at a right angle. With no brake: 10 to
+      # 43, and 1 to 15. For the means of each 3 of the 10 sets, with
+      # the brake: 9.0 to 18.0 head-on, 0 to 5.0 at a right angle.
+      assert contacts.(:head, true) <= 25
+      assert contacts.(:cross, true) <= 8
+      # With no brake, more contacts: for each 3 of the 10 sets too.
+      assert contacts.(:head, false) > contacts.(:head, true)
+      assert contacts.(:cross, false) > contacts.(:cross, true)
+      # The two streams go across at almost their full speed: 468 to 480
+      # crossings in each run.
+      for {_, run} <- runs, do: assert(run.crossings >= 440)
     end
   end
 
