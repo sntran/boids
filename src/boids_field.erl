@@ -314,28 +314,35 @@ grow(Grid, Goals, Limit, Margin, Reach) ->
 rectangle(Grid, Goals, Reach, Margin) ->
     {GridCols, GridRows} = boids_grid:size(Grid),
     {Is, Js} = lists:unzip(Goals),
-    I0 = max(0, lists:min(Is) - Reach),
-    I1 = min(GridCols - 1, lists:max(Is) + Reach),
-    J0 = max(0, lists:min(Js) - Reach),
-    J1 = min(GridRows - 1, lists:max(Js) + Reach),
+    Window = {I0, J0, I1, J1} = {
+        max(0, lists:min(Is) - Reach),
+        max(0, lists:min(Js) - Reach),
+        min(GridCols - 1, lists:max(Is) + Reach),
+        min(GridRows - 1, lists:max(Js) + Reach)
+    },
     M = length(Margin),
-    E0 = max(0, I0 - M),
-    E1 = min(GridCols - 1, I1 + M),
-    F0 = max(0, J0 - M),
+    Large = {E0, F0, E1, F1} = {max(0, I0 - M), max(0, J0 - M), min(GridCols - 1, I1 + M), min(GridRows - 1, J1 + M)},
     Cells = boids_grid:costs(Grid),
     Width = E1 - E0 + 1,
-    Parts = [binary_part(Cells, (J * GridCols + E0) * 8, Width * 8) || J <- lists:seq(F0, min(GridRows - 1, J1 + M))],
+    Parts = [binary_part(Cells, (J * GridCols + E0) * 8, Width * 8) || J <- lists:seq(F0, F1)],
     Least = lists:min([Cost || Part <- Parts, <<Cost:64/float>> <= Part, Cost > 0]),
     Border = lists:duplicate(Width + 2, 0),
     Rows = [[0 | [fixed(Cost, Least) || <<Cost:64/float>> <= Part]] ++ [0] || Part <- Parts],
-    Large = margin(list_to_tuple(lists:append([Border | Rows] ++ [Border])), Margin, Width + 2),
-    Cols = I1 - I0 + 1,
-    Edge = lists:duplicate(Cols + 2, 0),
-    Window = [
-        [0 | [element((J - F0 + 1) * (Width + 2) + I - E0 + 2, Large) || I <- lists:seq(I0, I1)]] ++ [0]
+    Costs = margin(list_to_tuple(lists:append([Border | Rows] ++ [Border])), Margin, Width + 2),
+    {{I0, J0}, {I1 - I0 + 1, J1 - J0 + 1}, inner(Costs, Large, Window), Least}.
+
+%% The costs of the window from the costs of the larger rectangle. With
+%% no margin, the two are the same.
+inner(Costs, Window, Window) ->
+    Costs;
+inner(Costs, {E0, F0, E1, _F1}, {I0, J0, I1, J1}) ->
+    Width = E1 - E0 + 3,
+    Edge = lists:duplicate(I1 - I0 + 3, 0),
+    Rows = [
+        [0 | [element((J - F0 + 1) * Width + I - E0 + 2, Costs) || I <- lists:seq(I0, I1)]] ++ [0]
      || J <- lists:seq(J0, J1)
     ],
-    {{I0, J0}, {Cols, J1 - J0 + 1}, list_to_tuple(lists:append([Edge | Window] ++ [Edge])), Least}.
+    list_to_tuple(lists:append([Edge | Rows] ++ [Edge])).
 
 %% The costs of the cells as a tuple of integers, with one more cell on
 %% each side of the grid: a blocked cell and a cell of the border have
