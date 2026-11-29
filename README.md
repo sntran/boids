@@ -572,9 +572,20 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
   goes to the nearest open cell with a way (at 3 cells or less), so the
   boid comes back. For a hard limit, use the option `walkable` with the
   same grid, as in the example.
+- **The option `limit` makes a field for the goals that are near.**
+  With `#{limit => 40}`, a place with a cost of more than 40 to the
+  goals has no way, and the field has only a window of the grid around
+  the goals. The limit is a cost, in the unit of `distance/2` (a cell
+  with the cost 1 costs 1), and not a distance in the world. In the
+  limit, the directions, the costs and the ways are those of a field
+  with no limit. Goals far apart give a large window: make a field for
+  each group of goals that are near each other.
 - A grid of 200 x 200 cells gives a field in about 40 milliseconds, and
   a field is 6 bytes for each cell. A read of a direction takes 0.3
-  microsecond.
+  microsecond. On a map of 250 x 3,300 cells, a field with no limit
+  takes about 1 second of one processor, and a field with
+  `limit => 40` some milliseconds. A door (`boids_grid:set_cost/3`)
+  takes about 1 millisecond there.
 
 ## Two streams in a narrow way
 
@@ -974,12 +985,14 @@ What changes for your code:
 - A boid with the option `walkable` that moves to another node finds
   the same walls there: the option goes with the boid, and the grid is
   on each node. `set_grid/3` sends the grid to each node (320 KB for
-  200 x 200 cells), and a node that comes later gets all the grids.
+  200 x 200 cells, 6.6 MB for 250 x 3,300 cells), and a node that comes
+  later gets all the grids. A change of one cell sends all the grid.
 - A boid with the rule `flow` and a field of the world that moves to
   another node goes on to its goal there: the rule goes with the boid,
   and the field is on each node. `set_field/3` sends the field to each
-  node (234 KB for 200 x 200 cells), and a node that comes later gets
-  all the fields. Make a field one time for all the nodes, on one node:
+  node (234 KB for 200 x 200 cells, 4.95 MB for 250 x 3,300 cells, 32.6
+  KB with `limit => 40`), and a node that comes later gets all the
+  fields. Make a field one time for all the nodes, on one node:
   `boids_field:new/2` is not a part of the world.
 - The id of a boid is not its process. In a callback, the function
   `lookup` of `Seen` gives the row of a neighbor, with its process:
@@ -1224,11 +1237,14 @@ obstacle.
   function).
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
-- A field of directions (see "The ways of a world") is for a grid of
-  some hundred cells on each side: a field of 1,000 x 1,000 cells takes
-  more than one second. There are no tiles for very large maps, and no
-  repair of a field after a small change of the grid: a new field is a
-  new calculation.
+- A field of directions with no limit (see "The ways of a world") is
+  for a grid of some hundred cells on each side: a field of 1,000 x
+  1,000 cells, or of 250 x 3,300 cells, takes more than one second.
+  There are no tiles for very large maps, and no repair of a field after
+  a small change of the grid: a new field is a new calculation. A field
+  with `limit` costs the cells in its limit. A field to a far goal after
+  a change of the map needs a new field with no limit: make it in a
+  process of yours, not in a step of the boids.
 - A field does not know where the boids are. The boids of two
   directions go on the same shortest way, and they are in the way of
   each other in a narrow place.

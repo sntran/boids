@@ -57,6 +57,22 @@ The first version. It needs Erlang/OTP 29.
   cells near a wall is multiplied (`[3, 2]`: by 3 at 1 cell from a
   wall, by 2 at 2 cells), so a way keeps away from the walls where it
   has room.
+- The option `limit` of `boids_field:new/3`: a place with a larger cost
+  to the goals has no way, and the field has only a window of the grid
+  around the goals. Its time and its size are for the cells of the
+  window: on a map of 250 x 3,300 cells, a field with `limit => 40`
+  takes some milliseconds, and a field with no limit about 1 second. In
+  the limit, the directions, the costs and the ways are those of a
+  field with no limit. The record of a field has the size of the grid,
+  the window and the limit: a field of an older commit is not a field
+  of this version (`boids:import/2` refuses it), and `size/1` gives the
+  size of the grid.
+- The march of a field takes each smaller value: the values do not
+  change with the order of the cells, and on a map of 250 x 3,300
+  cells an error of up to 0.02 of a cell goes.
+- `boids_grid:set_cost/3` counts only the cells that change: a door of
+  80 cells on a map of 250 x 3,300 cells takes about 1 ms, and not 63
+  ms.
 - `boids_grid:costs/1` gives the costs of all the cells of a grid.
 - `examples/bridge.exs` gets its ways from `boids_field`, with a margin
   for its water.
@@ -151,7 +167,8 @@ The first version. It needs Erlang/OTP 29.
   with a pid, a port or a reference in its state needs `handle_load/2`.
   `boids:import/2` tells which boids started, and which did not, with
   the reason. An export of another format gives `{error, {format,
-  Number}}`.
+  Number}}`, and an export with a grid or a field that this version
+  cannot read gives `{error, {fact, Key}}`.
 - The optional callback `handle_load/2` of `gen_boid`. It runs when a
   boid starts again from a save: it changes the state of a save of an
   older version of the module (the attribute `vsn`), and it makes again
