@@ -1293,13 +1293,16 @@ defmodule BoidsHexFieldTest do
           cost = :boids_field.distance(field, pos)
           way = :boids_field.path(field, pos)
           # The cost is 1 % or less under the cost of the shortest way, where
-          # two ways around a wall meet (0.74 % on 1,600 maps), and the way is
-          # not shorter. Each is at most 5 % longer and 2 widths more.
+          # two ways around a wall meet (0.74 % at most on 1,600 maps), and
+          # the way is not shorter. A way loses up to about a width at a
+          # corner of a wall: on 3,200 maps, each cost was at most 5 % and
+          # 0.56 widths more, and each way 5 % and 1.23 widths
+          # (docs/fields.md). The bounds have a margin.
           assert cost >= best * (1 - 0.01)
           assert length_of(way) >= best * (1 - 1.0e-5)
-          assert cost <= 1.05 * best + 2.0, "#{inspect({shape, seed, start, goal, cost, best})}"
+          assert cost <= 1.05 * best + 1.0, "#{inspect({shape, seed, start, goal, cost, best})}"
 
-          assert length_of(way) <= 1.05 * best + 2.0,
+          assert length_of(way) <= 1.05 * best + 1.5,
                  "#{inspect({shape, seed, start, goal, length_of(way), best})}"
         end
       end
