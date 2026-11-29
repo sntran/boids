@@ -4,6 +4,15 @@
 
 The first version. It needs Erlang/OTP 29.
 
+**A change that breaks old saves:** the record of a field changed with
+the option `limit` of `boids_field:new/3`. A save (`boids:export/1`) of
+an older commit that has a field does not load: `boids:import/2` gives
+`{error, {fact, {field, Name}}}`, and the world does not change. To
+load such a save, remove the facts `{field, Name}` from its `facts`,
+and import it. Then make each field again with `boids_field:new/3`, and
+give it to the world with `boids:set_field/3`. A save with no field
+loads as before.
+
 - A world, where boids are: a supervisor, a process that owns its
   tables, and one process for each boid (`boids:start_world/1`,
   `boids:child_spec/1`, `boids:add/2`, `boids:populate/3`).
