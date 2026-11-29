@@ -337,7 +337,7 @@ defmodule BoidsReadmeTest do
     # the wall at its right, and no boid touches a boid of the other
     # stream.
     separation = {:separation, 1.5, %{radius: 0.7, oncoming: false}}
-    together = run.(fn other -> [separation, {:dodge, 4.0, %{groups: [other]}}] end)
+    together = run.(fn other -> [separation, {:dodge, 4.0, %{groups: [other], brake: false}}] end)
     assert together.speed > 0.95
     assert together.apart > 1.5
     assert together.near == 0

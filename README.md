@@ -582,8 +582,8 @@ When two streams of boids go in opposite directions through a narrow
 way (a bridge, a door, a corridor), `separation` pushes each boid back
 from the boids that come to it, and the two streams stop each other.
 Use these two rules together: `separation` with `oncoming => false`,
-and `dodge` for the boids of the other stream. The group of a boid is
-its stream.
+and `dodge` for the boids of the other stream, with no brake. The group
+of a boid is its stream.
 
 ```erlang
 %% A way of 40 x 2 between two walls. With wrap, it has no end: a boid
@@ -596,7 +596,7 @@ Way = boids_grid:from_rows([
 {ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 6}}, wrap => true, defaults => #{walkable => {named, way}}}),
 ok = boids:set_grid(World, way, Way),
 %% The two rules for a stream, with the group of the other stream.
-Streams = fun(Other) -> [{separation, 1.5, #{radius => 0.7, oncoming => false}}, {dodge, 4.0, #{groups => [Other]}}] end,
+Streams = fun(Other) -> [{separation, 1.5, #{radius => 0.7, oncoming => false}}, {dodge, 4.0, #{groups => [Other], brake => false}}] end,
 People = #{max_speed => 4, max_force => 24, perception => 2},
 {ok, _East} = boids:populate(World, 15, People#{group => east, rules => [{flow, 1.0, #{field => {1, 0}}} | Streams(west)]}),
 {ok, _West} = boids:populate(World, 15, People#{group => west, rules => [{flow, 1.0, #{field => {-1, 0}}} | Streams(east)]}).
@@ -611,10 +611,12 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   the two touch. When the two will be at the same point, each of them
   goes to its right. Between walls, the two streams thus make two
   lanes, as the people on a road.
-- **`dodge` steers, and does not brake.** Its force has no part against
-  the velocity of the boid. In a narrow way, a boid that brakes for each
-  boid that comes stops the boids behind it, and the streams make
-  queues.
+- **`dodge` with `brake => false`** steers, and does not brake: its
+  force has no part against the velocity of the boid. In a narrow way, a
+  boid that brakes for each boid that comes stops the boids behind it,
+  and the streams make queues. In open land, keep the brake (the
+  default): a boid that crosses a stream can only brake to let the other
+  boids pass, or turn, and a turn can take it along the other stream.
 - **`dodge` with `groups => [Other]`** sees only the boids of the other
   stream. With no option `groups`, it sees all the neighbors. In a
   crowd, a boid of the same stream is then a threat too (a slower boid
