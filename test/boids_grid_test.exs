@@ -141,6 +141,23 @@ defmodule BoidsGridTest do
     assert_raise ArgumentError, fn -> :boids_grid.set_cost(grid, [{0.5, 0}], 1) end
   end
 
+  test "set_cost/3 gives the same grid as new/1 with the same cells" do
+    grid = :boids_grid.new(size: {6, 5}, blocked: [{1, 1}, {2, 2}], costs: [{{3, 3}, 2}])
+    # A blocked cell that stays blocked, and a cell two times.
+    closed = :boids_grid.set_cost(grid, [{1, 1}, {0, 0}, {0, 0}], :blocked)
+    # A blocked cell that opens, and open cells with a new cost.
+    changed = :boids_grid.set_cost(closed, [{2, 2}, {3, 3}, {5, 4}], 3)
+
+    assert changed ==
+             :boids_grid.new(
+               size: {6, 5},
+               blocked: [{1, 1}, {0, 0}],
+               costs: [{{2, 2}, 3}, {{3, 3}, 3}, {{5, 4}, 3}]
+             )
+
+    assert closed == :boids_grid.new(size: {6, 5}, blocked: [{1, 1}, {2, 2}, {0, 0}], costs: [{{3, 3}, 2}])
+  end
+
   test "steps/2 gives the open cells around, with no cut across a corner" do
     grid = river()
     # In the middle of the bridge: up and down only.
