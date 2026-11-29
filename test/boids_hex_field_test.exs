@@ -752,6 +752,63 @@ defmodule BoidsHexFieldTest do
   defp assert_in_delta_or_infinity(:infinity, b, _delta), do: assert(b == :infinity)
   defp assert_in_delta_or_infinity(a, b, delta), do: assert_in_delta(a, b, delta)
 
+  describe "a wall along a column of pointy hexagons (a row of flat ones)" do
+    # A wall of 20 hexagons: its side is a zigzag, at 0 and at half a
+    # width from a straight line along it.
+    defp long_wall(shape) do
+      frame = fn {a, b} -> if elem(shape, 1) == :pointy, do: {a, b}, else: {b, a} end
+      {cols, rows} = frame.({20, 26})
+      {open(cols, rows, shape, blocked: for(j <- 2..21, do: frame.({10, j}))), frame}
+    end
+
+    test "a way along the wall is at most 2 % longer than the straight line beside it" do
+      for shape <- @layouts,
+          {start, goal} <- [{{9, 2}, {9, 22}}, {{9, 3}, {9, 22}}, {{9, 2}, {9, 21}}, {{8, 3}, {8, 23}}] do
+        {grid, frame} = long_wall(shape)
+        {a, b} = {center(grid, frame.(start)), center(grid, frame.(goal))}
+        field = :boids_field.new(grid, [frame.(goal)])
+        way = :boids_field.path(field, a)
+        assert hd(way) == a and List.last(way) == b
+
+        assert length_of(way) <= 1.02 * :boids_vec.dist(a, b),
+               "#{inspect({shape, start, length_of(way) / :boids_vec.dist(a, b)})}"
+
+        # The cost too: the values of the cells beside the wall come from
+        # the unfolded triangles.
+        assert :boids_field.distance(field, a) <= 1.02 * :boids_vec.dist(a, b)
+        for [p, q] <- Enum.chunk_every(way, 2, 1, :discard), do: assert(open_line?(grid, p, q))
+      end
+    end
+
+    test "a boid with the rule flow goes along the wall in a straight way" do
+      for shape <- @layouts do
+        {grid, frame} = long_wall(shape)
+        # The rows not in offset: their cells beside the wall are at half a
+        # width from it, on a straight line along it.
+        first = if elem(shape, 2) == :odd, do: 2, else: 3
+        {a, b} = {center(grid, frame.({9, first})), center(grid, frame.({9, first + 20}))}
+        field = :boids_field.new(grid, [frame.({9, first + 20})])
+        rules = [{:flow, 1.0, field: {:named, :exit}}]
+
+        boid =
+          :boids_boid.new(pos: a, max_speed: 2.0, max_force: 20.0, rules: rules, walkable: {:named, :land})
+
+        seen = %{fields: %{exit: field}, grids: %{land: grid}}
+
+        trail =
+          Enum.scan(1..120, boid, fn _, boid -> :boids_boid.step(boid, [], seen, 0.1) end)
+          |> Enum.map(& &1.pos)
+          |> Enum.take_while(&(:boids_vec.dist(&1, b) > 0.5))
+
+        assert :boids_vec.dist(List.last(trail), b) < 0.7
+        # The trail is at a tenth of a width or less from the straight line.
+        {dx, dy} = :boids_vec.normalize(:boids_vec.sub(b, a))
+        for {x, y} <- trail, do: assert(abs((x - elem(a, 0)) * dy - (y - elem(a, 1)) * dx) < 0.1)
+        assert length_of([a | trail]) <= 1.02 * :boids_vec.dist(a, List.last(trail))
+      end
+    end
+  end
+
   describe "path/2" do
     test "in open land, a way is a straight line to the center of the goal" do
       for shape <- @layouts do
