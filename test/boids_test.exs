@@ -794,14 +794,33 @@ defmodule BoidsTest do
   describe "the clock of a boid" do
     test "a boid moves in real time" do
       world = world()
-      {:ok, id} = :boids.add(world, pos: {0, 0}, vel: {10, 0}, rules: [], tick: 5)
-      Process.sleep(200)
-      {x, y} = pos(world, id)
-      # 2 units in 200 ms. The limits accept a slow computer.
-      assert x > 1.0 and x < 10.0
-      assert y == 0.0
-      later = eventually(fn -> elem(pos(world, id), 0) > x end)
-      assert later
+      # With no limit of the time of a step, each step is the time of the
+      # clock since the last step.
+      {:ok, id} = :boids.add(world, pos: {0, 0}, vel: {10, 0}, rules: [], tick: 5, max_dt: 60.0)
+      pid = :boids.whereis(world, id)
+
+      # The time of the last step of the boid, on the clock of its
+      # process, and its position after that step.
+      step = fn ->
+        %{last: last, boid: %{pos: pos}} = :sys.get_state(pid)
+        {last, pos}
+      end
+
+      {first, {x1, _}} = step.()
+
+      # The steps of 200 ms or more of the clock after the first read: 2
+      # units. A computer with too much work makes fewer steps, and each
+      # step is longer (gen_boid): the distance is the same.
+      later = fn ->
+        {last, _pos} = now = step.()
+        last - first >= 200_000 and now
+      end
+
+      {last, {x2, y2}} = eventually(later)
+      assert_in_delta x2 - x1, 10 * (last - first) / 1.0e6, 1.0e-9
+      assert y2 == 0.0
+      # The world has the position of the process.
+      assert eventually(fn -> pos(world, id) == elem(step.(), 1) end)
     end
 
     test "with a manual tick, a boid moves only with step/2" do
@@ -824,11 +843,22 @@ defmodule BoidsTest do
 
     test "a step has the maximum time at most" do
       world = world()
+      start = System.monotonic_time(:microsecond)
       {:ok, id} = :boids.add(world, pos: {0, 0}, vel: {10, 0}, rules: [], tick: 20, max_dt: 0.001)
-      Process.sleep(200)
-      {x, _} = pos(world, id)
-      # 10 ticks of 0.01 unit at most, and not 2 units.
-      assert x > 0.0 and x < 0.5
+      pid = :boids.whereis(world, id)
+
+      # The steps of 200 ms or more of the clock: the time of the last
+      # step on the clock of the process, and the position after it.
+      later = fn ->
+        %{last: last, boid: %{pos: {x, _}}} = :sys.get_state(pid)
+        last - start >= 200_000 and x > 0 and {last, x}
+      end
+
+      {last, x} = eventually(later)
+      # 0.01 unit at most for each step, and a step 20 ms or more after the
+      # last step: 11 steps in 200 ms at most, and not 2 units. A computer
+      # with too much work makes fewer steps.
+      assert x <= 0.01 * (div(last - start, 20_000) + 1) + 1.0e-9
     end
 
     test "a boid hibernates between two steps" do
