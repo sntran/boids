@@ -1,8 +1,9 @@
 -module(boids_grid).
 -moduledoc """
-A grid of square cells: the places where a boid can walk, and what
-each place costs. Each cell is blocked, or open with a cost: a number
-more than 0, and 1 by default.
+A grid of cells: the places where a boid can walk, and what each place
+costs. Each cell is blocked, or open with a cost: a number more than 0,
+and 1 by default. The cells are squares, or hexagons (see "A grid of
+hexagons").
 
 ```erlang
 Grid = boids_grid:from_rows([
@@ -37,14 +38,82 @@ from process to process: all the processes with the same grid share one
 copy of its cells. A change of a cell (`set_cost/3`) makes a new grid.
 
 **A grid has two dimensions.**
+
+## A grid of hexagons
+
+With the option `shape => {hex, Orientation, Offset}` of `new/1` and
+`from_rows/2`, the cells are regular hexagons. A hexagon has 6
+neighbors, and two hexagons never touch only at a corner.
+
+```erlang
+Hexes = boids_grid:from_rows([
+    "......",
+    "..##..",
+    "......"
+], #{shape => {hex, pointy, odd}}),
+{hex, pointy, odd} = boids_grid:shape(Hexes),
+{3, 1} = boids_grid:cell(Hexes, boids_grid:center(Hexes, {3, 1})),
+false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
+%% The cell {4, 1} has 6 neighbors, and one of them is blocked.
+5 = length(boids_grid:steps(Hexes, {4, 1})).
+```
+
+- **The four layouts.** `Orientation` is `pointy` (a corner at the top:
+  the hexagons make rows) or `flat` (a side at the top: the hexagons
+  make columns). `Offset` tells which rows (pointy) or columns (flat)
+  are half a hexagon farther: the `odd` or the `even` ones. A pointy
+  row in offset is half a hexagon farther along x, and a flat column in
+  offset half a hexagon farther along y. These are the layouts "odd-r",
+  "even-r", "odd-q" and "even-q" of Red Blob Games
+  (<https://www.redblobgames.com/grids/hexagons/>). They are also the
+  "stagger index" `odd` or `even` of a staggered map of the editor
+  Tiled, with the "stagger axis" `y` for `pointy` and `x` for `flat`:
+  a map from Tiled has the same cells.
+- **The cells are in offset coordinates:** `{I, J}`, the column and the
+  row, as for squares. The binary of the costs, `costs/1`, `cost/2`,
+  `set_cost/3`, `blocked/2` and `from_rows/2` (the character `I` of the
+  row `J` is the cell `{I, J}`) are the same for the two shapes. The
+  calculations change the cells to cube coordinates and back: you do
+  not see them. A flat grid is a pointy grid with x and y changed.
+- **`cell_size` is the width of a hexagon:** the distance between the
+  centers of two neighbors, which is the width across two opposite
+  sides. A step to a neighbor is 1 cell, as on squares. A side of a
+  hexagon is `cell_size / math:sqrt(3)`. Only regular hexagons: for
+  the hexagons of a map of Tiled with another `hexsidelength`, scale
+  the world.
+- **`origin` is the corner of the rectangle around all the hexagons,**
+  and `bounds/1` gives that rectangle. With pointy hexagons of the
+  width `W`, `C` columns and `R` rows, it is `(C + 0.5) * W` wide and
+  `(1.5 * R + 0.5) * W / math:sqrt(3)` high (flat: x and y changed).
+  With one row (pointy) or one column (flat), the rectangle is that of
+  two: half a hexagon more along the row or the column. A place of the
+  rectangle outside all the hexagons of the grid is blocked.
+- **The option `blocked => fun(Center)`** gets the center of each
+  hexagon.
+- **The functions that a boid reads** (`walkable/2`, `hit/4`,
+  `nearest/3` and `walls/4`) use the 6 edges of the hexagons: a boid
+  slides along an edge at each angle, and the rule `walls` pushes it
+  away from the edges. `steps/2` gives the 6 neighbors.
+- **With a box (`wrap`), a grid of hexagons repeats only with an even
+  number of rows (pointy) or columns (flat),** and only in a box of the
+  size `{C * W, R * W * math:sqrt(3) / 2}` (pointy) or
+  `{C * W * math:sqrt(3) / 2, R * W}` (flat): the period of the grid.
+  Give that box to the world as its `bounds`, with `wrap => true`. In
+  it, a cell outside the grid is the cell `{I mod C, J mod R}`. In a box
+  of another size, a cell outside the grid is blocked. The box of the
+  period is smaller than `bounds/1`: the halves of the hexagons at a
+  side of the box continue at the opposite side. `walkable/2` has no
+  box: a place in such a half is not walkable for it, but `hit/4`,
+  `nearest/3` and `walls/4` with the box read it at its place in the
+  grid.
 """.
 
--export([new/1, from_rows/2, is_grid/1]).
+-export([new/1, from_rows/2, is_grid/1, shape/1]).
 -export([size/1, cell_size/1, origin/1, bounds/1]).
 -export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2, set_cost/3]).
 -export([steps/2, hit/3, hit/4, nearest/2, nearest/3, walls/3, walls/4]).
 
--export_type([grid/0, cell/0]).
+-export_type([grid/0, cell/0, shape/0]).
 
 -record(boids_grid, {
     cell_size :: float(),
@@ -58,12 +127,31 @@ copy of its cells. A change of a cell (`set_cost/3`) makes a new grid.
     open :: non_neg_integer()
 }).
 
--opaque grid() :: #boids_grid{}.
+%% A grid of hexagons: a record of its own, so that a grid of squares
+%% and its saves do not change. The fields are those of a grid of
+%% squares, and the layout of the hexagons. cell_size is the width of a
+%% hexagon, and origin the corner of the rectangle around the hexagons.
+-record(boids_hex, {
+    cell_size :: float(),
+    origin :: {float(), float()},
+    cols :: pos_integer(),
+    rows :: pos_integer(),
+    cells :: binary(),
+    open :: non_neg_integer(),
+    shape :: {hex, pointy | flat, odd | even},
+    %% The calculations of the hexagons (boids_hex).
+    layout :: boids_hex:layout(),
+    %% The size of the box in which the grid repeats, or none.
+    period :: {float(), float()} | none
+}).
+
+-opaque grid() :: #boids_grid{} | #boids_hex{}.
 -type cell() :: {integer(), integer()}.
 -type vec() :: {number(), number()}.
+-type shape() :: square | {hex, pointy | flat, odd | even}.
 
 -define(BLOCKED, -1.0).
--define(OPTIONS, [size, cell_size, origin, blocked, costs]).
+-define(OPTIONS, [size, cell_size, origin, blocked, costs, shape]).
 
 %% The part of a cell between a contact with a blocked cell and the
 %% edge of that cell: the boid stays out of the blocked cell.
@@ -75,10 +163,11 @@ Make a grid from its options (a map, or a list of `{Key, Value}`):
 | Option | Default | Description |
 |---|---|---|
 | `size` | (necessary) | `{Columns, Rows}`: the number of cells. |
-| `cell_size` | `1.0` | The side of a cell. |
-| `origin` | `{0.0, 0.0}` | The corner of the cell `{0, 0}`. |
+| `cell_size` | `1.0` | The side of a cell. For hexagons, the width of a hexagon: the distance between the centers of two neighbors. |
+| `origin` | `{0.0, 0.0}` | The corner of the cell `{0, 0}`. For hexagons, the corner of the rectangle around all the hexagons (`bounds/1`). |
 | `blocked` | `[]` | The cells that are blocked: a list of cells, or a function `fun(Center) -> boolean()`. The library calls the function one time for each cell, with the center of the cell. |
 | `costs` | `[]` | `[{Cell, Cost}]` or a map: the costs of the open cells. |
+| `shape` | `square` | The form of the cells: `square`, or `{hex, Orientation, Offset}` for hexagons, with `pointy` or `flat` and `odd` or `even` (see "A grid of hexagons"). |
 
 A bad option gives the error `{bad_option, {Key, Value}}`.
 """.
@@ -88,7 +177,7 @@ new(Opts0) ->
     [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, ?OPTIONS)],
     {Cols, Rows} = size_option(maps:get(size, Opts, undefined)),
     Grid = make(Opts, Cols, Rows, binary:copy(<<1.0:64/float>>, Cols * Rows)),
-    Blocked = blocked_option(Grid, maps:get(blocked, Opts, [])),
+    Blocked = blocked_option(Grid, Cols, Rows, maps:get(blocked, Opts, [])),
     [error({bad_option, {blocked, Cell}}) || Cell <- Blocked, not inside(Grid, Cell)],
     Costs = cost_list(maps:get(costs, Opts, [])),
     [
@@ -103,14 +192,14 @@ size_option(Size) -> error({bad_option, {size, Size}}).
 %% The blocked cells: a list, or the cells whose center a function
 %% tells is blocked. Thus a shape that is not made of cells (a circle, a
 %% picture) becomes a grid one time, and not at each step of a boid.
-blocked_option(_Grid, Blocked) when is_list(Blocked) ->
+blocked_option(_Grid, _Cols, _Rows, Blocked) when is_list(Blocked) ->
     Blocked;
-blocked_option(Grid = #boids_grid{cols = Cols, rows = Rows}, Blocked) when is_function(Blocked, 1) ->
+blocked_option(Grid, Cols, Rows, Blocked) when is_function(Blocked, 1) ->
     [
         {I, J}
      || J <- lists:seq(0, Rows - 1), I <- lists:seq(0, Cols - 1), Blocked(center(Grid, {I, J})) =:= true
     ];
-blocked_option(_Grid, Blocked) ->
+blocked_option(_Grid, _Cols, _Rows, Blocked) ->
     error({bad_option, {blocked, Blocked}}).
 
 cost_list(Costs) when is_map(Costs) -> maps:to_list(Costs);
@@ -128,12 +217,13 @@ of the same length. The first row is the row `J = 0`.
 - `.` and a space are an open cell with the cost 1.
 - A digit from `1` to `9` is an open cell with that cost.
 
-The options are `cell_size` and `origin` (see `new/1`).
+The options are `cell_size`, `origin` and `shape` (see `new/1`). For
+hexagons too, the character `I` of the row `J` is the cell `{I, J}`.
 """.
 -spec from_rows([string() | binary()], map() | [{atom(), term()}]) -> grid().
 from_rows(Rows0, Opts0) ->
     Opts = boids_boid:to_map(Opts0),
-    [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [cell_size, origin])],
+    [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [cell_size, origin, shape])],
     is_list(Rows0) andalso Rows0 =/= [] orelse error({bad_option, {rows, Rows0}}),
     Rows = [row(Row) || Row <- Rows0],
     Cols = length(hd(Rows)),
@@ -154,56 +244,113 @@ make(Opts, Cols, Rows, Cells) ->
     Side = maps:get(cell_size, Opts, 1.0),
     boids_vec:is_size(Side) andalso Side > 0 orelse error({bad_option, {cell_size, Side}}),
     {Ox, Oy} = origin_option(maps:get(origin, Opts, {0.0, 0.0})),
-    #boids_grid{
-        cell_size = float(Side),
-        origin = {float(Ox), float(Oy)},
-        cols = Cols,
-        rows = Rows,
-        cells = Cells,
-        open = Cols * Rows
-    }.
+    Origin = {float(Ox), float(Oy)},
+    case maps:get(shape, Opts, square) of
+        square ->
+            #boids_grid{
+                cell_size = float(Side),
+                origin = Origin,
+                cols = Cols,
+                rows = Rows,
+                cells = Cells,
+                open = Cols * Rows
+            };
+        Shape = {hex, Orientation, Offset} when
+            (Orientation =:= pointy orelse Orientation =:= flat), (Offset =:= odd orelse Offset =:= even)
+        ->
+            Layout = boids_hex:layout(Orientation, Offset, float(Side), Origin),
+            #boids_hex{
+                cell_size = float(Side),
+                origin = Origin,
+                cols = Cols,
+                rows = Rows,
+                cells = Cells,
+                open = Cols * Rows,
+                shape = Shape,
+                layout = Layout,
+                period = boids_hex:period(Layout, Cols, Rows)
+            };
+        Shape ->
+            error({bad_option, {shape, Shape}})
+    end.
 
 %% Count the open cells.
 count(Grid = #boids_grid{cells = Cells}) ->
-    Grid#boids_grid{open = length([open || <<Cost:64/float>> <= Cells, Cost > 0])}.
+    Grid#boids_grid{open = open(Cells)};
+count(Grid = #boids_hex{cells = Cells}) ->
+    Grid#boids_hex{open = open(Cells)}.
+
+open(Cells) -> length([open || <<Cost:64/float>> <= Cells, Cost > 0]).
 
 origin_option({Ox, Oy}) when is_number(Ox), is_number(Oy) -> {Ox, Oy};
 origin_option(Origin) -> error({bad_option, {origin, Origin}}).
 
--doc "True for a grid of this module.".
+-doc "True for a grid of this module: of squares or of hexagons.".
 -spec is_grid(term()) -> boolean().
-is_grid(Term) -> is_record(Term, boids_grid).
+is_grid(Term) -> is_record(Term, boids_grid) orelse is_record(Term, boids_hex).
+
+-doc """
+The form of the cells: `square`, or `{hex, Orientation, Offset}` for
+hexagons (see "A grid of hexagons").
+""".
+-spec shape(grid()) -> shape().
+shape(#boids_grid{}) -> square;
+shape(#boids_hex{shape = Shape}) -> Shape.
 
 -doc "The number of cells: `{Columns, Rows}`.".
 -spec size(grid()) -> {pos_integer(), pos_integer()}.
-size(#boids_grid{cols = Cols, rows = Rows}) -> {Cols, Rows}.
+size(#boids_grid{cols = Cols, rows = Rows}) -> {Cols, Rows};
+size(#boids_hex{cols = Cols, rows = Rows}) -> {Cols, Rows}.
 
--doc "The side of a cell.".
+-doc "The side of a cell. For hexagons, the width of a hexagon.".
 -spec cell_size(grid()) -> float().
-cell_size(#boids_grid{cell_size = Side}) -> Side.
+cell_size(#boids_grid{cell_size = Side}) -> Side;
+cell_size(#boids_hex{cell_size = Width}) -> Width.
 
--doc "The corner of the cell `{0, 0}`.".
+-doc "The corner of the cell `{0, 0}`. For hexagons, the corner of `bounds/1`.".
 -spec origin(grid()) -> {float(), float()}.
-origin(#boids_grid{origin = Origin}) -> Origin.
+origin(#boids_grid{origin = Origin}) -> Origin;
+origin(#boids_hex{origin = Origin}) -> Origin.
 
--doc "The box of the grid: `{Min, Max}`.".
+-doc "The box of the grid: `{Min, Max}`. For hexagons, the rectangle around all the hexagons.".
 -spec bounds(grid()) -> {vec(), vec()}.
 bounds(#boids_grid{cell_size = Side, origin = {Ox, Oy}, cols = Cols, rows = Rows}) ->
-    {{Ox, Oy}, {Ox + Cols * Side, Oy + Rows * Side}}.
+    {{Ox, Oy}, {Ox + Cols * Side, Oy + Rows * Side}};
+bounds(#boids_hex{layout = Layout, cols = Cols, rows = Rows}) ->
+    boids_hex:bounds(Layout, Cols, Rows).
 
--doc "The cell of a position. The cell can be outside the grid.".
+-doc """
+The cell of a position. The cell can be outside the grid. For
+hexagons, the hexagon that has the position.
+""".
 -spec cell(grid(), vec()) -> cell().
 cell(#boids_grid{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
-    {floor((X - Ox) / Side), floor((Y - Oy) / Side)}.
+    {floor((X - Ox) / Side), floor((Y - Oy) / Side)};
+cell(#boids_hex{layout = Layout}, Pos) ->
+    boids_hex:cell(Layout, Pos).
 
 -doc "The center of a cell.".
 -spec center(grid(), cell()) -> vec().
 center(#boids_grid{cell_size = Side, origin = {Ox, Oy}}, {I, J}) ->
-    {Ox + (I + 0.5) * Side, Oy + (J + 0.5) * Side}.
+    {Ox + (I + 0.5) * Side, Oy + (J + 0.5) * Side};
+center(#boids_hex{layout = Layout}, Cell) ->
+    boids_hex:center(Layout, Cell).
 
 -doc "The cost of a cell: a number, or `infinity` for a blocked cell and a cell outside the grid.".
 -spec cost(grid(), cell()) -> float() | infinity.
 cost(Grid = #boids_grid{cols = Cols, cells = Cells}, Cell = {I, J}) ->
+    case inside(Grid, Cell) of
+        true ->
+            Offset = (J * Cols + I) * 8,
+            <<_:Offset/binary, Cost:64/float, _/binary>> = Cells,
+            case Cost < 0 of
+                true -> infinity;
+                false -> Cost
+            end;
+        false ->
+            infinity
+    end;
+cost(Grid = #boids_hex{cols = Cols, cells = Cells}, Cell = {I, J}) ->
     case inside(Grid, Cell) of
         true ->
             Offset = (J * Cols + I) * 8,
@@ -222,7 +369,8 @@ bits for each cell. A blocked cell has the value -1.0. A function that
 reads all the grid (`boids_field:new/2`) uses it.
 """.
 -spec costs(grid()) -> binary().
-costs(#boids_grid{cells = Cells}) -> Cells.
+costs(#boids_grid{cells = Cells}) -> Cells;
+costs(#boids_hex{cells = Cells}) -> Cells.
 
 -doc "True for a blocked cell, and for a cell outside the grid.".
 -spec blocked(grid(), cell()) -> boolean().
@@ -254,6 +402,8 @@ is_cost(Cost) -> boids_vec:is_size(Cost) andalso Cost > 0.
 
 inside(#boids_grid{cols = Cols, rows = Rows}, {I, J}) when is_integer(I), is_integer(J) ->
     I >= 0 andalso I < Cols andalso J >= 0 andalso J < Rows;
+inside(#boids_hex{cols = Cols, rows = Rows}, {I, J}) when is_integer(I), is_integer(J) ->
+    I >= 0 andalso I < Cols andalso J >= 0 andalso J < Rows;
 inside(_Grid, _Cell) ->
     false.
 
@@ -263,7 +413,14 @@ inside(_Grid, _Cell) ->
 %% is that of a copy of the binary, and not of a read of each cell.
 write(Grid, []) ->
     Grid;
-write(Grid = #boids_grid{cols = Cols, cells = Cells, open = Open0}, Changes) ->
+write(Grid = #boids_grid{cols = Cols, cells = Cells0, open = Open0}, Changes) ->
+    {Cells, Open} = write(Cols, Cells0, Open0, Changes),
+    Grid#boids_grid{cells = Cells, open = Open};
+write(Grid = #boids_hex{cols = Cols, cells = Cells0, open = Open0}, Changes) ->
+    {Cells, Open} = write(Cols, Cells0, Open0, Changes),
+    Grid#boids_hex{cells = Cells, open = Open}.
+
+write(Cols, Cells, Open0, Changes) ->
     Values = maps:from_list([{(J * Cols + I) * 8, Value} || {{I, J}, Value} <- Changes]),
     {Parts, From, Open} =
         lists:foldl(
@@ -280,7 +437,7 @@ write(Grid = #boids_grid{cols = Cols, cells = Cells, open = Open0}, Changes) ->
             lists:sort(maps:keys(Values))
         ),
     Rest = binary_part(Cells, From, byte_size(Cells) - From),
-    Grid#boids_grid{cells = iolist_to_binary(lists:reverse([Rest | Parts])), open = Open}.
+    {iolist_to_binary(lists:reverse([Rest | Parts])), Open}.
 
 is_open(Cost) when Cost > 0 -> 1;
 is_open(_Blocked) -> 0.
@@ -292,9 +449,13 @@ open, so a way does not cut the corner of a blocked cell. The cost of
 a step is its length in cells (1, or the square root of 2) multiplied
 by the mean of the costs of the two cells: the cost from A to B is the
 cost from B to A. A blocked cell has no step.
+
+For hexagons, the steps go to the 6 cells around, each with the length
+1: the cost is the mean of the costs of the two cells. Two hexagons
+never touch only at a corner, so there is no rule for corners.
 """.
 -spec steps(grid(), cell()) -> [{cell(), float()}].
-steps(Grid, Cell = {I, J}) ->
+steps(Grid = #boids_grid{}, Cell = {I, J}) ->
     case cost(Grid, Cell) of
         infinity ->
             [];
@@ -308,6 +469,16 @@ steps(Grid, Cell = {I, J}) ->
                 Di =:= 0 orelse Dj =:= 0 orelse
                     not (blocked(Grid, {I + Di, J}) orelse blocked(Grid, {I, J + Dj})),
                 Length <- [span(Di, Dj)]
+            ]
+    end;
+steps(Grid = #boids_hex{layout = Layout}, Cell) ->
+    case cost(Grid, Cell) of
+        infinity ->
+            [];
+        Own ->
+            [
+                {To, (Own + Cost) / 2}
+             || To <- boids_hex:neighbors(Layout, Cell), Cost <- [cost(Grid, To)], Cost =/= infinity
             ]
     end.
 
@@ -330,6 +501,16 @@ blocked cells that touch at a corner.
 `From` in a blocked cell gives `inside`: see `nearest/2`. With `Box`
 (`{Min, Max}`), the sides of the box continue at the opposite sides, as
 with `wrap`.
+
+For hexagons, the line goes across the hexagons: from each hexagon, it
+goes out across an edge, until a blocked hexagon. `Normal` is the
+normal of that edge: at 0, 60 or 120 degrees, or the opposite, for
+pointy hexagons, and at 30, 90 or 150 degrees, or the opposite, for flat
+hexagons. Where the line goes through a corner of two blocked hexagons,
+`Normal` is between their two edges. When the
+floats put `At` in a blocked cell, `At` is `From`, which is open. A line
+in one hexagon (most steps of a boid) costs one `cell/2` and a few
+operations.
 """.
 -spec hit(grid(), vec(), vec(), none | {vec(), vec()}) -> none | inside | {vec(), vec()}.
 hit(Grid, From, To, Box) ->
@@ -356,6 +537,18 @@ trace(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, 
                     {Sx, Tx, Ex} = axis(Gx, (X1 - X0) / Side),
                     {Sy, Ty, Ey} = axis(Gy, (Y1 - Y0) / Side),
                     walk(Grid, Box, Cell, {Sx, Sy}, {Tx, Ty}, {Ex, Ey}, {From, To})
+            end
+    end;
+trace(Grid = #boids_hex{layout = Layout}, From, To, Box) ->
+    Cell = boids_hex:cell(Layout, From),
+    case look(Grid, Cell, Box) of
+        true ->
+            inside;
+        false ->
+            case boids_hex:inside(Layout, Cell, To) of
+                %% The line stays in its hexagon: most steps of a boid.
+                true -> none;
+                false -> cross(Grid, Box, boids_hex:line(Layout, From, To), boids_hex:axial(Layout, Cell))
             end
     end.
 
@@ -406,15 +599,61 @@ contact(#boids_grid{cell_size = Side, origin = {Ox, Oy}}, {I, J}, {From, To}, T,
 
 within(P, Low, Side, Gap) -> min(max(P, Low + Gap), Low + Side - Gap).
 
+%% The hexagons along a line, in their order, from the axial cell Hex.
+%% The line goes out of each hexagon across one edge, or across the
+%% corner of two edges.
+cross(Grid, Box, Line, Hex) ->
+    case boids_hex:exits(Line, Hex) of
+        none -> none;
+        {T, Edge, none} -> across(Grid, Box, Line, Hex, T, [Edge]);
+        {T, Edge, Other} -> across(Grid, Box, Line, Hex, T, [Edge, Other])
+    end.
+
+%% At a corner, the line touches the two hexagons across it. It goes on
+%% into the first one when the two are open.
+across(Grid = #boids_hex{layout = Layout}, Box, Line, Hex, T, Edges = [First | _]) ->
+    Cells = [{Edge, boids_hex:offset(Layout, boids_hex:step(Hex, Edge))} || Edge <- Edges],
+    case [Pair || Pair = {_Edge, Cell} <- Cells, look(Grid, Cell, Box)] of
+        [] -> cross(Grid, Box, Line, boids_hex:step(Hex, First));
+        Blocked -> touch(Grid, Box, Line, Hex, T, Blocked)
+    end.
+
+%% The contact is on an edge of the open hexagon Hex, where the line
+%% was. The point goes a very short distance into that hexagon. If the
+%% floats put it in a blocked cell, the point is the start of the line.
+touch(Grid = #boids_hex{layout = Layout}, Box, Line, Hex, T, Blocked) ->
+    At = boids_hex:into(Layout, boids_hex:offset(Layout, Hex), boids_hex:point(Line, T)),
+    Open = not look(Grid, boids_hex:cell(Layout, At), Box),
+    {
+        if Open -> At; true -> boids_hex:start(Line) end,
+        boids_hex:normal(Layout, [Edge || {Edge, _Cell} <- Blocked]),
+        [Cell || {_Edge, Cell} <- Blocked]
+    }.
+
 %% True for a blocked cell. With a box, a cell outside the grid is the
-%% cell at its place in the box.
+%% cell at its place in the box. A grid of hexagons repeats only in a
+%% box of its period: there, a cell outside the grid is the cell at its
+%% place in the grid, and in another box it is blocked.
 look(Grid, Cell, none) ->
     blocked(Grid, Cell);
-look(Grid, Cell, {Min, Max}) ->
+look(Grid = #boids_grid{}, Cell, {Min, Max}) ->
     case inside(Grid, Cell) of
         true -> blocked(Grid, Cell);
         false -> blocked(Grid, cell(Grid, boids_vec:wrap(center(Grid, Cell), Min, Max)))
+    end;
+look(Grid = #boids_hex{cols = Cols, rows = Rows, period = Period}, Cell = {I, J}, Box) ->
+    case inside(Grid, Cell) of
+        true -> blocked(Grid, Cell);
+        false when Period =/= none -> not repeats(Period, Box) orelse blocked(Grid, {mod(I, Cols), mod(J, Rows)});
+        false -> true
     end.
+
+%% True when a box has the size of the period, to the precision of
+%% the floats.
+repeats({Width, Height}, {{X0, Y0}, {X1, Y1}}) ->
+    abs(X1 - X0 - Width) =< 1.0e-9 * Width andalso abs(Y1 - Y0 - Height) =< 1.0e-9 * Height.
+
+mod(N, Size) -> ((N rem Size) + Size) rem Size.
 
 -doc #{equiv => nearest(Grid, Pos, none)}.
 -spec nearest(grid(), vec()) -> vec() | none.
@@ -429,6 +668,9 @@ With `Box`, the sides of the box continue at the opposite sides.
 
 A boid in a cell that became blocked (a door that closes) goes to this
 place at its next step.
+
+For hexagons, the search goes ring after ring of hexagons, and the
+point of a hexagon is the point of its 6 edges nearest to `Pos`.
 """.
 -spec nearest(grid(), vec(), none | {vec(), vec()}) -> vec() | none.
 nearest(#boids_grid{open = 0}, _Pos, _Box) ->
@@ -448,6 +690,30 @@ nearest(Grid = #boids_grid{cols = Cols, rows = Rows}, Pos, Box) ->
                 end,
             {Out, _} = spot(Grid, Pos, Start),
             rings(Grid, Box, Pos, Start, Out * Out, 0, max(Cols, Rows), {infinity, none})
+    end;
+nearest(#boids_hex{open = 0}, _Pos, _Box) ->
+    none;
+nearest(Grid = #boids_hex{cols = Cols, rows = Rows}, Pos = {X, Y}, Box) ->
+    case look(Grid, cell(Grid, Pos), Box) of
+        false ->
+            Pos;
+        true ->
+            %% With no box, the search starts at the point of the
+            %% rectangle of the grid that is the nearest to the position,
+            %% in the cell of the grid that is the nearest to that point.
+            {Near, Start} =
+                case Box of
+                    none ->
+                        {{X0, Y0}, {X1, Y1}} = bounds(Grid),
+                        Point = {min(max(X, X0), X1), min(max(Y, Y0), Y1)},
+                        {I, J} = cell(Grid, Point),
+                        {Point, {min(max(I, 0), Cols - 1), min(max(J, 0), Rows - 1)}};
+                    _ ->
+                        {Pos, cell(Grid, Pos)}
+                end,
+            Out = boids_vec:dist(Pos, Near),
+            Off = boids_vec:dist(Near, center(Grid, Start)),
+            hexes(Grid, Box, Pos, Start, {Out * Out, Off}, 0, Cols + Rows + 1, {infinity, none})
     end.
 
 %% The open cells at R cells from the start cell, ring after ring. Each
@@ -458,6 +724,19 @@ rings(Grid = #boids_grid{cell_size = Side}, Box, Pos, Start = {I, J}, Out2, R, L
     case Best of
         {Dist, Point} when Dist * Dist =< Out2 + (R * Side) * (R * Side); R >= Limit -> Point;
         _ -> rings(Grid, Box, Pos, Start, Out2, R + 1, Limit, Best)
+    end.
+
+%% The open hexagons at R cells from the start cell, ring after ring. A
+%% hexagon of a later ring is at Far or more from Near, the point of the
+%% rectangle of the grid nearest to Pos (or Pos), and the hexagons are in
+%% the rectangle: so they are at sqrt(Out^2 + Far^2) or more from Pos.
+hexes(Grid = #boids_hex{layout = Layout}, Box, Pos, Start, Gaps = {Out2, Off}, R, Limit, Best0) ->
+    Ring = boids_hex:ring(Layout, Start, R),
+    Best = lists:min([Best0 | [spot(Grid, Pos, Cell) || Cell <- Ring, not look(Grid, Cell, Box)]]),
+    Far = max(0.0, boids_hex:far(Layout, R + 1) - Off),
+    case Best of
+        {Dist, Point} when Dist * Dist =< Out2 + Far * Far; R >= Limit -> Point;
+        _ -> hexes(Grid, Box, Pos, Start, Gaps, R + 1, Limit, Best)
     end.
 
 %% The cells at R cells from the cell {I, J}: the sides of a square.
@@ -473,6 +752,9 @@ ring(I, J, R) ->
 spot(#boids_grid{cell_size = Side, origin = {Ox, Oy}}, Pos = {X, Y}, {I, J}) ->
     Gap = Side * ?GAP,
     Point = {within(X, Ox + I * Side, Side, Gap), within(Y, Oy + J * Side, Side, Gap)},
+    {boids_vec:dist(Pos, Point), Point};
+spot(#boids_hex{layout = Layout}, Pos, Cell) ->
+    Point = boids_hex:into(Layout, Cell, boids_hex:nearest(Layout, Cell, Pos)),
     {boids_vec:dist(Pos, Point), Point}.
 
 -doc #{equiv => walls(Grid, Pos, Distance, none)}.
@@ -496,9 +778,14 @@ A blocked cell gives its nearest point only when:
 
 Thus a thick wall and a thin wall give the same points. A position in a
 blocked cell gives no point.
+
+For hexagons, the cells beside a blocked hexagon are its 6 neighbors:
+only the neighbors across the edges that face `Pos` can be nearer, so
+the function reads these. A row of hexagons gives one point: its point
+nearest to `Pos`.
 """.
 -spec walls(grid(), vec(), number(), none | {vec(), vec()}) -> [vec()].
-walls(Grid, Pos = {X, Y}, Distance, Box) ->
+walls(Grid = #boids_grid{}, Pos = {X, Y}, Distance, Box) ->
     Own = {Bi, Bj} = cell(Grid, Pos),
     {I0, J0} = cell(Grid, {X - Distance, Y - Distance}),
     {I1, J1} = cell(Grid, {X + Distance, Y + Distance}),
@@ -514,12 +801,28 @@ walls(Grid, Pos = {X, Y}, Distance, Box) ->
         not nearer(Grid, Box, Pos, {I + sign(Bi - I), J}, Dist),
         not nearer(Grid, Box, Pos, {I, J + sign(Bj - J)}, Dist),
         sees(Grid, Box, Pos, {I, J})
+    ]);
+walls(Grid = #boids_hex{layout = Layout}, Pos = {X, Y}, Distance, Box) ->
+    {I0, I1, J0, J1} = boids_hex:span(Layout, {X - Distance, Y - Distance}, {X + Distance, Y + Distance}),
+    lists:usort([
+        Point
+     || not look(Grid, cell(Grid, Pos), Box),
+        I <- lists:seq(I0, I1),
+        J <- lists:seq(J0, J1),
+        look(Grid, {I, J}, Box),
+        {Dist, Point} <- [side(Grid, Pos, {I, J})],
+        Dist =< Distance,
+        not lists:any(fun(Beside) -> nearer(Grid, Box, Pos, Beside, Dist) end, boids_hex:facing(Layout, {I, J}, Pos)),
+        sees(Grid, Box, Pos, {I, J})
     ]).
 
 %% The point of a cell that is the nearest to a position, after its
 %% distance.
 side(#boids_grid{cell_size = Side, origin = {Ox, Oy}}, Pos = {X, Y}, {I, J}) ->
     Point = {clamp(X, Ox + I * Side, Side), clamp(Y, Oy + J * Side, Side)},
+    {boids_vec:dist(Pos, Point), Point};
+side(#boids_hex{layout = Layout}, Pos, Cell) ->
+    Point = boids_hex:nearest(Layout, Cell, Pos),
     {boids_vec:dist(Pos, Point), Point}.
 
 %% True for a blocked cell that is nearer to the position than Dist.
