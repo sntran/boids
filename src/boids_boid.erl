@@ -53,7 +53,7 @@ is the three rules of a flock:
 | `follow` | `path`, `ahead` (`perception`), `predict` (`0.5` second), `loop` (`false`) | Move along a list of points. |
 | `cruise` | `speed` (`max_speed`) | Keep a speed in the direction of the movement. |
 | `leader` | `target`, `distance` (half of `perception`), `slow_radius` (`perception`) | Stay behind a leader, and move out of its way. |
-| `dodge` | `radius` (a quarter of `perception`), `horizon` (`2.0` seconds), `groups` (`all`) | Move away from a neighbor that comes too near in the time of the horizon. |
+| `dodge` | `radius` (a quarter of `perception`), `horizon` (`2.0` seconds), `groups` (`all`), `brake` (`true`) | Move away from a neighbor that comes too near in the time of the horizon. With `brake => false`, the force does not brake the boid, and only steers it to a side: better in a narrow way, where a brake makes queues. In open land, the brake keeps the boids apart. For two streams, give `groups` the group of the other stream: in a crowd, the boids of the same stream are most of the threats. |
 | `flow` | `field`, `predict` (`0.5` second) | Move in the direction of a field: a vector, a function of a position, or `{named, Name}` for a field of the world (`boids:set_field/3`, `boids_field`). |
 | `walls` | `margin` (half of `perception`) | Move away from the walls of the grid of the boid (`walkable`) that are nearer than the margin. |
 
@@ -112,26 +112,32 @@ from the boids that come to it, and the two streams stop each other.
 Use these two rules together:
 
 ```erlang
+%% Other is the group of the other stream.
 [
     {separation, 1.5, #{radius => 0.7, oncoming => false}},
-    {dodge, 4.0}
+    {dodge, 4.0, #{groups => [Other], brake => false}}
 ]
 ```
 
 - `separation` with `oncoming => false` keeps the space between the
   boids that go the same way, and does not push a boid back from a boid
   that comes from the front.
-- `dodge` moves each boid to a side of a boid that comes to it, before
-  the two touch. When the two will be at the same point, each of them
-  goes to its right (`boids_steer:dodge/4`): with walls, the two
-  streams then make two lanes.
+- `dodge` moves each boid to a side of a boid of the other stream that
+  comes to it, before the two touch. When the two will be at the same
+  point, each of them goes to its right (`boids_steer:dodge/4`): with
+  walls, the two streams then make two lanes. With no option `groups`,
+  `dodge` sees the boids of the same stream too. In a crowd they are
+  most of its threats, and each of them pushes the boid to a side.
+  With `brake => false`, `dodge` does not brake the boid: a boid that
+  brakes in a narrow way stops the boids behind it.
 
-The two rules are necessary. With `oncoming => false` and no `dodge`,
-the two streams go through each other: a boid is then as near to a boid
-from the front as with no `separation` at all. The weight of `dodge` is
-the adjustment: a smaller weight lets more boids through a very narrow
-way, and a larger weight keeps the boids of the two streams farther
-apart.
+The two rules are necessary to keep the streams apart. With
+`oncoming => false` and no `dodge`, the two streams go through each
+other: a boid is then as near to a boid from the front as with no
+`separation` at all. When the boids may go through each other, leave
+out `dodge`: that gives the most trips. The weight of `dodge` is the
+adjustment: a smaller weight lets more boids through a very narrow way,
+and a larger weight keeps the boids of the two streams farther apart.
 
 ## The places where a boid can walk
 
@@ -432,7 +438,7 @@ keys(contain) -> {[], [bounds, margin]};
 keys(follow) -> {[path], [ahead, predict, loop]};
 keys(cruise) -> {[], [speed]};
 keys(leader) -> {[target], [distance, slow_radius]};
-keys(dodge) -> {[], [radius, horizon, groups]};
+keys(dodge) -> {[], [radius, horizon, groups, brake]};
 keys(flow) -> {[field], [predict]};
 keys(walls) -> {[], [margin]};
 keys(_) -> custom.
@@ -442,6 +448,7 @@ opt(_, radius, N) -> is_distance(N);
 opt(_, max_time, N) -> is_distance(N);
 opt(_, groups, Groups) -> Groups =:= all orelse Groups =:= same orelse is_list(Groups);
 opt(_, oncoming, Oncoming) -> is_boolean(Oncoming);
+opt(_, brake, Brake) -> is_boolean(Brake);
 opt(_, target, {boid, _}) -> true;
 opt(_, target, {group, _}) -> true;
 opt(_, target, {related, _}) -> true;
@@ -713,7 +720,8 @@ apply_rule(leader, Opts, B = #{perception := Perception}, Ns, Seen, _Memory, _Na
     to_target(Opts, B, Ns, Seen, fun(Pos, Vel) -> boids_steer:leader(B, Pos, Vel, Distance, Slow) end);
 apply_rule(dodge, Opts, B = #{perception := Perception}, Ns, _Seen, _Memory, _Name) ->
     Near = select(Ns, B, maps:remove(radius, Opts), infinity, all),
-    boids_steer:dodge(B, Near, maps:get(radius, Opts, Perception / 4), maps:get(horizon, Opts, 2.0));
+    Radius = maps:get(radius, Opts, Perception / 4),
+    boids_steer:dodge(B, Near, Radius, maps:get(horizon, Opts, 2.0), maps:get(brake, Opts, true));
 apply_rule(flow, Opts = #{field := Field}, B = #{pos := Pos, vel := Vel}, _Ns, Seen, _Memory, _Name) ->
     Ahead = boids_vec:add(Pos, boids_vec:scale(Vel, maps:get(predict, Opts, 0.5))),
     Direction =

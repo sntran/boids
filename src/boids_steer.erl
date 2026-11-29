@@ -17,7 +17,7 @@ gives it.
 -export([seek/2, flee/2, arrive/3, pursue/4, evade/4, wander/4]).
 -export([separation/2, alignment/2, cohesion/2]).
 -export([avoid/4, contain/3, follow/5]).
--export([cruise/2, leader/5, dodge/4, flow/2, walls/3]).
+-export([cruise/2, leader/5, dodge/4, dodge/5, flow/2, walls/3]).
 
 -export_type([body/0, neighbor/0, obstacle/0]).
 
@@ -354,12 +354,46 @@ This case makes the lanes of two streams in a narrow way. Boids that
 slide along a wall are at the same distance from it, so two of them
 that meet will be at the same point, and each of them goes to its side
 of the way.
+
+The direction away from the neighbor can have a part against the
+velocity of the boid: the force then brakes the boid. `dodge/5` can
+remove that part. `dodge/4` is `dodge/5` with `Brake` as `true`.
 """.
 -spec dodge(body(), [neighbor()], number(), number()) -> vec().
-dodge(#{vel := Vel, max_speed := Max}, Neighbors, Radius, Horizon) ->
+dodge(Body, Neighbors, Radius, Horizon) ->
+    dodge(Body, Neighbors, Radius, Horizon, true).
+
+-doc """
+`dodge/4`, with the choice to brake. With `Brake` as `true`, the force
+is away from where the neighbor will be, also when that direction has a
+part against the velocity of the boid: the boid brakes. With `false`,
+the force does not have that part: it steers the boid to a side. The
+part at a right angle to the velocity, and a part forward, stay. A boid
+with no velocity gets the force as it is.
+
+- In a narrow way, `false` is better: a boid that brakes for each boid
+  that comes stops the boids behind it, and two streams make queues.
+- In open land, `true` is better: a boid that crosses a stream can only
+  brake to let the other boids pass, or turn, and a turn can take it
+  along the other stream. The boids stay farther apart with the brake.
+""".
+-spec dodge(body(), [neighbor()], number(), number(), boolean()) -> vec().
+dodge(#{vel := Vel, max_speed := Max}, Neighbors, Radius, Horizon, Brake) ->
     case lists:sort([Threat || N <- Neighbors, Threat <- approach(Vel, N, Radius, Horizon)]) of
-        [] -> boids_vec:zero(boids_vec:dim(Vel));
-        [{Time, Away} | _] -> boids_vec:scale(Away, Max * (1 - Time / Horizon))
+        [] ->
+            boids_vec:zero(boids_vec:dim(Vel));
+        [{Time, Away} | _] when Brake ->
+            boids_vec:scale(Away, Max * (1 - Time / Horizon));
+        [{Time, Away} | _] ->
+            no_brake(boids_vec:scale(Away, Max * (1 - Time / Horizon)), Vel)
+    end.
+
+%% A force with no part against the velocity Vel. With no velocity, the
+%% product is 0 and the force stays.
+no_brake(Force, Vel) ->
+    case boids_vec:dot(Force, Vel) of
+        Dot when Dot < 0 -> boids_vec:sub(Force, boids_vec:scale(Vel, Dot / boids_vec:norm2(Vel)));
+        _ -> Force
     end.
 
 %% The moment when a neighbor is the nearest, and the direction away
