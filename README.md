@@ -696,8 +696,8 @@ ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
   average, and `path/2` is 2.1 % longer. Around a corner of a wall, a way
   loses up to about a width, as on squares. So "at most 5 %" is for each
   way 5 % of its length and 1 width more. 3 of 15,017 ways of `path/2`
-  were not in that bound, by 1.23 widths at most (on squares, 15 of 3,799 ways, by
-  2.3 cells)
+  were not in that bound, by 1.23 widths at most (on squares, 15 of
+  3,799 ways, by 2.3 cells)
   ([`docs/fields.md`](https://github.com/sntran/boids/blob/main/docs/fields.md)).
 - **A field on hexagons is small:** on the map of 61 x 59 hexagons of
   `examples/hexes.exs`, a field takes about 3 milliseconds. On the

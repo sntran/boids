@@ -761,10 +761,10 @@ blocked cell. With the value `A` of `N`, the value `B` of `D`, and
 - else it is a plane front through `N` and `D`:
   `T = A + (sqrt(3 * (h^2 * F^2 - G^2)) - G) / 2`.
 
-The formulas are equal at the two limits. Before, such a triangle gave
-only the value along its open edge, at 30 degrees from a wall along a
-column of pointy hexagons (a row of flat ones): the side of that wall
-is a zigzag, and the front beside it went 15 % slower.
+The formulas are equal at the two limits. With no unfolding, such a
+triangle gives only the value along its open edge, at 30 degrees from a
+wall along a column of pointy hexagons (a row of flat ones): the side
+of that wall is a zigzag, and the front beside it goes 15 % slower.
 
 - **The same rules as on squares:** the values are integers (a cost of 1
   is 65,536), in buckets of half the least cost, and each smaller value
@@ -818,8 +818,7 @@ is a zigzag, and the front beside it went 15 % slower.
   the check moves out by 2 times or more, up to the side of the grid. The
   size of the first window is an estimate. With the unfolded triangles, a
   value does not always grow by `sqrt(3) / 2` of the least cost from a
-  cell to the next, so the largest reach of the version before, from
-  that bound, is not correct now.
+  cell to the next, so a largest reach from that bound is not correct.
 - **The direction of a cell** is down the plane through its triangle of
   the least value, or through its unfolded triangle. When its value
   comes from one corner, it goes to that corner. A cell of the start goes
@@ -881,8 +880,8 @@ is a zigzag, and the front beside it went 15 % slower.
 ### The measurements of the field on hexagons
 
 The computer: 4 virtual processors (Intel Xeon), Erlang/OTP 29 with the
-JIT, and a load of less than 2.6. "Before" is the version before the
-unfolded triangles (the commit e736188), on the same maps.
+JIT, and a load of less than 2.6. "No unfolding" is the same march
+with no unfolded triangles, on the same maps.
 
 **A straight front.** One goal in open land of 90 x 90 hexagons, on the
 four layouts: the value of each cell at more than 2 widths from the goal
@@ -929,13 +928,13 @@ ways.
 | `distance/2` | Mean | 95 % | Largest | More than 5 % | More than 5 % and 1 cell | Largest excess over 5 % |
 |---|---|---|---|---|---|---|
 | Squares | +5.5 % | +13.9 % | +32 % | 1,961 (52 %) | 204 (5.4 %) | 2.52 cells |
-| Hexagons, before | +3.2 % | +8.9 % | +28 % | 3,464 (23 %) | 20 (0.13 %) | 1.48 widths |
+| Hexagons, no unfolding | +3.2 % | +8.9 % | +28 % | 3,464 (23 %) | 20 (0.13 %) | 1.48 widths |
 | Hexagons | +1.5 % | +4.1 % | +13 % | 359 (2.4 %) | 0 | 0.56 widths |
 
 | `path/2` | Mean | 95 % | Largest | More than 5 % | More than 5 % and 1 cell | Largest excess over 5 % |
 |---|---|---|---|---|---|---|
 | Squares | +2.8 % | +8.4 % | +30 % | 724 (19 %) | 15 (0.39 %) | 2.30 cells |
-| Hexagons, before | +2.1 % | +6.1 % | +21 % | 1,345 (9.0 %) | 4 (0.03 %) | 1.44 widths |
+| Hexagons, no unfolding | +2.1 % | +6.1 % | +21 % | 1,345 (9.0 %) | 4 (0.03 %) | 1.44 widths |
 | Hexagons | +2.1 % | +6.3 % | +22 % | 1,393 (9.3 %) | 3 (0.02 %) | 1.23 widths |
 
 On 1,600 other maps of hexagons (the seeds 501 to 900), the largest
@@ -953,13 +952,13 @@ on hexagons:
 | Land | Field | `distance/2` | `path/2` |
 |---|---|---|---|
 | Open land | Squares | +0.67 % (+1.20 %), largest +1.25 % | 0.00 % (+0.01 %), largest +0.05 % |
-| | Hexagons, before | +0.42 % (+0.71 %), largest +0.76 % | 0.00 % (+0.01 %), largest +0.21 % |
+| | Hexagons, no unfolding | +0.42 % (+0.71 %), largest +0.76 % | 0.00 % (+0.01 %), largest +0.21 % |
 | | Hexagons | +0.41 % (+0.71 %), largest +0.76 % | 0.00 % (+0.01 %), largest +0.21 % |
 | 14 blocks | Squares | +2.46 % (+6.02 %), largest +8.05 % | +1.06 % (+3.53 %), largest +7.10 % |
-| | Hexagons, before | +1.47 % (+4.01 %), largest +7.11 % | +0.75 % (+2.48 %), largest +4.82 % |
+| | Hexagons, no unfolding | +1.47 % (+4.01 %), largest +7.11 % | +0.75 % (+2.48 %), largest +4.82 % |
 | | Hexagons | +0.85 % (+2.03 %), largest +3.25 % | +0.75 % (+2.44 %), largest +4.82 % |
 | Rooms with doors | Squares | +3.45 % (+6.14 %), largest +6.95 % | +1.72 % (+3.49 %), largest +4.67 % |
-| | Hexagons, before | +1.91 % (+3.50 %), largest +5.20 % | +1.06 % (+2.47 %), largest +2.99 % |
+| | Hexagons, no unfolding | +1.91 % (+3.50 %), largest +5.20 % | +1.06 % (+2.47 %), largest +2.99 % |
 | | Hexagons | +1.04 % (+1.76 %), largest +2.31 % | +1.10 % (+2.47 %), largest +3.02 % |
 
 On the three lands, no way is more than 5 % and 1 cell longer. On
@@ -989,15 +988,15 @@ longer, and not shorter.
 **Why `path/2` did not become shorter with the unfolded triangles.**
 Near a wall, a way goes from the center of a cell to the center of the
 next cell: it keeps half a width from the wall, as on squares, and it
-does not go down the values. So the better values do not make it
-shorter there. Beside a long wall on a column, the way was near
-straight before too: on a wall of 20 hexagons, `path/2` was at most
-0.96 % longer than the straight line beside the wall (12 ways on 3
-layouts), and it is at most 0.96 % now, and more of the ways are one
-straight line. What makes a way longer is the corners: around each
-corner of a wall, the way goes at half a width from the corner, and in
-a narrow way between two walls, each cell is near a wall. The largest
-ways of `path/2` on the random blocks go around two or three corners in
+does not go down the values. So the better values do not make it shorter
+there. Beside a long wall on a column, the way is near straight also
+with no unfolding: on a wall of 20 hexagons, `path/2` is at most 0.96 %
+longer than the straight line beside the wall (12 ways on 3 layouts),
+with and without the unfolding. With the unfolding, more of the ways are
+one straight line. What makes a way longer is the corners: around each
+corner of a wall, the way goes at half a width from the corner, and in a
+narrow way between two walls, each cell is near a wall. The largest ways
+of `path/2` on the random blocks go around two or three corners in
 narrow ways, and the shortest way touches each corner. On a short way,
 that is more than 5 %.
 
@@ -1025,29 +1024,29 @@ So the bad walls are:
 - **on squares, a wall at 30 to 60 degrees** (a staircase of squares):
   beside it, the cost is up to 4.6 % more, and behind its end up to
   16 % more (the way up to 10 % longer).
-- **on hexagons, before, a wall along a column of pointy hexagons (a
-  row of flat ones):** the front beside it went 15 % slower. With the
-  unfolded triangles, the cost beside a wall is at most 0.93 % more at
-  each angle, and behind its end at most 4.5 % more (the way 6.3 %
-  longer, at 45 and 75 degrees).
+- **on hexagons with no unfolding, a wall along a column of pointy
+  hexagons (a row of flat ones):** the front beside it goes 15 % slower.
+  With the unfolded triangles, the cost beside a wall is at most 0.93 %
+  more at each angle, and behind its end at most 4.5 % more (the way
+  6.3 % longer, at 45 and 75 degrees).
 
 **A corner of a wall.** Behind a corner, the values go out from the
 corner as from a new goal, with no exact start. One blocked cell gives
-0.15 widths more right behind it on hexagons (before: 0.38 widths), and
-0.84 cells on squares. A wall of 5 cells gives 0.36 widths (before:
-0.88 widths), and 1.2 cells on squares. Squares have the same error, and
-it is larger. A start of exact values behind each corner needs the
-corners of the walls in the march, with a value of their own; the
-library does not have this, as on squares.
+0.15 widths more right behind it on hexagons (with no unfolding: 0.38
+widths), and 0.84 cells on squares. A wall of 5 cells gives 0.36 widths
+(with no unfolding: 0.88 widths), and 1.2 cells on squares. Squares have
+the same error, and it is larger. A start of exact values behind each
+corner needs the corners of the walls in the march, with a value of
+their own; the library does not have this, as on squares.
 
 **The time.** `boids_field:new/3`, the least of 54 runs (6 times 9),
-with the version before and this version one after the other (a load
+with no unfolding and with the unfolding one after the other (a load
 of 1.4 to 2.6). The map of issue 19 is the map of "The measurements on
 hexagons", with the goal `{5, 5}`. On the squares of the workaround,
 `limit => 40` is 40 squares (10 widths), and `limit => 160` is 40
 widths, the same distance in the world as `limit => 40` on hexagons.
 
-| Field | Hexagons, before | Hexagons | Squares |
+| Field | Hexagons, no unfolding | Hexagons | Squares |
 |---|---|---|---|
 | The map of issue 19 (3,599 hexagons, and 246 x 206 squares of 0.25) | 2.7 ms (324,000 reductions) | 3.0 ms (362,000) | 46 ms (2.9 million) |
 | the same, `limit => 40` | 1.6 ms (196,000) | 1.9 ms (221,000) | 3.5 ms (287,000); `limit => 160`: 23 ms (1.6 million) |
@@ -1058,24 +1057,22 @@ widths, the same distance in the world as `limit => 40` on hexagons.
 The unfolded triangles take 10 to 21 % more time, and 10 to 13 % more
 reductions: a cell with a blocked neighbor has more triangles, and the
 march updates the cells across its corners. A cell with no blocked
-neighbor has about the work of the version before. On the map of issue 19, a
-field on hexagons is 14 times smaller (3,599 cells against 50,676) and
+neighbor has the same work with no unfolding. On the map of issue 19,
+a field on hexagons is 14 times smaller (3,599 cells against 50,676) and
 15 times faster. With the same number of cells, a field on hexagons
 takes 1.3 times the time of a field on squares: a cell has 6 neighbors
 and 2 triangles for each, and the direction of a cell needs its 6
-triangles. The squares of the table are from the first version of the
-hexagons. A field on squares has the same code and the same reductions
-as before: with the two versions, 200 x 200 squares took 40 ms (2.5
-million reductions), and the map of issue 18 with `limit => 40` took 2.5
-ms (199,525 reductions). With the first version of the hexagons, the
-rows of "A large map and a door" on that version and on the version
-before the hexagons, one after the other (the least of 27 runs, and of
-36 for some rows), were 0.89 to 0.92 s with no limit, 1.17 to 1.24 s
-with the margin, 2.4 to 2.7 ms for `limit => 40`, 4.1 ms with the
-margin, 14 ms for `limit => 100`, 8.5 to 8.9 ms for the 10 goals, 9.5 to
-9.9 ms for the banks and 58 to 62 ms for the banks with the margin. The
-differences go in the two directions, in the spread of the
-measurements.
+triangles. A field on squares has the same code and the same
+reductions as before the field on hexagons: 200 x 200 squares took 40
+ms (2.5 million reductions), and the map of issue 18 with
+`limit => 40` took 2.5 ms (199,525 reductions). The rows of "A large
+map and a door" with and without the field on hexagons, one after the
+other (the least of 27 runs, and of 36 for some rows), were 0.89 to
+0.92 s with no limit, 1.17 to 1.24 s with the margin, 2.4 to 2.7 ms
+for `limit => 40`, 4.1 ms with the margin, 14 ms for `limit => 100`,
+8.5 to 8.9 ms for the 10 goals, 9.5 to 9.9 ms for the banks and 58 to
+62 ms for the banks with the margin. The differences go in the two
+directions, in the spread of the measurements.
 
 ### The example of hexagons
 
@@ -1090,18 +1087,18 @@ the workaround with the fields on them. 5 runs, with the seeds 1 to 5:
 | Grid | In a hexagon of water | The boids that came to a goal | Trips |
 |---|---|---|---|
 | Squares of 0.25 of the width (246 x 206) | 0.19 % (0.14 to 0.24 %) | 84 % (79 to 88 %) | 502 (475 to 527) |
-| Hexagons, before | 0 (none of 1,050,000) | 84 % (82 to 86 %) | 491 (468 to 529) |
+| Hexagons, no unfolding | 0 (none of 1,050,000) | 84 % (82 to 86 %) | 491 (468 to 529) |
 | Hexagons | 0 (none of 1,050,000) | 83 % (79 to 86 %) | 483 (463 to 514) |
 
 The scene is chaotic: a very small change of a way gives other numbers
 after some seconds, so the two rows of hexagons are in the spread of the
 runs. The boids that did not come to a goal were on their way: in the
-run of the seed 1 on hexagons, before, they started 26 to 69 widths
-from their goal, and they were 2 to 39 widths from it after 60 s. With
-the fields, the boids stay on the ways, away from the edges of the
+run of the seed 1 on hexagons with no unfolding, they started 26 to 69
+widths from their goal, and they were 2 to 39 widths from it after 60 s.
+With the fields, the boids stay on the ways, away from the edges of the
 water, so the workaround has fewer positions in the water than with
-`seek` (4.75 %, above): but not none. The script also prints the time
-of a field to one goal.
+`seek` (4.75 %, above): but not none. The script also prints the time of
+a field to one goal.
 
 ## The sources
 
