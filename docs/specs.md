@@ -241,7 +241,9 @@ The small model (`specs/MCStep.tla`): three boids and two steps.
 `MCStepOnePart.cfg` lets a boid move when it calculates: `Quiet`
 violated. `MCStepClock.cfg` gives a clock to one boid: `Quiet` violated.
 Thus a run gives the same result each time only when each boid has
-`tick => manual`.
+`tick => manual`. The model has no positions: the order of the
+neighbors at the same distance from a boid, which changes a sum of
+floats, is in `boids_space:near/3`.
 
 ### `specs/Move.tla`
 

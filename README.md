@@ -720,9 +720,15 @@ it along the other stream.
   does not see a boid that came near after its last search.
 - With `tick => manual`, the boids move only with `boids:step/2`. First
   each boid calculates its step from the same state of the world, then
-  they all move. With a `seed` for each boid, such a run always gives
-  the same result. Use it for a test, or for a simulation that is faster
-  than the clock.
+  they all move. With a `seed` for each boid, such a run gives the same
+  result each time, to the last bit of each number: on one node, with
+  the same version of the library and of Erlang/OTP, on the same kind of
+  computer. The ids of the boids and the number of schedulers do not
+  change it: the neighbors at the same distance from a boid come in the
+  order of their positions, not of their ids. Your callbacks and the
+  functions of your rules must not read the time or the random numbers
+  of another process. Use it for a test, or for a simulation that is
+  faster than the clock.
 
 ## Save a world, and load it
 

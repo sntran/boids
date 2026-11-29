@@ -65,8 +65,11 @@ A boid moves in real time, each `tick` milliseconds of its own clock.
 `set_time_scale/2` makes the time of the world faster or slower,
 or stops it. With `tick => manual`, the boids move only with `step/2`:
 each boid calculates its step from the same state of the world,
-and then they all move. With a seed for each boid, such a run always
-gives the same result.
+and then they all move. With a seed for each boid, such a run gives the
+same result each time: on one node, with the same versions of the
+library and of Erlang/OTP, on the same kind of computer. The order of
+the ids of the boids and the number of schedulers do not change it
+(`boids_space:near/3`).
 
 ## The units
 
