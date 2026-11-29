@@ -90,6 +90,7 @@
 -define(STEP, 0.5).
 
 -define(SQRT3, 1.7320508075688772).
+-define(COS45, 0.7071067811865476).
 -define(HALF_SQRT3, 0.8660254037844386).
 
 %% The field of the ways to the goals. boids_field:new/3 checks the
@@ -934,14 +935,27 @@ mean(Vectors, Own) ->
     end.
 
 %% The direction from a place in a cell to the center of the next cell of
-%% the way, as on squares: of the cells around with a smaller value
-%% (next/2), the one whose direction is the nearest to the direction of the
-%% cell. A line from a place of the cell to the center of a neighbor, or of
-%% a cell across a corner, stays in the cell, the next cell and the two
-%% neighbors beside them.
-to_center(Field, {Dx, Dy}, Cell, {U, V}) ->
-    {_Own, Next} = next(Field, Cell),
-    {_, To} = lists:max([{Dx * Ux + Dy * Uy, To} || {{Ux, Uy}, _Length, To, _Value} <- Next]),
+%% the way. Of the cells around with a smaller value (next/2) at 45 degrees
+%% or less from the direction of the cell, the next cell is the one with
+%% the steepest way down: the largest drop of the cost for each width.
+%% Beside a wall along a column of pointy hexagons, the cell across a
+%% corner in the same column is steeper than a neighbor: when the values
+%% come straight along the wall, the drop for each width is the cost of 1
+%% width to it, and of sqrt(3) / 2 widths to a neighbor at 30 degrees. So
+%% the way goes straight along the wall, and not in a zigzag. When no cell
+%% is in the 45 degrees, the next cell is the one whose direction is the
+%% nearest. A line from a place of the cell to the center of a neighbor,
+%% or of a cell across a corner, stays in the cell, the next cell and the
+%% two neighbors beside them.
+to_center(Field, Direction, Cell, {U, V}) ->
+    {Own, Next} = next(Field, Cell),
+    {Dx, Dy} = boids_vec:normalize(Direction),
+    Near = [{(Own - Value) / Length, -Length, To} || {{Ux, Uy}, Length, To, Value} <- Next, Dx * Ux + Dy * Uy >= ?COS45],
+    {_, _, To} =
+        case Near of
+            [] -> lists:max([{Dx * Ux + Dy * Uy, 0, To} || {{Ux, Uy}, _Length, To, _Value} <- Next]);
+            _ -> lists:max(Near)
+        end,
     {Cu, Cv} = center(To),
     boids_vec:normalize({Cu - U, Cv - V}).
 
