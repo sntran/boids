@@ -160,8 +160,9 @@ window(Map = {Grid, Flat, _Even, _Frame}, Goals, Limit, Margin, Reach) ->
     Far = rings((Limit + 2 * lists:max([1 | Margin]) * Cost) / Cost) + ?OUT + 2,
     grow(Map, Goals, Limit, Margin, Reach, [Far, Far, Far, Far], true).
 
-%% The largest number of rings of hexagons between a goal and a cell with
-%% a value of not more than Value times the least cost (see grow/7).
+%% The number of rings of hexagons between a goal and a cell with a value
+%% of Value times the least cost, about: a value grows by sqrt(3) / 2 of
+%% the cost from a cell to a neighbor (the height of a triangle), or more.
 rings(Value) -> ceil(Value / ?HALF_SQRT3).
 
 %% March on a window of the grid, as grow/7 of boids_field. Reaches are
@@ -180,15 +181,17 @@ rings(Value) -> ceil(Value / ?HALF_SQRT3).
 %%
 %% The reason: think that this is false, and take the cell X with the
 %% least value on all the grid for which it is false. A cell gets its
-%% value from a triangle (tri/3): from one or two neighbors with smaller
-%% values. These neighbors are in the inner part, with their values of
-%% all the grid. A neighbor of a cell is in the column and the row of the
-%% cell, or in the next or the last one, so X is in the window, and its
-%% triangle gives it its value of all the grid. A cell of the start can
-%% have its value from a goal: the cost of a straight line in cells with
-%% the cost of the goal. Each cell of the parallelogram between X and the
-%% goal (sight/5) is a cell of the start with a smaller value. So these
-%% cells are in the inner part, and the window has the same start for X.
+%% value from a triangle (tri/3) or an unfolded triangle (unfold/3): from
+%% one or two cells with smaller values, a neighbor or a cell across a
+%% corner. These cells are in the inner part, with their values of all
+%% the grid, and they are at 2 columns and 2 rows or less from X. So X is
+%% in the window, and its triangle gives it its value of all the grid
+%% (the costs of its triangle, and which of its neighbors are blocked, are
+%% those of the grid). A cell of the start can have its value from a goal:
+%% the cost of a straight line in cells with the cost of the goal. Each
+%% cell of the parallelogram between X and the goal (sight/5) is a cell
+%% of the start with a smaller value. So these cells are in the inner
+%% part, and the window has the same start for X.
 %% In each case, X has a value of not more than Stop in the window, and
 %% it is out of the inner part: the check finds it.
 %%
@@ -196,17 +199,10 @@ rings(Value) -> ceil(Value / ?HALF_SQRT3).
 %% the largest cost of the window is not less than their costs, and they
 %% have their values.
 %%
-%% The far sides. A value grows from cell to cell by sqrt(3) / 2 of the
-%% least cost or more: the value of a triangle is not less than the
-%% smaller value of its two corners and sqrt(3) / 2 of the cost of the
-%% cell, the height of the triangle (tri/3). A cell of the start has the
-%% cost of a straight line, and a cell at N rings from a goal is at
-%% N * sqrt(3) / 2 widths or more from it. So a cell with a value of not
-%% more than Stop is at rings(Stop / Least) rings or less from a goal, and
-%% a step from a cell to a neighbor changes its column by 1 or less, and
-%% its row by 1 or less. A side at that number of cells and ?OUT + 2 more
-%% passes the check. Far changes when a larger window has a larger cost
-%% or a smaller least cost.
+%% The end. The check alone gives the exactness. A side that fails the
+%% check moves out by 2 times or more (side/7), so the marches end: at the
+%% latest when the window is all the grid. Far is only an estimate of the
+%% reach that the march needs, for the first window (rings/1).
 grow(Map = {_Grid, _Flat, _Even, {GridCols, GridRows}}, Goals, Limit, Margin, Reach, Reaches, First) ->
     {Is, Js} = lists:unzip(Goals),
     [Left, Top, Right, Bottom] = Reaches,
@@ -226,7 +222,7 @@ grow(Map = {_Grid, _Flat, _Even, {GridCols, GridRows}}, Goals, Limit, Margin, Re
     case [lift(First andalso In, R, Far) || {In, R} <- lists:zip(Inner, Reaches)] of
         Reaches ->
             Field = {_, _, Width, _, _, _, _, _} = field(Map, Goals, Corner, Size, Costs, Least, Stop, Reach),
-            case check(Field, Size, Inner, Reaches, Far) of
+            case check(Field, Size, Inner, Reaches) of
                 {box, {A0, B0, A1, B1}} ->
                     {{I0 + A0 - 1, J0 + B0 - 1}, {A1 - A0 + 1, B1 - B0 + 1}, B0 * Width + A0 + 1, Field};
                 More ->
@@ -241,7 +237,7 @@ lift(_Inner, Reach, _Far) -> Reach.
 
 %% The check of a march, as check/5 of boids_field: {box, Box} when it
 %% passes, or the reaches of the next window.
-check({Values, _, Width, _, _, _, _, Stop}, {Cols, Rows}, Inner, Reaches, Far) ->
+check({Values, _, Width, _, _, _, _, Stop}, {Cols, Rows}, Inner, Reaches) ->
     Row = fun(N) -> {N * Width + 2, 1, Cols} end,
     Upper = first(Values, Row, 1, 1, Stop),
     Lower = first(Values, Row, Rows, -1, Stop),
@@ -257,7 +253,7 @@ check({Values, _, Width, _, _, _, _, Stop}, {Cols, Rows}, Inner, Reaches, Far) -
         [Row(N) || N <- lists:seq(max(1, Rows - Band + 1), Rows)]
     ],
     Sides = lists:zip3(Inner, Rooms, lists:zip(Reaches, Bands)),
-    case [side(In, Room, R, Lines, Values, Stop, Far) || {In, Room, {R, Lines}} <- Sides] of
+    case [side(In, Room, R, Lines, Values, Stop) || {In, Room, {R, Lines}} <- Sides] of
         Reaches ->
             {box, {max(1, West - Band), max(1, Upper - Band), min(Cols, East + Band), min(Rows, Lower + Band)}};
         More ->
@@ -266,13 +262,15 @@ check({Values, _, Width, _, _, _, _, Stop}, {Cols, Rows}, Inner, Reaches, Far) -
 
 %% The reach of a side for the next march, as side/7 of boids_field. A
 %% side that fails the check moves out by an estimate: from the least
-%% value Value near it, the march can go rings((Stop - Value) / Least)
-%% rings more. The reach of the side becomes 2 times larger or more, and
-%% not more than Far.
-side(true, Room, Reach, Lines, Values, Stop, Far) when Room < ?OUT + 2 ->
+%% value Value near it, the march can go about rings((Stop - Value) /
+%% Least) rings more. The reach of the side becomes 2 times larger or more.
+%% There is no largest reach: an unfolded triangle has a corner at 2 rows,
+%% so a value does not always grow by sqrt(3) / 2 of the least cost from a
+%% cell to the next.
+side(true, Room, Reach, Lines, Values, Stop) when Room < ?OUT + 2 ->
     Value = lists:min([least(Values, Ix, Step, Count, ?FAR) || {Ix, Step, Count} <- Lines]),
-    min(Far, max(2 * Reach, Reach + rings((Stop - Value) / ?ONE) + ?OUT + 2));
-side(_Inner, _Room, Reach, _Lines, _Values, _Stop, _Far) ->
+    max(2 * Reach, Reach + rings((Stop - Value) / ?ONE) + ?OUT + 2);
+side(_Inner, _Room, Reach, _Lines, _Values, _Stop) ->
     Reach.
 
 first(Values, Line, N, Next, Stop) ->
@@ -507,17 +505,42 @@ start(Ix, {Value, _To}, Buckets, Values) ->
 
 %% --- The march: the values go out from the goals -----------------------
 %%
-%% The buckets of boids_field. A cell that the march takes gives a value
-%% to each of its 6 neighbors. A neighbor N in the direction K makes two
-%% triangles with the cell: with the neighbors in the directions K - 1
-%% and K + 1, which are also neighbors of N. The value of N is the
-%% smaller value of the two triangles (tri/3), when it is smaller than
-%% the value of N. The other triangles of N do not change: each one gets
-%% its value when the march takes one of its corners. The value of a cell
-%% is thus the least value of its 6 triangles, and the march comes to the
-%% same values in each order of the cells: each value is the value of a
-%% triangle with the last values of its corners, and a triangle gives a
-%% smaller value only with smaller values.
+%% The buckets of boids_field. The value of a cell comes from its 6
+%% triangles: the triangle K has the neighbors in the directions K and
+%% K + 1. When one of these two neighbors is blocked (the cost 0: also a
+%% cell of the border), the triangle unfolds to the next center across
+%% that neighbor, as Kimmel and Sethian do for a triangle that cannot give
+%% its value: the open neighbor N (at 1 width) and the cell D across the
+%% corner (at sqrt(3) widths, the 4th corner of the rhombus of the cell, N
+%% and the blocked neighbor). The unfolded triangle is in the open
+%% hexagons: the line from the cell to D is the edge between N and the
+%% blocked neighbor. So a front along a wall goes at each angle, also
+%% beside a zigzag of hexagons. When the two neighbors are blocked, the
+%% triangle has no value.
+%%
+%% The order of the cells. A cell that the march takes gives a value to
+%% each cell whose triangle has it as a corner: to each neighbor (its 2
+%% triangles with the cell, or their unfolded triangles), and to each cell
+%% across a corner whose triangle unfolds to it (relax/7). The other
+%% triangles of these cells do not change. So each triangle gets its value
+%% after the last change of each of its corners (the march takes a cell
+%% again after each change of its value), with the last values of its two
+%% corners.
+%%
+%% Each value of a triangle is A + H(B - A): A is the value of a corner, G =
+%% B - A, and H(G) is the least value, for the points Q of the far edge
+%% of the triangle (from the corner with A to the corner with B), of
+%% L * G + Cost * |XQ|, where L (from 0 to 1) is the part of the edge to Q
+%% and X the cell. That is a minimum of lines in G with slopes from 0 to 1,
+%% so H grows by 0 to 1 when G grows by 1. As integers, the value is
+%% A + floor(H(G)), with an exact integer square root (isqrt/1), and
+%% floor(H) grows by 0 or 1 when G grows by 1. Thus the value does not
+%% become smaller when B becomes larger (G + 1), or when A becomes larger
+%% (A + 1 and G - 1). The value of a cell is the least value of its
+%% triangles (or of the start), each with the last values of its corners:
+%% a triangle with larger values of its corners does not give a smaller
+%% value. So the values of the march are the same in each order of the
+%% cells, as the limit needs (rule 1 of "The limit" in docs/fields.md).
 
 march(Key, _Buckets, _Values, _Costs, _Width, _P, Stop) when Key > Stop ->
     ok;
@@ -539,7 +562,8 @@ next(Key, Buckets, Tries) -> next(Key + 1, Buckets, Tries - 1).
 relax([Ix | Cells], Key, Buckets0, Values, Costs, Width, P) ->
     case atomics:get(Values, Ix) of
         Value when Value bsr ?SHIFT =:= Key ->
-            %% The neighbors in the directions 0 to 5.
+            %% The neighbors in the directions 0 to 5, their values and
+            %% their costs.
             D = ((Ix - 1) div Width + P) band 1,
             N0 = Ix + 1,
             N1 = Ix + Width + D,
@@ -553,28 +577,102 @@ relax([Ix | Cells], Key, Buckets0, Values, Costs, Width, P) ->
             V3 = atomics:get(Values, N3),
             V4 = atomics:get(Values, N4),
             V5 = atomics:get(Values, N5),
-            Buckets1 = update(Value, N0, V0, V5, V1, Buckets0, Values, Costs),
-            Buckets2 = update(Value, N1, V1, V0, V2, Buckets1, Values, Costs),
-            Buckets3 = update(Value, N2, V2, V1, V3, Buckets2, Values, Costs),
-            Buckets4 = update(Value, N3, V3, V2, V4, Buckets3, Values, Costs),
-            Buckets5 = update(Value, N4, V4, V3, V5, Buckets4, Values, Costs),
-            Buckets6 = update(Value, N5, V5, V4, V0, Buckets5, Values, Costs),
-            relax(Cells, Key, Buckets6, Values, Costs, Width, P);
+            C0 = element(N0, Costs),
+            C1 = element(N1, Costs),
+            C2 = element(N2, Costs),
+            C3 = element(N3, Costs),
+            C4 = element(N4, Costs),
+            C5 = element(N5, Costs),
+            Buckets =
+                if
+                    C0 =/= 0, C1 =/= 0, C2 =/= 0, C3 =/= 0, C4 =/= 0, C5 =/= 0 ->
+                        %% No blocked neighbor (most cells): no triangle
+                        %% unfolds.
+                        O1 = open(Value, N0, V0, C0, V5, V1, Buckets0, Values),
+                        O2 = open(Value, N1, V1, C1, V0, V2, O1, Values),
+                        O3 = open(Value, N2, V2, C2, V1, V3, O2, Values),
+                        O4 = open(Value, N3, V3, C3, V2, V4, O3, Values),
+                        O5 = open(Value, N4, V4, C4, V3, V5, O4, Values),
+                        open(Value, N5, V5, C5, V4, V0, O5, Values);
+                    true ->
+                        walled(Ix, Value, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0, C1, C2, C3, C4, C5}, Buckets0, Values, Costs)
+                end,
+            relax(Cells, Key, Buckets, Values, Costs, Width, P);
         _Smaller ->
             relax(Cells, Key, Buckets0, Values, Costs, Width, P)
     end;
 relax([], _Key, Buckets, _Values, _Costs, _Width, _P) ->
     Buckets.
 
-%% The value of the neighbor Ix (with the value Old) from the cell with
-%% the value From, and the values Left and Right of the two neighbors of
-%% the two that make triangles with them.
-update(From, _Ix, Old, _Left, _Right, Buckets, _Values, _Costs) when Old =< From ->
+%% The value of the neighbor Ix (the value Old, the cost Cost) from the cell
+%% with the value From, when no neighbor of the cell is blocked: its two
+%% triangles with the cell and the neighbors before and after it (the
+%% values Left and Right).
+open(From, _Ix, Old, _Cost, _Left, _Right, Buckets, _Values) when Old =< From ->
     Buckets;
-update(From, Ix, Old, Left, Right, Buckets, Values, Costs) ->
+open(From, Ix, Old, Cost, Left, Right, Buckets, Values) ->
+    lower(Old, min(tri(From, Left, Cost), tri(From, Right, Cost)), Ix, Buckets, Values).
+
+%% The same with a blocked neighbor: the triangles of the neighbors, and the
+%% cells across a corner whose triangles unfold to the cell. Ns, Vs and Cs
+%% are the indexes, the values and the costs of the 6 neighbors.
+walled(Ix, Value, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0, C1, C2, C3, C4, C5}, Buckets0, Values, Costs) ->
+    %% Each neighbor: its triangles with the cell and the neighbors before
+    %% and after it.
+    B1 = update(Value, N0, V0, C0, C5, V5, V4, C1, V1, V2, Buckets0, Values),
+    B2 = update(Value, N1, V1, C1, C0, V0, V5, C2, V2, V3, B1, Values),
+    B3 = update(Value, N2, V2, C2, C1, V1, V0, C3, V3, V4, B2, Values),
+    B4 = update(Value, N3, V3, C3, C2, V2, V1, C4, V4, V5, B3, Values),
+    B5 = update(Value, N4, V4, C4, C3, V3, V2, C5, V5, V0, B4, Values),
+    B6 = update(Value, N5, V5, C5, C4, V4, V3, C0, V0, V1, B5, Values),
+    %% Each cell across a corner, beside the neighbors J and J + 1, when
+    %% exactly one of the two is blocked: its triangle unfolds to this cell.
+    B7 = across(Value, N1 + 1, C0, V0, C1, V1, B6, Values, Costs),
+    B8 = across(Value, Ix + 2 * Width, C1, V1, C2, V2, B7, Values, Costs),
+    B9 = across(Value, N2 - 1, C2, V2, C3, V3, B8, Values, Costs),
+    B10 = across(Value, N4 - 1, C3, V3, C4, V4, B9, Values, Costs),
+    B11 = across(Value, Ix - 2 * Width, C4, V4, C5, V5, B10, Values, Costs),
+    across(Value, N5 + 1, C5, V5, C0, V0, B11, Values, Costs).
+
+%% The value of the neighbor Ix (the value Old and the cost Cost) from the
+%% cell with the value From. The neighbor before (the cost Cl and the value
+%% Vl) and the neighbor after (Cr and Vr) are the other corners of its two
+%% triangles with the cell. When one of them is blocked, its triangle
+%% unfolds to the next neighbor of the cell (Vll or Vrr): the cell across
+%% the blocked one from Ix.
+update(From, _Ix, Old, _Cost, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) when Old =< From ->
+    Buckets;
+update(_From, _Ix, _Old, 0, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) ->
+    Buckets;
+update(From, Ix, Old, Cost, Cl, Vl, Vll, Cr, Vr, Vrr, Buckets, Values) ->
+    lower(Old, min(side(From, Cl, Vl, Vll, Cost), side(From, Cr, Vr, Vrr, Cost)), Ix, Buckets, Values).
+
+side(From, 0, _V, Far, Cost) -> unfold(From, Far, Cost);
+side(From, _C, V, _Far, Cost) -> tri(From, V, Cost).
+
+%% The value of the cell Ix across a corner, beside two neighbors of the
+%% cell with the value From (the far corner of an unfolded triangle): when
+%% one of the two neighbors is blocked, the other is the near corner. Ix is
+%% in the window of the march, or is a cell of its border (the cost 0): a
+%% cell at 2 rows is across a corner of two neighbors in the same row, and
+%% from the first or the last row of the window both are cells of the
+%% border.
+across(From, Ix, 0, _Va, Cb, Vb, Buckets, Values, Costs) when Cb =/= 0 ->
+    unfolded(From, Ix, Vb, Buckets, Values, Costs);
+across(From, Ix, Ca, Va, 0, _Vb, Buckets, Values, Costs) when Ca =/= 0 ->
+    unfolded(From, Ix, Va, Buckets, Values, Costs);
+across(_From, _Ix, _Ca, _Va, _Cb, _Vb, Buckets, _Values, _Costs) ->
+    Buckets.
+
+unfolded(From, Ix, Near, Buckets, Values, Costs) ->
     case element(Ix, Costs) of
-        0 -> Buckets;
-        Cost -> lower(Old, min(tri(From, Left, Cost), tri(From, Right, Cost)), Ix, Buckets, Values)
+        0 ->
+            Buckets;
+        Cost ->
+            case atomics:get(Values, Ix) of
+                Old when Old =< From -> Buckets;
+                Old -> lower(Old, unfold(Near, From, Cost), Ix, Buckets, Values)
+            end
     end.
 
 lower(Old, New, _Ix, Buckets, _Values) when New >= Old ->
@@ -596,13 +694,9 @@ push(Key, Ix, Buckets) ->
 %% (A + B) / 2 + (sqrt(3) / 2) * sqrt(Cost^2 - (B - A)^2). With a larger
 %% difference, the front comes from outside the triangle, and the value
 %% comes from A alone: A + Cost. The two are the same at
-%% B - A = Cost / 2. The value is A and sqrt(3) / 2 of the cost or more
-%% (at A = B), so it grows from cell to cell (grow/7). As integers, the
-%% value is the floor of the value of the equation, with an exact integer
-%% square root (isqrt/1): it does not become smaller when A or B becomes
-%% larger, so the march comes to the same values in each order of the
-%% cells. The square root of a float can be 1 more or less than the
-%% integer square root.
+%% B - A = Cost / 2. So H(G) is (G + sqrt(3 * (Cost^2 - G^2))) / 2, and
+%% Cost from G = Cost / 2: as integers, (G + isqrt(...)) div 2 is its
+%% floor.
 tri(A, ?FAR, Cost) ->
     A + Cost;
 tri(A, B, Cost) when B < A ->
@@ -612,6 +706,28 @@ tri(A, B, Cost) when 2 * (B - A) >= Cost ->
 tri(A, B, Cost) ->
     Gap = B - A,
     A + (Gap + isqrt(3 * (Cost * Cost - Gap * Gap))) div 2.
+
+%% The value of a cell with the cost Cost from the corners of an unfolded
+%% triangle: the neighbor N with the value A (at 1 width) and the cell D
+%% across the corner with the value B (at sqrt(3) widths). The angle at the
+%% cell is 30 degrees. With G = B - A, the front through the two comes to
+%% the cell from the triangle when -sqrt(3) / 2 * Cost < G < -Cost / 2;
+%% then the value is A + (sqrt(3 * (Cost^2 - G^2)) - G) / 2. With
+%% G >= -Cost / 2 it comes from N alone: A + Cost; with
+%% G =< -sqrt(3) / 2 * Cost, from D alone: B + sqrt(3) * Cost. The values
+%% are the same at the two limits. As integers, each is the floor of its
+%% value: G is an integer, and isqrt/1 is exact.
+unfold(A, ?FAR, Cost) ->
+    A + Cost;
+unfold(?FAR, B, Cost) ->
+    B + isqrt(3 * Cost * Cost);
+unfold(A, B, Cost) when 2 * (B - A) >= -Cost ->
+    A + Cost;
+unfold(A, B, Cost) when 4 * (B - A) * (B - A) >= 3 * Cost * Cost ->
+    B + isqrt(3 * Cost * Cost);
+unfold(A, B, Cost) ->
+    Gap = B - A,
+    A + (isqrt(3 * (Cost * Cost - Gap * Gap)) - Gap) div 2.
 
 %% The integer square root: the largest S with S * S =< N. Below 2^100,
 %% the float of the square root has an error of less than 1/4 (two
@@ -637,8 +753,9 @@ newton(X, N) ->
 
 %% The direction of a cell, as it is in the binary. A cell that has its
 %% value of the start goes straight to its goal. Each other cell goes down
-%% the plane through the triangle that gives it its value: the triangle
-%% of the least value, with the last values of its corners.
+%% the plane through the triangle (or the unfolded triangle) that gives it
+%% its value: the triangle of the least value, with the last values of its
+%% corners.
 down(Ix, ?FAR, _Values, Costs, _Width, _P, _Start, _Top) when element(Ix, Costs) =:= 0 ->
     {?NONE, ?NONE};
 down(_Ix, ?FAR, _Values, _Costs, _Width, _P, _Start, _Top) ->
@@ -654,46 +771,95 @@ down(Ix, Value, Values, Costs, Width, P, Start, Top) ->
             D = ((Ix - 1) div Width + P) band 1,
             Up = Ix + Width + D,
             Down = Ix - Width + D - 1,
-            V0 = atomics:get(Values, Ix + 1),
-            V1 = atomics:get(Values, Up),
-            V2 = atomics:get(Values, Up - 1),
-            V3 = atomics:get(Values, Ix - 1),
-            V4 = atomics:get(Values, Down),
-            V5 = atomics:get(Values, Down + 1),
-            Best0 = better(0, V0, V1, Cost, {infinity, none, none, none}),
-            Best1 = better(1, V1, V2, Cost, Best0),
-            Best2 = better(2, V2, V3, Cost, Best1),
-            Best3 = better(3, V3, V4, Cost, Best2),
-            Best4 = better(4, V4, V5, Cost, Best3),
-            {T, K, A, B} = better(5, V5, V0, Cost, Best4),
-            bytes(plane(K, A, B, T, Cost))
+            Ns = {Ix + 1, Up, Up - 1, Ix - 1, Down, Down + 1},
+            if
+                element(Ix + 1, Costs) =/= 0, element(Up, Costs) =/= 0, element(Up - 1, Costs) =/= 0,
+                element(Ix - 1, Costs) =/= 0, element(Down, Costs) =/= 0, element(Down + 1, Costs) =/= 0 ->
+                    %% No blocked neighbor (most cells): no triangle unfolds.
+                    V0 = atomics:get(Values, Ix + 1),
+                    V1 = atomics:get(Values, Up),
+                    V2 = atomics:get(Values, Up - 1),
+                    V3 = atomics:get(Values, Ix - 1),
+                    V4 = atomics:get(Values, Down),
+                    V5 = atomics:get(Values, Down + 1),
+                    Best0 = better(0, V0, V1, Cost, {infinity, none, none, none}),
+                    Best1 = better(1, V1, V2, Cost, Best0),
+                    Best2 = better(2, V2, V3, Cost, Best1),
+                    Best3 = better(3, V3, V4, Cost, Best2),
+                    Best4 = better(4, V4, V5, Cost, Best3),
+                    {T, Corners, A, B} = better(5, V5, V0, Cost, Best4),
+                    bytes(plane(Corners, A, B, T, Cost));
+                true ->
+                    %% The cells across the corners 0 to 5.
+                    Ds = {Up + 1, Ix + 2 * Width, Up - 2, Down - 1, Ix - 2 * Width, Down + 2},
+                    {T, Corners, A, B} = triangles(0, Ns, Ds, Values, Costs, Cost, {infinity, none, none, none}),
+                    bytes(plane(Corners, A, B, T, Cost))
+            end
     end.
 
-%% The triangle K, with the values A and B, when its value is less than
-%% that of the best triangle before it: {Value, K, A, B}. A triangle with
-%% no value at its two corners has no value.
-better(_K, ?FAR, ?FAR, _Cost, Best) ->
+%% The triangle of the least value of a cell with a blocked neighbor, from
+%% the triangle K: {Value, Corners, A, B}, as better/5 gives. A triangle
+%% with a blocked corner unfolds: {unfold, N, K} has the open neighbor N
+%% (the value A) and the cell across the corner K (the value B), which is in
+%% the array of the values, as in unfolded/6.
+triangles(6, _Ns, _Ds, _Values, _Costs, _Cost, Best) ->
     Best;
-better(K, A, B, Cost, Best = {Least, _, _, _}) ->
-    case tri(A, B, Cost) of
-        T when T < Least -> {T, K, A, B};
+triangles(K, Ns, Ds, Values, Costs, Cost, Best) ->
+    Na = element(K + 1, Ns),
+    Nb = element((K + 1) rem 6 + 1, Ns),
+    Next =
+        case {element(Na, Costs), element(Nb, Costs)} of
+            {0, 0} -> Best;
+            {0, _} -> better_unfolded(K, (K + 1) rem 6, atomics:get(Values, Nb), atomics:get(Values, element(K + 1, Ds)), Cost, Best);
+            {_, 0} -> better_unfolded(K, K, atomics:get(Values, Na), atomics:get(Values, element(K + 1, Ds)), Cost, Best);
+            _ -> better(K, atomics:get(Values, Na), atomics:get(Values, Nb), Cost, Best)
+        end,
+    triangles(K + 1, Ns, Ds, Values, Costs, Cost, Next).
+
+better_unfolded(K, N, A, B, Cost, Best = {Least, _, _, _}) ->
+    case unfold(A, B, Cost) of
+        T when T < Least -> {T, {unfold, N, K}, A, B};
         _ -> Best
     end.
 
-%% The direction down the plane through the cell (the value T) and its
-%% neighbors in the directions K (A) and K + 1 (B): it is between the two
-%% directions. When the value comes from one corner alone, the direction
-%% goes to that corner.
-plane(K, A, B, _T, Cost) when 2 * abs(B - A) >= Cost, A =< B ->
+%% The triangle K with the values A and B, when its value is less than that
+%% of the best triangle before it: {Value, {tri, K}, A, B}.
+better(K, A, B, Cost, Best = {Least, _, _, _}) ->
+    case tri(A, B, Cost) of
+        T when T < Least -> {T, {tri, K}, A, B};
+        _ -> Best
+    end.
+
+%% The direction down the plane through the cell (the value T) and two
+%% corners of its triangle: it is between the directions to the two
+%% corners. When the value comes from one corner alone, the direction goes
+%% to that corner.
+plane({tri, K}, A, B, _T, Cost) when 2 * abs(B - A) >= Cost, A =< B ->
     unit(K);
-plane(K, A, B, _T, Cost) when 2 * abs(B - A) >= Cost ->
+plane({tri, K}, A, B, _T, Cost) when 2 * abs(B - A) >= Cost ->
     unit((K + 1) rem 6);
-plane(K, A, B, T, _Cost) ->
+plane({tri, K}, A, B, T, _Cost) ->
     {Ax, Ay} = unit(K),
     {Bx, By} = unit((K + 1) rem 6),
     Wa = max(0, T + B - 2 * A),
     Wb = max(0, T + A - 2 * B),
-    {Wa * Ax + Wb * Bx, Wa * Ay + Wb * By}.
+    {Wa * Ax + Wb * Bx, Wa * Ay + Wb * By};
+plane({unfold, N, K}, A, B, T, _Cost) ->
+    %% The plane through the cell, N (the vector Pv) and the cell across the
+    %% corner (the vector Qv), and its direction down in the cone of Pv and
+    %% Qv.
+    {Px, Py} = unit(N),
+    {Ux, Uy} = unit(K),
+    {Vx, Vy} = unit((K + 1) rem 6),
+    {Qx, Qy} = {Ux + Vx, Uy + Vy},
+    Det = Px * Qy - Py * Qx,
+    Dx = ((T - A) * Qy - Py * (T - B)) / Det,
+    Dy = (Px * (T - B) - (T - A) * Qx) / Det,
+    case {(Dx * Qy - Dy * Qx) / Det, (Px * Dy - Py * Dx) / Det} of
+        {Alpha, _} when Alpha < 0 -> {Qx, Qy};
+        {_, Beta} when Beta < 0 -> {Px, Py};
+        _ -> {Dx, Dy}
+    end.
 
 bytes({Gx, Gy}) ->
     Length = math:sqrt(Gx * Gx + Gy * Gy),
@@ -768,26 +934,42 @@ mean(Vectors, Own) ->
     end.
 
 %% The direction from a place in a cell to the center of the next cell of
-%% the way, as on squares: a neighbor, or the cell across a corner (beside
-%% two neighbors, at sqrt(3) widths), whose direction is the nearest to the
-%% direction of the cell. The next cell has a way. A cell across a corner
-%% is the next cell only when the two neighbors beside it have a way: a
-%% way does not go along the edge of a blocked cell. The direction of a
-%% cell goes to a neighbor with a smaller value (plane/5), or straight to
-%% its goal across open cells, so there is such a cell. A line from a place
-%% of the cell to the center of the next cell stays in these cells.
+%% the way, as on squares: of the cells around with a smaller value
+%% (next/2), the one whose direction is the nearest to the direction of the
+%% cell. A line from a place of the cell to the center of a neighbor, or of
+%% a cell across a corner, stays in the cell, the next cell and the two
+%% neighbors beside them.
 to_center(Field, {Dx, Dy}, Cell, {U, V}) ->
-    Way = fun(C) -> is_tuple(vector(Field, C)) end,
-    Beside = [{unit(K), step(Cell, K)} || K <- [0, 1, 2, 3, 4, 5]],
-    Across = [
-        {{(Ax + Bx) / ?SQRT3, (Ay + By) / ?SQRT3}, step(A, K)}
-     || {K, {{Ax, Ay}, A}, {{Bx, By}, B}} <- lists:zip3([1, 2, 3, 4, 5, 0], Beside, tl(Beside) ++ [hd(Beside)]),
-        Way(A),
-        Way(B)
-    ],
-    {_, Next} = lists:max([{Dx * Ux + Dy * Uy, To} || {{Ux, Uy}, To} <- Beside ++ Across, Way(To)]),
-    {Cu, Cv} = center(Next),
+    {_Own, Next} = next(Field, Cell),
+    {_, To} = lists:max([{Dx * Ux + Dy * Uy, To} || {{Ux, Uy}, _Length, To, _Value} <- Next]),
+    {Cu, Cv} = center(To),
     boids_vec:normalize({Cu - U, Cv - V}).
+
+%% The cells around a cell with a smaller value, for the next step of a
+%% way: {Own, Next}, each one {Direction, Length, Cell, Value}. These are
+%% the neighbors (at 1 width), and the cells across a corner (at sqrt(3)
+%% widths) when the two neighbors beside them have a value. When there is
+%% no such cell, they are the cells across a corner beside a blocked
+%% neighbor: the step goes along the edge of the blocked hexagon, as the
+%% value of an unfolded triangle comes. The value of a cell comes from
+%% corners with smaller values, so there is a next cell, but at a goal.
+next(Field, Cell) ->
+    Own = value(Field, Cell),
+    Around = [{unit(K), step(Cell, K), value(Field, step(Cell, K))} || K <- [0, 1, 2, 3, 4, 5]],
+    Lower = [{Unit, 1.0, To, Value} || {Unit, To, Value} <- Around, is_float(Value), Value < Own],
+    Across = [
+        {{(Ax + Bx) / ?SQRT3, (Ay + By) / ?SQRT3}, ?SQRT3, To, Value, Va =/= none andalso Vb =/= none}
+     || {K, {{Ax, Ay}, A, Va}, {{Bx, By}, _B, Vb}} <- lists:zip3([1, 2, 3, 4, 5, 0], Around, tl(Around) ++ [hd(Around)]),
+        Va =/= none orelse Vb =/= none,
+        To <- [step(A, K)],
+        Value <- [value(Field, To)],
+        is_float(Value),
+        Value < Own
+    ],
+    case Lower ++ [{Unit, Length, To, Value} || {Unit, Length, To, Value, true} <- Across] of
+        [] -> {Own, [{Unit, Length, To, Value} || {Unit, Length, To, Value, false} <- Across]};
+        Next -> {Own, Next}
+    end.
 
 %% The direction from a place in a blocked cell, or out of the grid, to
 %% the center of the nearest cell with a way to a goal, in the limit, at
@@ -943,29 +1125,16 @@ walk(Field = #boids_hex_field{cell_size = W}, Pos = {X, Y}, Cost, Least, Way) ->
     end.
 
 %% From cell to cell, to a goal: the end of a way, where the steps of
-%% walk/5 stop. The next cell is the cell around with the steepest way
-%% down: the largest drop of the cost for each width. The cells around are
-%% the neighbors (at 1 width), and the cells across a corner (at sqrt(3)
-%% widths) when the two neighbors beside them have a cost. Of two cells
-%% with the same drop, the neighbor is before the cell across a corner.
+%% walk/5 stop. The next cell (next/2) is the one with the steepest way
+%% down: the largest drop of the cost for each width. Of two cells with the
+%% same drop, the neighbor is before the cell across a corner.
 descend(Field, Cell, Way) ->
-    Own = value(Field, Cell),
-    Costs = [{value(Field, step(Cell, K)), K, step(Cell, K)} || K <- [0, 1, 2, 3, 4, 5]],
-    Across = [
-        {Value, ?SQRT3, Next}
-     || {{Va, K, A}, {Vb, _, _}} <- lists:zip(Costs, tl(Costs) ++ [hd(Costs)]),
-        Va =/= none,
-        Vb =/= none,
-        Next <- [step(A, (K + 1) rem 6)],
-        Value <- [value(Field, Next)]
-    ],
-    Around = [{Value, 1.0, Next} || {Value, _K, Next} <- Costs] ++ Across,
-    case [{(Own - Value) / Length, -Length, Next} || {Value, Length, Next} <- Around, is_float(Value), Value < Own] of
-        [] ->
+    case next(Field, Cell) of
+        {_Own, []} ->
             Way;
-        Lower ->
-            {_, _, Next} = lists:max(Lower),
-            descend(Field, Next, [place(Field, Next) | Way])
+        {Own, Next} ->
+            {_, _, To} = lists:max([{(Own - Value) / Length, -Length, To} || {_Unit, Length, To, Value} <- Next]),
+            descend(Field, To, [place(Field, To) | Way])
     end.
 
 %% The axial cell of a position of the world.

@@ -1208,7 +1208,7 @@ defmodule BoidsHexFieldTest do
         count
       end
 
-      # 200 x 200 hexagons: 4 million reductions (squares: 2.5 million).
+      # 200 x 200 hexagons: 4.5 million reductions (squares: 2.5 million).
       large = work.(200)
       assert large < 6_000_000
       assert large < 5 * work.(100)
@@ -1235,10 +1235,10 @@ defmodule BoidsHexFieldTest do
             best >= 3 do
           cost = :boids_field.distance(field, pos)
           way = :boids_field.path(field, pos)
-          # Never shorter than the shortest way, and at most 5 % longer and
-          # 2 widths more: a way loses up to about a width at a corner of a
-          # wall, and 1.6 widths at most on 1,600 maps (docs/fields.md).
-          assert cost >= best * (1 - 1.0e-5)
+          # The cost is 1 % or less under the cost of the shortest way, where
+          # two ways around a wall meet (0.74 % on 1,600 maps), and the way is
+          # not shorter. Each is at most 5 % longer and 2 widths more.
+          assert cost >= best * (1 - 0.01)
           assert length_of(way) >= best * (1 - 1.0e-5)
           assert cost <= 1.05 * best + 2.0, "#{inspect({shape, seed, start, goal, cost, best})}"
 
@@ -1314,6 +1314,68 @@ defmodule BoidsHexFieldTest do
             assert :boids_field.distance(field, place) == :infinity
             assert way == []
         end
+      end
+    end
+  end
+
+  property "the values do not change with the order of the march: a land at another place of a larger grid, and upside down" do
+    check all(
+            shape <- member_of(@layouts),
+            cols <- integer(3..14),
+            rows <- integer(3..14),
+            cells <- list_of(member_of([:open, :open, :open, :blocked, :high]), length: cols * rows),
+            goal_at <- integer(0..(cols * rows - 1)),
+            # Along a row in offset, a move of 1 cell; across, of 2 rows.
+            {di, dj} <- tuple({integer(1..9), integer(1..4)}),
+            margin <- member_of([[], [2]]),
+            max_runs: 60
+          ) do
+      frame = fn {a, b} -> if elem(shape, 1) == :pointy, do: {a, b}, else: {b, a} end
+      kinds = Enum.with_index(cells, fn kind, at -> {{rem(at, cols), div(at, cols)}, kind} end)
+      goal = {rem(goal_at, cols), div(goal_at, cols)}
+      kinds = List.keyreplace(kinds, goal, 0, {goal, :open})
+      {ci, cj} = frame.({cols, rows})
+
+      small =
+        open(ci, cj, shape,
+          blocked: for({c, :blocked} <- kinds, do: frame.(c)),
+          costs: for({c, :high} <- kinds, do: {frame.(c), 4})
+        )
+
+      # The same land in a larger grid, with all the other cells blocked: the
+      # cells have other indexes. With an odd number of rows, a row and the
+      # row at the same place from the other end are both in offset or both
+      # not, so the land upside down has the same hexagons, and the march
+      # takes its cells in another order: the neighbors of a cell come in the
+      # opposite order of the directions.
+      lj = rows + 2 * dj + 5 - rem(rows, 2)
+      li = cols + di + 5
+      moved = fn {i, j} -> {i + di, j + 2 * dj} end
+      turned = fn {i, j} -> {i + di, lj - 1 - j - 2 * dj} end
+
+      [same, other] =
+        for move <- [moved, turned] do
+          inside = MapSet.new(for {c, _} <- kinds, do: frame.(move.(c)))
+          {gi, gj} = frame.({li, lj})
+          others = for i <- 0..(gi - 1), j <- 0..(gj - 1), not MapSet.member?(inside, {i, j}), do: {i, j}
+
+          large =
+            open(gi, gj, shape,
+              blocked: others ++ for({c, :blocked} <- kinds, do: frame.(move.(c))),
+              costs: for({c, :high} <- kinds, do: {frame.(move.(c)), 4})
+            )
+
+          :boids_field.new(large, [frame.(move.(goal))], margin: margin)
+        end
+
+      field = :boids_field.new(small, [frame.(goal)], margin: margin)
+
+      for {cell, _} <- kinds do
+        {cost, dx, dy} = stored(field, frame.(cell))
+        assert stored(same, frame.(moved.(cell))) == {cost, dx, dy}
+        # Upside down, the same values. Of two triangles with the same value,
+        # the direction comes from the first one, so it can be another.
+        assert elem(stored(other, frame.(turned.(cell))), 0) == cost
       end
     end
   end
@@ -1410,6 +1472,18 @@ defmodule BoidsHexFieldTest do
         end
       end
     end
+  end
+
+  # The cost and the direction of a cell, as the binaries of a field have
+  # them: the window is in the frame of the grid (a flat grid has its
+  # columns as rows).
+  defp stored(field, {i, j}) do
+    {a, b} = if boids_hex_field(field, :flat), do: {j, i}, else: {i, j}
+    {a0, b0} = boids_hex_field(field, :first)
+    at = (b - b0) * boids_hex_field(field, :cols) + a - a0
+    <<_::binary-size(^at * 4), cost::float-32, _::binary>> = boids_hex_field(field, :costs)
+    <<_::binary-size(^at * 2), dx::signed-8, dy::signed-8, _::binary>> = boids_hex_field(field, :dirs)
+    {cost, dx, dy}
   end
 
   # The cells at R rings from a cell.
