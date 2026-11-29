@@ -617,6 +617,7 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   and the streams make queues. In open land, keep the brake (the
   default): a boid that crosses a stream can only brake to let the other
   boids pass, or turn, and a turn can take it along the other stream.
+  See "Two streams in open land" below.
 - **`dodge` with `groups => [Other]`** sees only the boids of the other
   stream. With no option `groups`, it sees all the neighbors. In a
   crowd, a boid of the same stream is then a threat too (a slower boid
@@ -624,17 +625,18 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   boid to a side. With 150 boids on a bridge of 1 cell, the boids of
   the same stream are 75 % of the threats of `dodge`, and the two
   streams make 78 % of the trips of `pass` (below), against 93 % with
-  `groups`.
+  `groups` (the two with `brake => false`).
 - **Leave a group that stands or waits out of the `groups` of
   `dodge`.** A boid that stands is a threat in each step to each boid
   that comes near it, so `dodge` pushes each of them to a side. In the
   scene of a game (a long bridge with a neck of 1 cell, and 200 boids
   that wait at the far end; 60 s, the mean of 10 seeds), 150 carriers
   make 69 trips with `groups => [Other]`, and 22 with `groups =>
-  [Other, waiting]`. With no `dodge`, they make 144. With 30 carriers
-  (2 seeds): 29.5, 11 and 34.5. With 150 carriers, the queues at the
-  neck stay: in that scene, `dodge` keeps the streams apart (19 % of
-  the near pairs of no `dodge`) for half of the trips.
+  [Other, waiting]` (the two with `brake => false`; with the brake, 43
+  and 5). With no `dodge`, they make 144. With 30 carriers (2 seeds):
+  29.5, 11 and 34.5. With 150 carriers, the queues at the neck stay: in
+  that scene, `dodge` keeps the streams apart (19 % of the near pairs
+  of no `dodge`) for half of the trips.
 - **The two rules are necessary to keep the streams apart.**
   `oncoming => false` with no `dodge` lets the two streams go through
   each other: the boids of the two streams are then as near to each
@@ -642,8 +644,9 @@ People = #{max_speed => 4, max_force => 24, perception => 2},
   other, leave out `dodge`: `separation` with `oncoming => false` alone
   gives the most trips.
 - **The weight of `dodge` is the trade-off between trips and near pairs
-  in a crowd.** With 150 boids on the bridge of 1 cell, the weight 4
-  gives 93 % of the trips of `oncoming => false` alone, with 8 % of its
+  in a crowd.** With 150 boids on the bridge of 1 cell and
+  `brake => false`, the weight 4 gives 93 % of the trips of
+  `oncoming => false` alone, with 8 % of its
   near pairs. The weight 2 gives 95 % of the trips, with 24 % of the
   near pairs. With 30 boids in the corridors below, the weight 2 has up
   to 111 near pairs (the weight 4: 42), and lanes of 0.46 (the weight
@@ -671,7 +674,7 @@ runs with different seeds (`mix run examples/bridge.exs streams 1 150
 60 SEED`), and the spread of one run in brackets. The other modes are a
 percent of `pass`.
 
-| Bridge | Boids, seconds | `pass`: trips, near pairs | `streams` | `dodge` for all the neighbors | `walkable` |
+| Bridge | Boids, seconds | `pass`: trips, near pairs | `streams` | `dodge` for all the neighbors, no brake | `walkable` |
 |---|---|---|---|---|---|
 | 1 cell | 30, 120 | 187 (1), 3,119 (132) | 82 %, 0.5 % | 83 %, 0.7 % | 55 %, 18 % |
 | 2 cells | 30, 120 | 187 (1), 1,500 (45) | 96 %, 0.5 % | 96 %, 0.6 % | 77 %, 35 % |
@@ -679,7 +682,29 @@ percent of `pass`.
 | 2 cells | 150, 60 | 255 (3), 11,970 (168) | 80 %, 6 % | 83 %, 9 % | 35 %, 24 % |
 
 With the two rules, a boid stood for 0.8 s in 1 of 20 runs of 150 boids
-on the bridge of 1 cell. In the other runs, no boid stands.
+on the bridge of 1 cell. In the other runs, no boid stands. With the
+brake, the two rules make 80 % of the trips of `pass` on the bridge of 1
+cell with 150 boids, and 72 % on the bridge of 2 cells.
+
+### Two streams in open land
+
+In open land, with no walls, keep the brake of `dodge`.
+`examples/crossing.exs` has two streams of 80 boids that cross on land
+of 40 x 40, head-on or at a right angle, with `flow`, `separation` with
+`oncoming => false`, and `dodge` (`mix run examples/crossing.exs head
+all true`). A contact is a pair of boids of the two streams nearer than
+0.35, in one step. The means of 5 seeds, 60 s:
+
+| Streams | `dodge` sees | Contacts: brake, no brake | Crossings: brake, no brake |
+|---|---|---|---|
+| Head-on | all | 14.6, 28.8 | 703, 708 |
+| Head-on | the other stream | 9.4, 15.6 | 695, 699 |
+| Right angle | all | 0.6, 7.0 | 691, 701 |
+| Right angle | the other stream | 1.2, 3.4 | 688, 684 |
+
+A boid that crosses a stream at a right angle can only brake to let the
+other boids pass, or turn. With no brake it turns, and the turn can take
+it along the other stream.
 
 ## The time
 
