@@ -843,11 +843,22 @@ defmodule BoidsTest do
 
     test "a step has the maximum time at most" do
       world = world()
+      start = System.monotonic_time(:microsecond)
       {:ok, id} = :boids.add(world, pos: {0, 0}, vel: {10, 0}, rules: [], tick: 20, max_dt: 0.001)
-      Process.sleep(200)
-      {x, _} = pos(world, id)
-      # 10 ticks of 0.01 unit at most, and not 2 units.
-      assert x > 0.0 and x < 0.5
+      pid = :boids.whereis(world, id)
+
+      # The steps of 200 ms or more of the clock: the time of the last
+      # step on the clock of the process, and the position after it.
+      later = fn ->
+        %{last: last, boid: %{pos: {x, _}}} = :sys.get_state(pid)
+        last - start >= 200_000 and x > 0 and {last, x}
+      end
+
+      {last, x} = eventually(later)
+      # 0.01 unit at most for each step, and a step 20 ms or more after the
+      # last step: 11 steps in 200 ms at most, and not 2 units. A computer
+      # with too much work makes fewer steps.
+      assert x <= 0.01 * (div(last - start, 20_000) + 1) + 1.0e-9
     end
 
     test "a boid hibernates between two steps" do
