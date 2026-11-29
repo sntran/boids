@@ -54,6 +54,12 @@ slow in Erlang, and the library does not use one:
   gets a smaller value goes in the bucket of that value again, so the
   values come to the solution of the equation: the result is the same
   as with a heap.
+- **Each smaller value is a change.** The equations have one solution,
+  and the march comes to it in each order of the cells. A first version
+  did not take a change of less than 1/4,096 of the least cost. Then
+  the result changed with the order of the cells, and the error grew
+  along a long way: on a map of 250 x 3,300 cells, to 0.02 of a cell,
+  in 646,065 cells. To take each change costs no time.
 - **An array that a function can change.** The values are integers in an
   `atomics` (a cost of 1 is 65,536). The costs are in a tuple. The two
   have one more cell on each side of the grid, so the code has no test
@@ -117,8 +123,8 @@ A position is not always in an open cell with a way:
   cells). When none of them has a way, the direction is zero. A field
   does not stop a boid at a wall (see "The limits"), so a boid can be
   in a blocked cell: this direction brings it back to the way.
-- **In an open cell with no way to a goal** (a room with no door), the
-  direction is zero.
+- **In an open cell with no way to a goal** (a room with no door), and
+  out of the limit (see "The limit"), the direction is zero.
 - **In the cell of a goal,** the direction is zero.
 
 `boids_field:has_way/2` tells if a position is in an open cell with a
@@ -126,7 +132,8 @@ way.
 
 `boids_field:distance/2` gives the value at a position: the mean of the
 values of the cells around it that have a way. It is `infinity` in a
-blocked cell, in an open cell with no way, and outside the grid.
+blocked cell, in an open cell with no way, out of the limit, and
+outside the grid.
 
 `boids_field:path/2` goes down the field in steps of half a cell, and
 gives the points where the way turns.
@@ -173,6 +180,76 @@ The margin makes the ways longer. In the land of 100 x 100 cells of
 the table of the time (10 % of the cells blocked, 361 starts), the ways
 with `[3, 2]` are 4.5 % longer on average than with no margin (95 % of
 them less than 11.5 % longer, the largest 27 %).
+
+## The limit
+
+A field with no limit has a value for each cell of the grid, and its
+time is in proportion to the cells of the grid. Many goals are near the
+boids that go to them: the end of a queue, the door of a room, a target
+that moves. The option `limit` of `new/3` stops the march at a cost:
+
+    boids_field:new(Grid, Goals, #{limit => 40})
+
+- **The limit is a cost, in the unit of `distance/2`:** a way across one
+  cell with the cost 1 costs 1. It is not a distance in the world. With
+  cells of 0.25 and the cost 1, `limit => 40` is 40 cells, 10 units of
+  the world; with the cost 2, it is 20 cells. A cell with a cost not
+  more than the limit has a way; a cell with a larger cost has no way,
+  as a room with no door.
+- **The field has only a window of the grid:** a rectangle around all
+  the goals. A cost is not less than the least cost of the cells
+  multiplied by the straight distance, so a cell at more than
+  `(Limit + 2 * Most) / Least` cells from each goal on an axis has a
+  cost of more than `Limit + 2 * Most`. The window has the cells that
+  are nearer, and 5 cells more on each
+  side (for the direction out of a blocked cell). `Least` and `Most` are
+  the least and the largest cost of the window, with the margin: the
+  window grows when its costs need more cells. The margin of a cell
+  needs the walls near it, so the margin is calculated on a rectangle
+  with `length(Margin)` cells more on each side.
+- **Goals far apart give a large window:** the window is one rectangle,
+  up to all the grid. Make a field for each group of goals that are near
+  each other.
+- **A large cost near the goals gives a large window:** `Most` counts 2
+  times, and the margin multiplies it. On the map of issue 18, a field
+  with `limit => 40` and `margin => [3, 2]` has a window of 103 x 61
+  cells and takes 3.8 ms. When the banks of the water have the cost 96,
+  the window is 250 x 631 cells, and the field takes 118 ms (see "A
+  large map and a door"). That is 10 times less than a field with no
+  limit, but 30 times more than with no banks. For a fast field, give
+  the cells near the goals a small cost: with the cost 16, the same
+  field takes 26 ms.
+
+In the limit, a field is the field with no limit: a position in a cell
+in the limit has the same `direction/2`, `distance/2` and `path/2`.
+Four rules make this exact:
+
+1. **The march takes each smaller value.** The equations have one
+   solution, and the march comes to it in each order of the cells. The
+   cells of a window have other numbers, and another order, than the
+   cells of all the grid.
+2. **The march goes past the limit,** to the limit and 2 times the
+   largest cost of the window. A cell beside a cell in the limit (on a
+   side, or across a corner) has a value of not more than that, so it
+   has its exact value and direction. `direction/2` and `distance/2`
+   then have the same mean of 4 cells at the edge of the limit. Such a
+   cell has no way of its own.
+3. **`path/2` can step across a cell beside the limit:** its steps of
+   half a cell can go out of the cells of the limit for a moment, as
+   with no limit.
+4. **The window has the least cost of the grid.** The values are
+   integers on the scale of the least cost of the window (a cost of 1
+   is 65,536). When the grid has a cheaper cell out of the window, the
+   scale is another, and the values are the same to about 1/100,000:
+   in a test with a region of the cost 0.5 out of the window, the costs
+   differed by 4.9e-6 of their value, and the directions by one step of
+   1/127.
+
+Out of the limit, a place has no way: the direction is zero, and
+`distance/2` gives `infinity`. In a blocked cell, the direction goes to
+the nearest cell in the limit, at 3 cells or less. A boid at the edge
+of the limit does the same steps as with no limit: the tests compare
+the two, step after step.
 
 ## The measurements
 
@@ -239,6 +316,47 @@ change much with the number of the goals. A test of the library counts
 the reductions, which do not change with the other work of the
 computer.
 
+### A large map and a door
+
+The map of issue 18: 250 x 3,300 cells (825,000 cells) of 0.25, with a
+band of water of 20 rows each 100 rows, and a bridge of 4 cells in each
+band. A door is a second bridge of 4 cells: 80 cells change. The
+computer had a load of 13 to 27 (other work on 4 processors), so each
+time is the least of 5 to 9 runs, with the reductions.
+
+| Work | Time | Reductions |
+|---|---|---|
+| `boids_field:new/2`, one goal | 1.1 to 1.3 s | 46 million |
+| `boids_field:new/3`, `margin => [3, 2]` | 1.6 s | 55 million |
+| `boids_grid:set_cost/3`, the door | 0.8 ms | 30,000 |
+| `boids_field:new/3`, `limit => 40` (a window of 95 x 57 cells) | 2.6 to 3.4 ms | 220,000 |
+| the same, with `margin => [3, 2]` (103 x 61 cells) | 4.5 to 5.6 ms | 340,000 |
+| `limit => 100` (215 x 117 cells) | 12 to 25 ms | 1.1 million |
+| `limit => 40`, 10 goals in a row (248 x 57 cells) | 10.6 ms | 590,000 |
+| `limit => 40`, banks of the cost 96 (250 x 247 cells) | 22 ms | 1.5 million |
+| the same, with `margin => [3, 2]` (250 x 631 cells) | 118 ms | 5.8 million |
+
+The banks are the open row on each side of each band of water: 16,500
+cells with the cost 96. With the margin, a bank beside the water costs
+3 times 96. The two rows of the banks were measured with no other work
+on the computer: then the same fields with no banks took 2.6 ms and
+3.8 ms, and with banks of the cost 16, 6.1 ms and 26 ms. The time
+follows the cells of the window, about 0.75 microsecond for each cell.
+
+Of the 1.1 s of a field with no limit, the march is 344 ms of processor
+time, the two binaries of the field 177 ms, and the costs of the grid
+as a tuple 101 ms; the margin adds 123 ms. On grids of 250 x 200, 800,
+3,300 and 13,200 cells, a field with `limit => 40` has the same
+reductions: its time does not change with the size of the grid.
+
+Before, `set_cost/3` counted the open cells of all the grid again: 63
+ms and 1.67 million reductions for the door. Now it counts only the
+cells that change. A grid in tiles (a binary for each tile of 32 x 32
+cells) changes in 0.16 ms, but each boid that reads the grid again
+after a change then copies a reference for each tile: 34 microseconds
+and 7,495 words for 832 tiles, against 0.6 microsecond and 25 words for
+one binary. So a grid stays one binary.
+
 ### The read
 
 - One read of `direction/2` takes 0.3 microsecond.
@@ -252,9 +370,13 @@ computer.
   with a vector as the option `field`, and the time of a step is the
   same in the limits of the measurement.
 - In a world on several nodes, a field is a fact of the world, as a
-  grid: `boids:set_field/3` sends it to each node (234 KB for 200 x 200
-  cells), and a node that comes later gets it (`specs/Facts.tla`). A
-  boid that moves to another node finds the field there.
+  grid: `boids:set_field/3` sends it to each node, and a node that comes
+  later gets it (`specs/Facts.tla`). A boid that moves to another node
+  finds the field there. A change sends all the value to each node: on
+  the map of 250 x 3,300 cells, `set_grid/3` sends 6.6 MB and
+  `set_field/3` 4.95 MB to each other node (7 to 21 ms for two nodes on
+  one computer; at least 50 ms on a network of 1 Gbit/s). A field with
+  `limit => 40` is 32.6 KB.
 
 ### The example of the bridge
 
@@ -378,12 +500,25 @@ nearest open cell is the cell that the boid came from in most cases.
   open cell with a way is at 3 cells or less. Use the option `walkable`
   with the same grid: it is the hard limit.
 - **A change of the grid needs a new field.** The library does not
-  repair a field after a small change: `new/2` calculates all of it.
+  repair a field after a small change: `new/3` calculates all of its
+  window. With a limit, that is some milliseconds. A far goal needs a
+  field with no limit: on the map of 250 x 3,300 cells, about 1 second
+  of one processor after each change, also when a door changes only
+  3,800 cells of 825,000. Make such a field in a process of yours, not
+  in a step of the boids, and give it to the world when it is ready:
+  the boids use the old field until then.
+- **A change sends all the grid or all the field to each node.** A
+  door of 80 cells on the map of 250 x 3,300 cells sends 6.6 MB for the
+  grid, and 4.95 MB for a field with no limit, to each other node of
+  the world. A grid in tiles that are facts of their own would send
+  less, but the rule "the last change wins" for each tile would then
+  make, after a split of the network, a grid that no node made.
 - **Very large maps.** A field of 1,000 x 1,000 cells takes more than
   one second, and each goal needs its field. Games with such maps cut
   the map into tiles, search a graph of the doors between the tiles,
   and make a field only for the tiles of a way (see the first source).
-  The library does not have this.
+  The library does not have this: its ways would then go through the
+  doors of the tiles, and not on the shortest way.
 - **One process.** `new/2` runs in the process that calls it, on one
   processor.
 

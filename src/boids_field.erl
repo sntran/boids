@@ -43,6 +43,44 @@ sources.
 `new/2` has no process and no state: call it in a process of your own
 when the grid is large, and give the result to `boids:set_field/3`.
 
+## The limit
+
+Many goals are near the boids that go to them: the end of a queue, the
+door of a room, a target that moves. With the option `limit`, the march
+stops at that cost, and a place with a larger cost to all the goals
+has no way: `has_way/2` is false there. The time and the size of the
+field are then for the cells in the limit, and not for all the grid: on
+a grid of 250 x 3,300 cells, a field with `limit => 40` takes some
+milliseconds, and a field with no limit about 1 second.
+
+- **The limit is a cost,** in the unit of `distance/2`: a way across
+  one cell with the cost 1 costs 1. It is not a distance in the world:
+  with cells of 0.25, `limit => 40` is 40 cells, 10 units of the world.
+- **The field has only a window of the grid:** the rectangle around
+  all the goals that has each cell that can be in the limit, and some
+  cells more. The window has the cells at
+  `(Limit + 2 * Most) / Least + 5` cells or less from a goal on each
+  axis, where `Least` and `Most` are the least and the largest cost of
+  the window (with the margin). A cell out of the window has no way.
+- **Goals far apart give a large window**, up to all the grid: make a
+  field for each group of goals that are near each other.
+- **A large cost near the goals gives a large window,** because `Most`
+  counts 2 times. On the grid of 250 x 3,300 cells, banks of the cost
+  96 near the goal make a field with `limit => 40` and
+  `margin => [3, 2]` take 118 ms, and not 4 ms (`docs/fields.md`).
+- **In the limit, a field is the field with no limit.** A position in a
+  cell with a cost not more than the limit has the same `direction/2`,
+  `distance/2` and `path/2` as with no limit. The march goes past the
+  limit, to the limit and 2 times the largest cost: the cells beside
+  the limit then have their exact cost and direction, and the mean of 4
+  cells at the edge is the same. These cells have no way of their own.
+  The values of a field are integers on the scale of the least cost of
+  the window (`docs/fields.md`): when the grid has a cheaper cell out
+  of the window, the values are the same to about 1/100,000.
+- **Out of the limit, a field is a place with no way:** the direction
+  is zero, and `distance/2` gives `infinity`. In a blocked cell near the
+  limit, the direction goes to the nearest cell in the limit.
+
 ## The margin
 
 The shortest way goes around a corner with no distance from it, and
@@ -78,7 +116,7 @@ door of one cell, the way is the same.
   (`docs/fields.md`).
 - `path/2`: the points of the way from a position to a goal.
 - `has_way/2`: true when a position is in an open cell with a way to a
-  goal.
+  goal, in the limit.
 
 The data of a field are two binaries, one with the costs and one with
 the directions. A binary of more than 64 bytes is not copied from
@@ -97,17 +135,27 @@ copy.
 -record(boids_field, {
     cell_size :: float(),
     origin :: {float(), float()},
+    %% The size of the grid.
+    grid :: {pos_integer(), pos_integer()},
+    %% The window: the cells of the grid that the field has. First is
+    %% the cell at its corner, and Cols and Rows its size. With no
+    %% limit, the window is all the grid.
+    first :: {non_neg_integer(), non_neg_integer()},
     cols :: pos_integer(),
     rows :: pos_integer(),
+    %% A cell with a larger cost to a goal has no way.
+    limit :: float() | infinity,
     goals :: [boids_grid:cell()],
-    %% The least cost of an open cell of the grid.
+    %% The least cost of an open cell of the window.
     least :: float(),
-    %% The cost to the nearest goal for each cell, row after row, as a
-    %% float of 32 bits. A cell with no way has -1.0.
+    %% The cost to the nearest goal for each cell of the window, row
+    %% after row, as a float of 32 bits. A cell with no way has -1.0. A
+    %% cell beside the limit has its cost, which is larger than the
+    %% limit.
     costs :: binary(),
-    %% The direction of each cell: two signed bytes, a vector of the
-    %% length 127. A goal has 0 and 0. A blocked cell has -128 and
-    %% -128, and an open cell with no way has -128 and 0.
+    %% The direction of each cell of the window: two signed bytes, a
+    %% vector of the length 127. A goal has 0 and 0. A blocked cell has
+    %% -128 and -128, and an open cell with no way has -128 and 0.
     dirs :: binary()
 }).
 
@@ -116,15 +164,13 @@ copy.
 -type vec() :: {number(), number()}.
 
 %% The calculation has integers: a cost of 1 (the least cost of the
-%% grid) is 2^16. The values are in an atomics, which is the only array
+%% window) is 2^16. The values are in an atomics, which is the only array
 %% of Erlang that a function can change in constant time.
 -define(ONE, 65536).
 %% The value of a cell with no way (yet).
 -define(FAR, (1 bsl 59)).
 %% A bucket has the cells with a value in one half of the least cost.
 -define(SHIFT, 15).
-%% A change of a value that is smaller than this is not a change.
--define(SAME, 16).
 %% The largest number of the cells of the start, for all the goals.
 -define(START, 16384).
 %% The number of buckets that `next/3` examines one after the other.
@@ -152,50 +198,61 @@ cells of the grid. The options (a map, or a list of `{Key, Value}`):
 |---|---|---|
 | `exact` | `8` | The cells at this number of cells or less from a goal, on each axis, start with the exact distance to it, when the straight line to the goal is in open cells of one cost. With `0`, only the goal has its exact cost. With many goals, the number is smaller: the cells of the start are 16,384 at most. |
 | `margin` | `[]` | A higher cost for the open cells near a wall: a list of numbers from 1. With `[3, 2]`, the cost of a cell at 1 cell from a blocked cell is multiplied by 3, and at 2 cells by 2. See "The margin". |
+| `limit` | `infinity` | The largest cost of a way: a number more than 0, in the unit of `distance/2`. A place with a larger cost to the goals has no way, and the field has only a window of the grid around the goals. See "The limit". |
 
 A goal that is not an open cell of the grid gives the error
 `{bad_option, {goals, Goal}}`. A value that is not a grid gives the
 error `badarg`.
 
-The time is in proportion to the number of the cells. A grid of 200 x
-200 cells takes about 40 milliseconds, and a grid of 1,000 x 1,000
-cells more than 1 second (`docs/fields.md`).
+The time is in proportion to the number of the cells of the window:
+with no limit, all the cells of the grid. A grid of 200 x 200 cells
+takes about 40 milliseconds, and a grid of 1,000 x 1,000 cells more
+than 1 second (`docs/fields.md`). With `limit => 40`, a field takes
+some milliseconds on each grid, when the cells near the goals have
+small costs. A large cost near the goals gives a larger window (see
+"The limit").
 """.
 -spec new(boids_grid:grid(), [cell()], map() | [{atom(), term()}]) -> field().
 new(Grid, Goals0, Opts0) ->
     boids_grid:is_grid(Grid) orelse error(badarg),
     Opts = boids_boid:to_map(Opts0),
-    [error({bad_option, {Key, Value}}) || Key := Value <- Opts, Key =/= exact, Key =/= margin],
+    [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [exact, margin, limit])],
     Exact = maps:get(exact, Opts, 8),
     is_integer(Exact) andalso Exact >= 0 orelse error({bad_option, {exact, Exact}}),
     Margin = maps:get(margin, Opts, []),
     is_list(Margin) andalso lists:all(fun(Factor) -> boids_vec:is_size(Factor) andalso Factor >= 1 end, Margin) orelse
         error({bad_option, {margin, Margin}}),
+    Limit = maps:get(limit, Opts, infinity),
+    Limit =:= infinity orelse (boids_vec:is_size(Limit) andalso Limit > 0) orelse
+        error({bad_option, {limit, Limit}}),
     is_list(Goals0) andalso Goals0 =/= [] orelse error({bad_option, {goals, Goals0}}),
     [error({bad_option, {goals, Goal}}) || Goal <- Goals0, not open(Grid, Goal)],
     Goals = lists:usort(Goals0),
-    {Cols, Rows} = boids_grid:size(Grid),
+    {{I0, J0}, {Cols, Rows}, Costs, Least, Stop} = window(Grid, Goals, Limit, Margin),
     Width = Cols + 2,
-    {Costs0, Least} = costs(Grid, Cols),
-    Costs = margin(Costs0, Margin, Width),
     Values = atomics:new(Width * (Rows + 2), [{signed, true}]),
     fill(Values, Width * (Rows + 2)),
     Reach = min(Exact, (trunc(math:sqrt(?START div length(Goals))) - 1) div 2),
     Start = lists:foldl(
         fun nearest/2,
         #{},
-        [Cell || {I, J} <- Goals, Cell <- sight((J + 1) * Width + I + 2, Reach, Costs, Width)]
+        [Cell || {I, J} <- Goals, Cell <- sight((J - J0 + 1) * Width + I - I0 + 2, Reach, Costs, Width)]
     ),
-    march(0, maps:fold(fun(Ix, Cell, Buckets) -> start(Ix, Cell, Buckets, Values) end, #{}, Start), Values, Costs, Width),
+    Buckets = maps:fold(fun(Ix, Cell, Acc) -> start(Ix, Cell, Acc, Values) end, #{}, Start),
+    march(0, Buckets, Values, Costs, Width, key(Stop)),
     %% The largest value of the start: a cell with a larger value is
     %% not a cell of the start.
     Top = lists:max([Value || {Value, _To} <- maps:values(Start)]),
-    {CostsOut, DirsOut} = cells(Width + 2, Cols, Rows, Cols, {Values, Costs, Width, Start, Top, Least}, <<>>, <<>>),
+    Field = {Values, Costs, Width, Start, Top, Least, Stop},
+    {CostsOut, DirsOut} = cells(Width + 2, Cols, Rows, Cols, Field, <<>>, <<>>),
     #boids_field{
         cell_size = boids_grid:cell_size(Grid),
         origin = boids_grid:origin(Grid),
+        grid = boids_grid:size(Grid),
+        first = {I0, J0},
         cols = Cols,
         rows = Rows,
+        limit = limit(Limit),
         goals = Goals,
         least = Least,
         costs = CostsOut,
@@ -204,6 +261,81 @@ new(Grid, Goals0, Opts0) ->
 
 open(Grid, Cell = {I, J}) when is_integer(I), is_integer(J) -> not boids_grid:blocked(Grid, Cell);
 open(_Grid, _Cell) -> false.
+
+limit(infinity) -> infinity;
+limit(Limit) -> float(Limit).
+
+%% The bucket of the value where the march stops.
+key(infinity) -> infinity;
+key(Stop) -> Stop bsr ?SHIFT.
+
+%% The window of the field: {First, Size, Costs, Least, Stop}. Costs are
+%% the costs of the cells of the window for the march, with the margin
+%% (costs/2), and Stop the value where the march stops.
+%%
+%% With no limit, the window is all the grid, and the march does not
+%% stop. With a limit, the march stops at the limit and 2 times the
+%% largest cost of the window: the cells beside a cell in the limit (on
+%% a side, or across a corner) then have their exact cost and direction.
+%% A cost is not less than the least cost multiplied by the straight
+%% distance, so the window has each cell with such a cost, and the cells
+%% at ?OUT cells from them, for the direction out of a blocked cell.
+window(Grid, _Goals, infinity, Margin) ->
+    {Cols, Rows} = boids_grid:size(Grid),
+    {Costs, Least} = costs(Grid, Cols),
+    {{0, 0}, {Cols, Rows}, margin(Costs, Margin, Cols + 2), Least, infinity};
+window(Grid, Goals, Limit, Margin) ->
+    Cost = lists:min([boids_grid:cost(Grid, Goal) || Goal <- Goals]),
+    grow(Grid, Goals, Limit, Margin, reach(Limit, lists:max([1 | Margin]) * Cost, Cost)).
+
+%% The cells on each side of the goals that the window must have, when
+%% the least cost of the window is Least and its largest cost Most.
+reach(Limit, Most, Least) -> ceil((Limit + 2 * Most) / Least) + ?OUT + 2.
+
+%% A window with Reach cells on each side of the goals. When its costs
+%% need more cells, a larger window.
+grow(Grid, Goals, Limit, Margin, Reach) ->
+    {First, Size, Costs, Least} = rectangle(Grid, Goals, Reach, Margin),
+    Most = lists:max(tuple_to_list(Costs)) / ?ONE * Least,
+    All = boids_grid:size(Grid),
+    case reach(Limit, Most, Least) of
+        More when More > Reach, Size =/= All ->
+            grow(Grid, Goals, Limit, Margin, More);
+        _ ->
+            {First, Size, Costs, Least, round((Limit + 2 * Most) / Least * ?ONE)}
+    end.
+
+%% The costs of a rectangle of the grid around the goals, Reach cells on
+%% each side: a tuple with one more cell on each side, as costs/2 gives.
+%% The margin of a cell needs the walls near it: the margin is
+%% calculated on a rectangle with length(Margin) cells more on each
+%% side, and the cells of the window are taken from it. A cell of the
+%% grid out of the window is a wall for the march.
+rectangle(Grid, Goals, Reach, Margin) ->
+    {GridCols, GridRows} = boids_grid:size(Grid),
+    {Is, Js} = lists:unzip(Goals),
+    I0 = max(0, lists:min(Is) - Reach),
+    I1 = min(GridCols - 1, lists:max(Is) + Reach),
+    J0 = max(0, lists:min(Js) - Reach),
+    J1 = min(GridRows - 1, lists:max(Js) + Reach),
+    M = length(Margin),
+    E0 = max(0, I0 - M),
+    E1 = min(GridCols - 1, I1 + M),
+    F0 = max(0, J0 - M),
+    Cells = boids_grid:costs(Grid),
+    Width = E1 - E0 + 1,
+    Parts = [binary_part(Cells, (J * GridCols + E0) * 8, Width * 8) || J <- lists:seq(F0, min(GridRows - 1, J1 + M))],
+    Least = lists:min([Cost || Part <- Parts, <<Cost:64/float>> <= Part, Cost > 0]),
+    Border = lists:duplicate(Width + 2, 0),
+    Rows = [[0 | [fixed(Cost, Least) || <<Cost:64/float>> <= Part]] ++ [0] || Part <- Parts],
+    Large = margin(list_to_tuple(lists:append([Border | Rows] ++ [Border])), Margin, Width + 2),
+    Cols = I1 - I0 + 1,
+    Edge = lists:duplicate(Cols + 2, 0),
+    Window = [
+        [0 | [element((J - F0 + 1) * (Width + 2) + I - E0 + 2, Large) || I <- lists:seq(I0, I1)]] ++ [0]
+     || J <- lists:seq(J0, J1)
+    ],
+    {{I0, J0}, {Cols, J1 - J0 + 1}, list_to_tuple(lists:append([Edge | Window] ++ [Edge])), Least}.
 
 %% The costs of the cells as a tuple of integers, with one more cell on
 %% each side of the grid: a blocked cell and a cell of the border have
@@ -270,8 +402,14 @@ cells(_Ix, 0, 1, _Cols, _Field, CostsOut, DirsOut) ->
     {CostsOut, DirsOut};
 cells(Ix, 0, Rows, Cols, Field, CostsOut, DirsOut) ->
     cells(Ix + 2, Cols, Rows - 1, Cols, Field, CostsOut, DirsOut);
-cells(Ix, Left, Rows, Cols, Field = {Values, Costs, Width, Start, Top, Least}, CostsOut, DirsOut) ->
-    Value = atomics:get(Values, Ix),
+cells(Ix, Left, Rows, Cols, Field = {Values, Costs, Width, Start, Top, Least, Stop}, CostsOut, DirsOut) ->
+    %% A value after the stop of the march is not the solution: the cell
+    %% has no way.
+    Value =
+        case atomics:get(Values, Ix) of
+            Large when Large > Stop -> ?FAR;
+            Small -> Small
+        end,
     {Dx, Dy} = down(Ix, Value, Values, Costs, Width, Start, Top),
     cells(
         Ix + 1,
@@ -348,17 +486,22 @@ start(Ix, {Value, _To}, Buckets, Values) ->
 %% value goes in the bucket of that value again: the values come to the
 %% solution of the equation, the same as fast marching gives.
 
-march(Key, Buckets, Values, Costs, Width) ->
+%% The march stops after the bucket Stop: each value in that bucket and
+%% before it is the solution. With no limit, Stop is infinity, which is
+%% larger than each number.
+march(Key, _Buckets, _Values, _Costs, _Width, Stop) when Key > Stop ->
+    ok;
+march(Key, Buckets, Values, Costs, Width, Stop) ->
     case Buckets of
         #{Key := Cells} ->
             %% A cell can go in this bucket during the work: do the
             %% bucket again.
             Rest = relax(lists:reverse(Cells), Key, maps:remove(Key, Buckets), Values, Costs, Width),
-            march(Key, Rest, Values, Costs, Width);
+            march(Key, Rest, Values, Costs, Width, Stop);
         _ when map_size(Buckets) =:= 0 ->
             ok;
         _ ->
-            march(next(Key + 1, Buckets, ?NEAR), Buckets, Values, Costs, Width)
+            march(next(Key + 1, Buckets, ?NEAR), Buckets, Values, Costs, Width, Stop)
     end.
 
 %% The next bucket with cells. Most times it is one of the buckets after
@@ -398,7 +541,11 @@ update(From, Ix, Buckets, Values, Costs, Width) ->
             end
     end.
 
-lower(Old, New, _Ix, Buckets, _Values) when Old - New < ?SAME ->
+%% Each smaller value is a change, also a very small one. The values then
+%% come to the one solution of the equations, in each order of the
+%% cells. A small change that is not taken leaves an error, and the
+%% error grows along a long way.
+lower(Old, New, _Ix, Buckets, _Values) when New >= Old ->
     Buckets;
 lower(_Old, New, Ix, Buckets, Values) ->
     atomics:put(Values, Ix, New),
@@ -481,9 +628,9 @@ sign(_N) -> -1.
 -spec is_field(term()) -> boolean().
 is_field(Term) -> is_record(Term, boids_field).
 
--doc "The number of cells: `{Columns, Rows}`.".
+-doc "The number of cells of the grid of the field: `{Columns, Rows}`.".
 -spec size(field()) -> {pos_integer(), pos_integer()}.
-size(#boids_field{cols = Cols, rows = Rows}) -> {Cols, Rows}.
+size(#boids_field{grid = Size}) -> Size.
 
 -doc "The side of a cell.".
 -spec cell_size(field()) -> float().
@@ -507,8 +654,8 @@ length 1, or zero. What it is in each kind of place:
 |---|---|
 | the cell of a goal | Zero: the boid is there. |
 | an open cell with a way to a goal | The direction of the way (see below). |
-| an open cell with no way to a goal | Zero. |
-| a blocked cell | To the center of the nearest open cell with a way to a goal, at 3 cells or less on each axis. Zero when there is no such cell. |
+| an open cell with no way to a goal, or out of the limit | Zero. |
+| a blocked cell | To the center of the nearest open cell with a way to a goal (in the limit), at 3 cells or less on each axis. Zero when there is no such cell. |
 | a place outside the grid | The same as in a blocked cell. |
 
 In an open cell with a way:
@@ -542,19 +689,26 @@ direction(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
         {0, 0} ->
             {0.0, 0.0};
         Own ->
-            %% The cells beside the cell of the position, on the sides
-            %% of the position: one on each axis, and the cell across
-            %% the corner. Ax and Ay are their weights, from 0 to 0.5.
-            {Si, Ax} = beside(Gx - I),
-            {Sj, Ay} = beside(Gy - J),
-            Beside = vector(Field, I + Si, J),
-            Below = vector(Field, I, J + Sj),
-            case across(Beside, Below, vector(Field, I + Si, J + Sj)) of
-                none ->
-                    to_center(Own, Gx - I, Gy - J);
-                Across ->
-                    mean(Own, Beside, Below, Across, Ax, Ay)
+            case within(Field, I, J) of
+                true -> direction(Field, I, J, Gx, Gy, Own);
+                false -> {0.0, 0.0}
             end
+    end.
+
+%% The direction in a cell with a way, in the limit. The cells beside the
+%% cell of the position, on the sides of the position: one on each axis,
+%% and the cell across the corner. Ax and Ay are their weights, from 0 to
+%% 0.5. A cell beside the limit has its direction for this mean.
+direction(Field, I, J, Gx, Gy, Own) ->
+    {Si, Ax} = beside(Gx - I),
+    {Sj, Ay} = beside(Gy - J),
+    Beside = vector(Field, I + Si, J),
+    Below = vector(Field, I, J + Sj),
+    case across(Beside, Below, vector(Field, I + Si, J + Sj)) of
+        none ->
+            to_center(Own, Gx - I, Gy - J);
+        Across ->
+            mean(Own, Beside, Below, Across, Ax, Ay)
     end.
 
 %% The mean of the directions of 4 cells, with the weights of the cells
@@ -582,14 +736,15 @@ across(_Beside, _Below, wall) -> none;
 across(_Beside, _Below, Across) -> Across.
 
 %% The direction from a place in a blocked cell, or out of the grid, to
-%% the center of the nearest cell with a way to a goal, at ?OUT cells or
-%% less on each axis. Zero when there is no such cell.
+%% the center of the nearest cell with a way to a goal, in the limit, at
+%% ?OUT cells or less on each axis. Zero when there is no such cell.
 out(Field, I, J, Gx, Gy) ->
     Cells = [
         {Dx * Dx + Dy * Dy, Dx, Dy}
      || Di <- lists:seq(-?OUT, ?OUT),
         Dj <- lists:seq(-?OUT, ?OUT),
         is_tuple(vector(Field, I + Di, J + Dj)),
+        within(Field, I + Di, J + Dj),
         Dx <- [I + Di + 0.5 - Gx],
         Dy <- [J + Dj + 0.5 - Gy]
     ],
@@ -619,33 +774,49 @@ toward(_Part) -> 0.
 
 %% The direction of a cell as it is in the binary: a vector of the
 %% length 127 for an open cell with a way (0 and 0 for a goal), none
-%% for an open cell with no way, and wall for a blocked cell and for a
-%% cell outside the grid.
-vector(#boids_field{cols = Cols, rows = Rows, dirs = Dirs}, I, J) when I >= 0, I < Cols, J >= 0, J < Rows ->
-    Offset = (J * Cols + I) * 2,
+%% for an open cell with no way and for a cell of the grid out of the
+%% window, and wall for a blocked cell and for a cell outside the grid.
+%% A cell beside the limit has its direction: within/3 tells that it
+%% has no way of its own.
+vector(#boids_field{first = {I0, J0}, cols = Cols, rows = Rows, dirs = Dirs}, I, J) when
+    I >= I0, I < I0 + Cols, J >= J0, J < J0 + Rows
+->
+    Offset = ((J - J0) * Cols + I - I0) * 2,
     case Dirs of
         <<_:Offset/binary, ?NONE:8/signed, ?NONE:8/signed, _/binary>> -> wall;
         <<_:Offset/binary, ?NONE:8/signed, _/binary>> -> none;
         <<_:Offset/binary, Dx:8/signed, Dy:8/signed, _/binary>> -> {Dx, Dy}
     end;
+vector(#boids_field{grid = {Cols, Rows}}, I, J) when I >= 0, I < Cols, J >= 0, J < Rows ->
+    none;
 vector(_Field, _I, _J) ->
     wall.
 
+%% True when a cell with a direction is in the limit: it has a way of
+%% its own. A cell with a direction has a cost.
+within(#boids_field{limit = infinity}, _I, _J) ->
+    true;
+within(Field = #boids_field{limit = Limit}, I, J) ->
+    value(Field, I, J) =< Limit.
+
 -doc """
 True when a position is in an open cell with a way to a goal (the cell
-of a goal too): `distance/2` gives a number there. It is false in a
-blocked cell, in an open cell with no way, and outside the grid.
+of a goal too), in the limit: `distance/2` gives a number there. It is
+false in a blocked cell, in an open cell with no way, out of the limit,
+and outside the grid.
 """.
 -spec has_way(field(), vec()) -> boolean().
 has_way(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
-    is_tuple(vector(Field, floor((X - Ox) / Side), floor((Y - Oy) / Side))).
+    I = floor((X - Ox) / Side),
+    J = floor((Y - Oy) / Side),
+    is_tuple(vector(Field, I, J)) andalso within(Field, I, J).
 
 -doc """
 The cost of the way from a position to the nearest goal, or `infinity`
-in a blocked cell, in a place with no way to a goal, and outside the
-grid. A way across one cell with the cost 1 costs 1 (see the
-documentation of the module). The cost is the mean of the costs of the
-cells around the position that have a way.
+in a blocked cell, in a place with no way to a goal, out of the limit,
+and outside the grid. A way across one cell with the cost 1 costs 1
+(see the documentation of the module). The cost is the mean of the
+costs of the cells around the position that have a way.
 """.
 -spec distance(field(), vec()) -> float() | infinity.
 distance(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
@@ -655,6 +826,8 @@ distance(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
     J = floor(Gy),
     case value(Field, I, J) of
         none ->
+            infinity;
+        Own when Own > Field#boids_field.limit ->
             infinity;
         Own ->
             {Si, Ax} = beside(Gx - I),
@@ -673,9 +846,12 @@ distance(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
 weigh(none, _Part, Sum, Weight) -> {Sum, Weight};
 weigh(Value, Part, Sum, Weight) -> {Sum + Value * Part, Weight + Part}.
 
-%% The cost of a cell to its goal, or none.
-value(#boids_field{cols = Cols, rows = Rows, costs = Costs}, I, J) when I >= 0, I < Cols, J >= 0, J < Rows ->
-    Offset = (J * Cols + I) * 4,
+%% The cost of a cell to its goal, or none. A cell beside the limit has
+%% its cost.
+value(#boids_field{first = {I0, J0}, cols = Cols, rows = Rows, costs = Costs}, I, J) when
+    I >= I0, I < I0 + Cols, J >= J0, J < J0 + Rows
+->
+    Offset = ((J - J0) * Cols + I - I0) * 4,
     case Costs of
         <<_:Offset/binary, Value:32/float, _/binary>> when Value >= 0 -> Value;
         _ -> none
@@ -699,8 +875,11 @@ path(Field = #boids_field{cell_size = Side, least = Least}, Pos = {X, Y}) ->
             [];
         Cost ->
             Start = {float(X), float(Y)},
-            Way = [Last | _] = walk(Field, Start, Cost, Least, [Start]),
-            Down = [End | _] = descend(Field, cell(Field, Last), Way),
+            %% A step of the way can go across a cell beside the limit:
+            %% such a cell has its exact cost and direction.
+            All = Field#boids_field{limit = infinity},
+            Way = [Last | _] = walk(All, Start, Cost, Least, [Start]),
+            Down = [End | _] = descend(All, cell(Field, Last), Way),
             %% The way ends at the center of the cell of the goal.
             Goal = center(Field, cell(Field, End)),
             straight(lists:reverse([Goal || Goal =/= End] ++ Down), Side / 10)
