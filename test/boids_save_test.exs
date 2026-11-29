@@ -584,6 +584,37 @@ defmodule BoidsSaveTest do
       assert_raise FunctionClauseError, fn -> :boids.import(new, :save) end
     end
 
+    test "a field or a grid that this version cannot read gives a clear error, and the world does not change" do
+      world = world()
+      grid = :boids_grid.new(size: {10, 10})
+      :ok = :boids.set_grid(world, :land, grid)
+      :ok = :boids.set_field(world, :exit, :boids_field.new(grid, [{8, 8}]))
+      {:ok, :a} = :boids.add(world, still(id: :a, rules: [{:flow, 1.0, field: {:named, :exit}}]))
+      save = :boids.export(world)
+      # A field of an older version: its record had 9 elements.
+      old = {:boids_field, 1.0, {0.0, 0.0}, 10, 10, [{8, 8}], 1.0, <<>>, <<>>}
+
+      change = fn key, value ->
+        for {k, v, version} <- save.facts, do: {k, if(k == key, do: value, else: v), version}
+      end
+
+      new = world()
+
+      assert :boids.import(new, %{save | facts: change.({:field, :exit}, old)}) ==
+               {:error, {:fact, {:field, :exit}}}
+
+      assert :boids.import(new, %{save | facts: change.({:grid, :land}, :walls)}) ==
+               {:error, {:fact, {:grid, :land}}}
+
+      assert :boids.count(new) == 0
+      assert :boids.field(new, :exit) == :error
+      assert :boids_world.facts(new) == []
+      # A removed field is not a field to read.
+      assert {:ok, %{started: [:a]}} = :boids.import(new, %{save | facts: change.({:field, :exit}, :none)})
+      assert :boids.field(new, :exit) == :error
+      assert {:ok, _} = :boids.grid(new, :land)
+    end
+
     test "facts that are not facts give the error badarg in the result, and the boids start" do
       world = world()
       {:ok, :a} = :boids.add(world, still(id: :a))
@@ -591,6 +622,8 @@ defmodule BoidsSaveTest do
       save = :boids.export(world)
       new = world()
       assert {:ok, %{started: [:a], facts: {:error, :badarg}}} = :boids.import(new, %{save | facts: [:rock]})
+      :ok = :boids.remove(new, :a)
+      assert {:ok, %{started: [:a], facts: {:error, :badarg}}} = :boids.import(new, %{save | facts: :rock})
       assert Process.alive?(new)
       assert :boids.obstacles(new) == []
     end
