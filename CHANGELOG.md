@@ -42,6 +42,30 @@ loads as before.
   `walls` moves a boid away from a wall before it touches it. In a
   world on several nodes, a grid is on all the nodes, as the other
   facts of the world.
+- A grid of hexagons: the option `shape => {hex, Orientation, Offset}`
+  of `boids_grid:new/1` and `boids_grid:from_rows/2`, with `pointy` or
+  `flat` hexagons and the `odd` or the `even` rows (pointy) or columns
+  (flat) in offset. These are the layouts "odd-r", "even-r", "odd-q"
+  and "even-q" of Red Blob Games, and the staggered maps of Tiled. The
+  cells stay `{I, J}` in offset coordinates, so `from_rows/2`, the
+  costs and `set_cost/3` are the same as for squares. `cell_size` is
+  the width of a hexagon (the distance between the centers of two
+  neighbors), and `origin` the corner of the rectangle around all the
+  hexagons (`bounds/1`). `boids_grid:shape/1` gives the form of the
+  cells. All the functions that a boid reads take hexagons:
+  `walkable/2`, `hit/4` (a boid slides along an edge at each angle, and
+  stops in a corner of two blocked hexagons), `nearest/3`, `walls/4`
+  and `steps/2` (6 steps of the length 1). So do the limit `walkable`,
+  the rule `walls`, `boids:populate/3`, a world on several nodes, and
+  the save and the load. With `wrap`, a grid of hexagons repeats only
+  with an even number of rows (pointy) or columns (flat). A grid of
+  hexagons is a record of its own: a grid of squares, its saves and its
+  speed do not change. On the map of hexagons of issue 19, 4.3 to 5.0 %
+  of the positions of 350 boids with `walkable` are in a hexagon of
+  water with squares of 0.25 of the width of a hexagon, and none with
+  the grid of hexagons (`docs/fields.md`). `boids_field:new/3` with a grid of
+  hexagons gives the error `badarg`: a field on hexagons is a later
+  change.
 - The ways of a world: a field of directions with a name is a fact of
   the world (`boids:set_field/3`, `boids:remove_field/2`,
   `boids:field/2`), and the rule `flow` reads it: `{flow, Weight, #{field
