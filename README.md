@@ -578,10 +578,13 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
   the goals. The limit is a cost, in the unit of `distance/2` (a cell
   with the cost 1 costs 1), and not a distance in the world. In the
   limit, the directions, the costs and the ways are those of a field
-  with no limit. Goals far apart give a large window: make a field for
-  each group of goals that are near each other. A large cost near the
-  goals also gives a large window: banks of the cost 96 make a field
-  of some milliseconds take more than 100 ms (`docs/fields.md`).
+  with no limit. The window is the box of the cells that the march
+  reaches: the march starts on a small window, and a side of the window
+  moves out when the march comes near it. Goals far apart give a large
+  window: make a field for each group of goals that are near each
+  other. A large cost near the goals makes the march go farther, but
+  walls stop it: on a map of 250 x 3,300 cells, banks of the cost 96
+  near the goal make a field of 5 ms take 58 ms (`docs/fields.md`).
 - A grid of 200 x 200 cells gives a field in about 40 milliseconds, and
   a field is 6 bytes for each cell. A read of a direction takes 0.3
   microsecond. On a map of 250 x 3,300 cells, a field with no limit
