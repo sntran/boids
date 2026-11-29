@@ -1026,6 +1026,42 @@ defmodule BoidsTest do
       assert first == run.()
       assert length(Enum.uniq(first)) == 40
     end
+
+    test "the order of the ids does not change a run: the same states, step by step" do
+      # 16 boids on the points of a grid of 0.25: a boid has neighbors at
+      # the same distance, and a sum of floats changes with the order of
+      # its parts. The ids made by the library are references, and their
+      # order is not the same in each run.
+      points = for i <- 1..4, j <- 1..4, do: {5 + i * 0.25, 5 + j * 0.25}
+
+      run = fn ids ->
+        {:ok, world} = :boids.start_world(bounds: {{0, 0}, {20, 20}})
+
+        for {{pos, id}, n} <- Enum.with_index(Enum.zip(points, ids), 1) do
+          rules = [{:separation, 1.0, %{radius: 0.7}}]
+          {:ok, ^id} = :boids.add(world, id: id, pos: pos, vel: {0, 0}, rules: rules, tick: :manual, seed: n)
+        end
+
+        states =
+          for _ <- 1..20 do
+            :ok = :boids.step(world, 0.1)
+            Map.new(:boids.snapshot(world), &{&1.id, {&1.pos, &1.vel}})
+          end
+
+        :ok = :boids.stop_world(world)
+        states
+      end
+
+      up = Enum.to_list(1..16)
+      first = run.(up)
+      # The boid at a point has the id 17 - n in the second run.
+      second = run.(Enum.map(up, &(17 - &1)))
+
+      assert Enum.map(second, fn states -> Map.new(states, fn {id, state} -> {17 - id, state} end) end) ==
+               first
+
+      assert length(Enum.uniq(Map.values(List.last(first)))) == 16
+    end
   end
 
   describe "populate/3" do

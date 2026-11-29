@@ -392,6 +392,12 @@ fit(Space = #{meta := Meta}, Pos) ->
 The boids at the distance `Radius` or less from the point `Pos`, in the
 order of their distance. A boid at `Pos` is in the result too.
 
+Boids at the same distance are in the order of their offset from `Pos`,
+then of their velocity, group and data, and last of their id. Thus the
+order does not change with the ids, and a sum of floats over the
+neighbors gives the same result in each run: the id of a boid that the
+library makes (a reference) does not have the same order in each run.
+
 The boids move during the read. A boid that changes its cell at that
 moment can be absent from the result.
 """.
@@ -408,7 +414,7 @@ near(Space = #{rows := Rows, grid := Grid}, Pos, Radius) when is_number(Radius),
     %% the grid: keep one of the two (specs/Space.tla, Dedupe). The keys
     %% of a map are exact, as the keys of the table: 1 and 1.0 are two
     %% ids. Then the nearest comes first.
-    One = maps:values(#{element(2, Near) => Near || Near <- Found}),
+    One = maps:values(#{element(6, Near) => Near || Near <- Found}),
     [neighbor(Widths, Pos, Near) || Near <- lists:sort(One)].
 
 -doc """
@@ -440,8 +446,10 @@ query({X, Y}, {Wx, Wy}, Radius) ->
 query({X, Y, Z}, {Wx, Wy, Wz}, Radius) ->
     {float(X), float(Y), float(Z), float(Wx), float(Wy), float(Wz), float(Radius), Radius * Radius * 1.000001}.
 
-%% The boids of a list in the radius, as {Dist, Id, Offset, Pos, Vel,
-%% Group, Data}. The offset is that of offset/3.
+%% The boids of a list in the radius, as {Dist, Offset, Vel, Group,
+%% Data, Id, Pos}: the order of a sort of these tuples does not depend on
+%% the ids, except for boids that are the same in all else. The offset is
+%% that of offset/3.
 within(Spots, {X, Y, Radius, Limit}, Acc) -> within2(Spots, X, Y, Radius, Limit, Acc);
 within(Spots, {X, Y, Z, Radius, Limit}, Acc) -> within3(Spots, X, Y, Z, Radius, Limit, Acc);
 within(Spots, {X, Y, Wx, Wy, Radius, Limit}, Acc) -> wrap2(Spots, X, Y, Wx, Wy, Radius, Limit, Acc);
@@ -503,10 +511,10 @@ in_radius(_Dist2, _Radius, _Limit) ->
     far.
 
 found(far, _Id, _Offset, _Other, _Vel, _Group, _Data, Acc) -> Acc;
-found(Dist, Id, Offset, Other, Vel, Group, Data, Acc) -> [{Dist, Id, Offset, Other, Vel, Group, Data} | Acc].
+found(Dist, Id, Offset, Other, Vel, Group, Data, Acc) -> [{Dist, Offset, Vel, Group, Data, Id, Other} | Acc].
 
 %% With wrap, a reader sees a boid at the nearest of its positions.
-neighbor(Widths, Pos, {Dist, Id, Offset, Other, Vel, Group, Data}) ->
+neighbor(Widths, Pos, {Dist, Offset, Vel, Group, Data, Id, Other}) ->
     At =
         case Widths of
             none -> Other;
