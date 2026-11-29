@@ -312,6 +312,38 @@ defmodule BoidsSpaceTest do
              ]
     end
 
+    test "boids at the same distance are in the order of their offset, whatever their ids" do
+      # Four boids at the distance 1 from the point, on its four sides.
+      points = [{1, 0}, {0, 1}, {-1, 0}, {0, -1}]
+
+      order = fn ids, more ->
+        space = :boids_space.new(%{})
+        for {id, pos} <- Enum.zip(ids, points ++ more), do: :boids_space.insert_new(space, entry(id, pos))
+        for %{pos: pos} <- :boids_space.near(space, {0, 0}, 2), do: pos
+      end
+
+      assert order.([1, 2, 3, 4], []) == [{-1, 0}, {0, -1}, {0, 1}, {1, 0}]
+      assert order.([4, 3, 2, 1], []) == [{-1, 0}, {0, -1}, {0, 1}, {1, 0}]
+      refs = for _ <- 1..4, do: make_ref()
+      assert order.(refs, []) == order.(Enum.reverse(refs), [])
+
+      # Two boids at the same point: then the order of their velocities,
+      # groups and data. The id comes last.
+      pair = fn ids ->
+        space = :boids_space.new(%{})
+        [a, b] = ids
+        :boids_space.insert_new(space, entry(a, {1, 0}, %{vel: {0, 1}}))
+        :boids_space.insert_new(space, entry(b, {1, 0}, %{vel: {0, -1}}))
+        for %{vel: vel} <- :boids_space.near(space, {0, 0}, 2), do: vel
+      end
+
+      assert pair.([:a, :b]) == [{0, -1}, {0, 1}]
+      assert pair.([:b, :a]) == [{0, -1}, {0, 1}]
+      space = :boids_space.new(%{})
+      for id <- [:b, :a], do: :boids_space.insert_new(space, entry(id, {1, 0}))
+      assert Enum.map(:boids_space.near(space, {0, 0}, 2), & &1.id) == [:a, :b]
+    end
+
     test "the limit of the radius is in the result" do
       space = :boids_space.new(%{})
       :boids_space.insert_new(space, entry(:a, {3, 4}))
