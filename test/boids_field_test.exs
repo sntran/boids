@@ -798,6 +798,210 @@ defmodule BoidsFieldTest do
     end
   end
 
+  describe "the limit" do
+    # A land of 60 x 40 cells with a river (the rows 18 to 21) and a
+    # bridge of 2 cells (the columns 28 and 29). The goal is below the
+    # river.
+    defp river do
+      :boids_grid.new(size: {60, 40}, blocked: for(i <- 0..59, i not in [28, 29], j <- 18..21, do: {i, j}))
+    end
+
+    # The work of a function in reductions: they do not change with the
+    # other work of the computer.
+    defp reductions(fun) do
+      {:reductions, before} = Process.info(self(), :reductions)
+      value = fun.()
+      {:reductions, later} = Process.info(self(), :reductions)
+      {later - before, value}
+    end
+
+    test "a place with a larger cost to the goals has no way" do
+      grid = open(60)
+      field = :boids_field.new(grid, [{10, 10}], limit: 5)
+      assert :boids_field.size(field) == {60, 60}
+      assert :boids_field.has_way(field, {12.5, 10.5})
+      assert_in_delta :boids_field.distance(field, {12.5, 10.5}), 2.0, 1.0e-4
+      assert :boids_field.direction(field, {12.5, 10.5}) == {-1.0, 0.0}
+
+      # Out of the limit, out of the window, and far from the goal.
+      for place <- [{16.5, 10.5}, {10.5, 4.2}, {40.5, 40.5}, {59.9, 0.1}] do
+        refute :boids_field.has_way(field, place)
+        assert :boids_field.direction(field, place) == {0.0, 0.0}
+        assert :boids_field.distance(field, place) == :infinity
+        assert :boids_field.path(field, place) == []
+      end
+
+      # The field has only a window of the grid: 23 x 23 cells.
+      assert :erlang.external_size(field) < :erlang.external_size(:boids_field.new(grid, [{10, 10}])) / 5
+    end
+
+    test "is a cost in the unit of distance/2, and not a distance in the world" do
+      # Cells of 0.25, with the cost 2: a limit of 8 is 4 cells, 1 unit
+      # of the world. A cell with the cost of the limit is in the limit.
+      grid =
+        :boids_grid.new(size: {40, 40}, cell_size: 0.25, costs: for(i <- 0..39, j <- 0..39, do: {{i, j}, 2}))
+
+      field = :boids_field.new(grid, [{20, 20}], limit: 8)
+      assert :boids_field.has_way(field, {(20 + 3.5) * 0.25, 20.5 * 0.25})
+      assert_in_delta :boids_field.distance(field, {(20 + 3.5) * 0.25, 20.5 * 0.25}), 6.0, 1.0e-4
+      assert :boids_field.has_way(field, {(20 + 4.5) * 0.25, 20.5 * 0.25})
+      refute :boids_field.has_way(field, {(20 + 5.5) * 0.25, 20.5 * 0.25})
+    end
+
+    test "in a blocked cell, the direction goes to a cell in the limit" do
+      grid = river()
+      field = :boids_field.new(grid, [{28, 30}], limit: 15)
+      # Below the river, in the water: down to the land, in the limit.
+      assert :boids_field.direction(field, {26.5, 21.5}) == {0.0, 1.0}
+      # Above the river, the cells at more than 15 have no way: the
+      # direction in the water goes to the nearest cell in the limit, at
+      # 3 cells or less.
+      refute :boids_field.has_way(field, {24.5, 17.5})
+      assert :boids_field.has_way(field, {26.5, 17.5})
+      assert_vec(:boids_field.direction(field, {25.5, 18.5}), {:math.sqrt(0.5), -:math.sqrt(0.5)})
+      # Far from the limit: no direction.
+      assert :boids_field.direction(field, {5.5, 19.5}) == {0.0, 0.0}
+    end
+
+    test "refuses a value that is not a cost" do
+      for bad <- [0, -1, :far, "10", {10}] do
+        assert catch_error(:boids_field.new(open(10), [{0, 0}], limit: bad)) == {:bad_option, {:limit, bad}}
+      end
+
+      assert :boids_field.new(open(10), [{0, 0}], limit: :infinity) == :boids_field.new(open(10), [{0, 0}])
+    end
+
+    test "goals far apart give a large window" do
+      grid = open(100)
+      far = :boids_field.new(grid, [{2, 2}, {97, 97}], limit: 10)
+      near = :boids_field.new(grid, [{2, 2}, {9, 2}], limit: 10)
+      all = :erlang.external_size(:boids_field.new(grid, [{2, 2}]))
+      assert :erlang.external_size(far) > all * 0.9
+      assert :erlang.external_size(near) < all / 10
+      # Between the two goals, the places have no way.
+      refute :boids_field.has_way(far, {50.5, 50.5})
+      assert :boids_field.has_way(far, {90.5, 97.5})
+    end
+
+    test "a window grows when its costs need more cells" do
+      # The goal has the cost 5, and the land around it the cost 1: a
+      # window from the cost of the goal is too small.
+      grid = :boids_grid.new(size: {80, 80}, costs: [{{40, 40}, 5}])
+      whole = :boids_field.new(grid, [{40, 40}])
+      field = :boids_field.new(grid, [{40, 40}], limit: 25)
+
+      for i <- 0..79, j <- 0..79, place = {i + 0.5, j + 0.5}, :boids_field.distance(whole, place) <= 25 do
+        assert :boids_field.has_way(field, place)
+        assert :boids_field.distance(field, place) == :boids_field.distance(whole, place)
+        assert :boids_field.direction(field, place) == :boids_field.direction(whole, place)
+      end
+
+      assert :boids_field.has_way(field, {40.5, 64.5})
+      refute :boids_field.has_way(field, {40.5, 66.5})
+    end
+
+    test "with a cheaper cell of the grid out of the window, the values are the same to 1/100,000" do
+      # The integers of a field have the scale of the least cost of its
+      # window: here 1, and 0.5 for the field of all the grid.
+      :rand.seed(:exsss, {5, 5, 5})
+      blocked = for i <- 0..119, j <- 0..119, :rand.uniform() < 0.15, do: {i, j}
+      cheap = for i <- 100..119, j <- 100..119, {i, j} not in blocked, do: {{i, j}, 0.5}
+
+      costs =
+        cheap ++
+          for(
+            i <- 0..99,
+            j <- 0..119,
+            rem(div(i, 5) + div(j, 5), 4) == 0,
+            {i, j} not in blocked,
+            do: {{i, j}, 2.5}
+          )
+
+      grid = :boids_grid.new(size: {120, 120}, blocked: blocked, costs: costs)
+      goal = Enum.find(for(i <- 20..40, do: {i, 20}), &(not :boids_grid.blocked(grid, &1)))
+      whole = :boids_field.new(grid, [goal])
+      field = :boids_field.new(grid, [goal], limit: 30)
+
+      for i <- 0..60, j <- 0..60, place = {i + 0.5, j + 0.5}, :boids_field.has_way(field, place) do
+        cost = :boids_field.distance(whole, place)
+        assert_in_delta :boids_field.distance(field, place), cost, 1.0e-5 * cost
+        assert_vec(:boids_field.direction(field, place), :boids_field.direction(whole, place), 0.02)
+      end
+    end
+
+    test "a boid at the edge of the limit does the same steps as with no limit, and goes into no wall" do
+      grid = river()
+
+      for margin <- [[], [3, 2]] do
+        whole = :boids_field.new(grid, [{28, 30}], margin: margin)
+        field = :boids_field.new(grid, [{28, 30}], margin: margin, limit: 15)
+
+        # The cells at the edge of the limit: a cost from 12 to 15.
+        edge =
+          for i <- 0..59,
+              j <- 0..39,
+              cost = :boids_field.distance(field, {i + 0.5, j + 0.5}),
+              cost != :infinity and cost > 12,
+              do: {i + 0.5, j + 0.5}
+
+        assert length(edge) > 20
+
+        for pos <- edge do
+          start = walker(pos: pos, rules: [{:flow, 1.0, field: {:named, :exit}}])
+
+          Enum.reduce(1..80, {start, start}, fn _, {a, b} ->
+            a = :boids_boid.step(a, [], %{fields: %{exit: field}}, 0.1)
+            b = :boids_boid.step(b, [], %{fields: %{exit: whole}}, 0.1)
+            assert a.pos == b.pos
+            assert :boids_grid.walkable(grid, a.pos)
+            {a, b}
+          end)
+        end
+      end
+    end
+
+    test "the reductions of a field with a limit do not grow with the rows of the grid" do
+      work =
+        for rows <- [200, 800, 3300, 13200] do
+          # A band of water with a bridge, near the goal.
+          band = for j <- (rows - 40)..(rows - 21), i <- 0..249, i not in 120..123, do: {i, j}
+          grid = :boids_grid.new(size: {250, rows}, cell_size: 0.25, blocked: band)
+
+          {count, field} =
+            reductions(fn -> :boids_field.new(grid, [{121, rows - 10}], limit: 40, margin: [3, 2]) end)
+
+          assert :boids_field.has_way(field, {121.5 * 0.25, (rows - 15.5) * 0.25})
+          count
+        end
+
+      # 340,000 reductions for each size.
+      assert Enum.max(work) < 1.1 * Enum.min(work)
+      assert Enum.max(work) < 700_000
+    end
+
+    test "on the map of 250 x 3,300 cells of issue 18, a door and a field with limit 40 are fast" do
+      # A band of water each 100 rows, with a bridge of 4 cells.
+      water = for j <- 0..3299, rem(j, 100) in 60..79, i <- 0..249, i not in 120..123, do: {i, j}
+      grid = :boids_grid.new(%{size: {250, 3300}, cell_size: 0.25, blocked: water})
+      # A door: a second bridge of 4 cells (80 cells). The count of the
+      # open cells read all the grid: 1.67 million reductions and 63 ms.
+      door = for i <- 40..43, j <- 60..79, do: {i, j}
+      {count, {time, open}} = reductions(fn -> :timer.tc(fn -> :boids_grid.set_cost(grid, door, 1) end) end)
+      assert :boids_grid.walkable(open, {41.5 * 0.25, 70.5 * 0.25})
+      assert count < 100_000
+      # 1 ms on a computer with a load of 25.
+      assert time < 100_000
+      # A field with no limit: about 1 s and 46 million reductions.
+      {count, {time, field}} =
+        reductions(fn -> :timer.tc(fn -> :boids_field.new(open, [{121, 3290}], limit: 40) end) end)
+
+      assert :boids_field.has_way(field, {121.5 * 0.25, 3260.5 * 0.25})
+      # 220,000 reductions and 3 ms on a computer with a load of 25.
+      assert count < 500_000
+      assert time < 200_000
+    end
+  end
+
   describe "the time" do
     test "is in proportion to the number of the cells" do
       # The reductions of the process are the work of the calculation:
@@ -1214,6 +1418,65 @@ defmodule BoidsFieldTest do
 
             assert :boids_field.distance(field, center) == :infinity
             assert way == []
+        end
+      end
+    end
+  end
+
+  property "with a limit, a place in the limit has the direction, the cost and the way of a field with no limit" do
+    check all(
+            cols <- integer(4..30),
+            rows <- integer(4..30),
+            cells <- list_of(member_of([:open, :open, :open, :blocked, :high]), length: cols * rows),
+            goals <- uniq_list_of(integer(0..(cols * rows - 1)), min_length: 1, max_length: 3),
+            margin <- member_of([[], [3, 2], [2]]),
+            limit <- float(min: 1.0, max: 25.0),
+            max_runs: 60
+          ) do
+      # The goals have the cost 1, the least cost of the grid: the window
+      # has the least cost of the grid, and the values are the same.
+      kinds =
+        Enum.reduce(goals, cells, &List.replace_at(&2, &1, :open))
+        |> Enum.with_index(fn kind, at -> {{rem(at, cols), div(at, cols)}, kind} end)
+
+      grid =
+        :boids_grid.new(
+          size: {cols, rows},
+          blocked: for({cell, :blocked} <- kinds, do: cell),
+          costs: for({cell, :high} <- kinds, do: {cell, 3})
+        )
+
+      goals = for at <- goals, do: {rem(at, cols), div(at, cols)}
+      whole = :boids_field.new(grid, goals, margin: margin)
+      field = :boids_field.new(grid, goals, margin: margin, limit: limit)
+
+      for {{i, j}, kind} <- kinds,
+          place <- [{i + 0.5, j + 0.5}, {i + 0.2, j + 0.7}, {i + 0.9, j + 0.1}] do
+        cost = :boids_field.distance(whole, {i + 0.5, j + 0.5})
+
+        cond do
+          kind != :blocked and cost != :infinity and cost <= limit ->
+            assert :boids_field.has_way(field, place)
+            assert :boids_field.direction(field, place) == :boids_field.direction(whole, place)
+            assert :boids_field.distance(field, place) == :boids_field.distance(whole, place)
+            assert :boids_field.path(field, place) == :boids_field.path(whole, place)
+
+          kind != :blocked ->
+            refute :boids_field.has_way(field, place)
+            assert :boids_field.direction(field, place) == {0.0, 0.0}
+            assert :boids_field.distance(field, place) == :infinity
+            assert :boids_field.path(field, place) == []
+
+          true ->
+            # In a blocked cell: to a cell in the limit, or no direction.
+            case :boids_field.direction(field, place) do
+              {dx, dy} when dx == 0 and dy == 0 ->
+                :ok
+
+              {dx, dy} ->
+                {x, y} = place
+                assert Enum.any?(0..45, &:boids_field.has_way(field, {x + dx * &1 / 10, y + dy * &1 / 10}))
+            end
         end
       end
     end
