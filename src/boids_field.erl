@@ -123,8 +123,6 @@ copy.
 -define(FAR, (1 bsl 59)).
 %% A bucket has the cells with a value in one half of the least cost.
 -define(SHIFT, 15).
-%% A change of a value that is smaller than this is not a change.
--define(SAME, 16).
 %% The largest number of the cells of the start, for all the goals.
 -define(START, 16384).
 %% The number of buckets that `next/3` examines one after the other.
@@ -398,7 +396,11 @@ update(From, Ix, Buckets, Values, Costs, Width) ->
             end
     end.
 
-lower(Old, New, _Ix, Buckets, _Values) when Old - New < ?SAME ->
+%% Each smaller value is a change, also a very small one. The values then
+%% come to the one solution of the equations, in each order of the
+%% cells. A small change that is not taken leaves an error, and the
+%% error grows along a long way.
+lower(Old, New, _Ix, Buckets, _Values) when New >= Old ->
     Buckets;
 lower(_Old, New, Ix, Buckets, Values) ->
     atomics:put(Values, Ix, New),
