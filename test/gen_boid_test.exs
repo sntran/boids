@@ -6,6 +6,14 @@ defmodule GenBoidTest do
 
   @moduletag :capture_log
 
+  # The time limit of a wait of a message that a boid sends when its
+  # process runs on its own, after a tick or after a cast: 5 seconds, as
+  # the time limit of a call to a boid (boids:timeout/0). The default of
+  # assert_receive is 100 ms. On a busy computer, the process of a boid
+  # can wait longer than that for a processor, and a tick that comes late
+  # makes the next wait of the boid 1 second longer at most (gen_boid).
+  @wait 5_000
+
   setup do
     {:ok, world} = :boids.start_world(defaults: %{tick: :manual})
     on_exit(fn -> :boids.stop_world(world) end)
@@ -301,7 +309,7 @@ defmodule GenBoidTest do
     test "can stop the boid at a tick", %{world: world} do
       for stage <- [:sense, :decide, :act] do
         pid = hawk(world, owner: self(), stop_at: 2, stop_in: stage, boid: %{id: stage, tick: 5})
-        assert_receive {:terminated, :normal, ^stage, 2}
+        assert_receive {:terminated, :normal, ^stage, 2}, @wait
         assert eventually(fn -> not Process.alive?(pid) and :boids.count(world) == 0 end)
       end
     end
@@ -536,7 +544,7 @@ defmodule GenBoidTest do
       assert {:ok, _} = :boids.boid(world, :mouse)
       ref = Process.monitor(pid)
       :gen_boid.cast(pid, :hello)
-      assert_receive {:DOWN, ^ref, _, _, {:bad_cast, :hello}}
+      assert_receive {:DOWN, ^ref, _, _, {:bad_cast, :hello}}, @wait
     end
   end
 
