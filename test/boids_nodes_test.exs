@@ -1879,6 +1879,46 @@ defmodule BoidsSplitTest do
       assert :boids_boid.named(boid) == [grid: :land, field: :exit]
     end
 
+    test "a field on a grid of hexagons is on the two nodes, and a boid that moves goes on to its goal there",
+         %{
+           nodes: nodes
+         } do
+      %{world: world, small: small, large: large, ns: ns, nl: nl, border: border} = world(nodes)
+      # Hexagons of the width 10 around the border, and a wall in the tile
+      # of the node large (the column 20), with a door at its top. The goal
+      # is behind the wall.
+      wall = for j <- 3..15, do: {20, j}
+
+      hexes =
+        :boids_grid.new(
+          size: {32, 16},
+          cell_size: 10.0,
+          origin: {border - 160.0, 0.0},
+          shape: {:hex, :pointy, :odd},
+          blocked: wall
+        )
+
+      ways = :boids_field.new(hexes, [{28, 12}])
+      assert call(small, :boids, :set_grid, [world, :land, hexes]) == :ok
+      assert call(small, :boids, :set_field, [world, :exit, ways]) == :ok
+      assert field(large, world) == {:ok, ways}
+      start = %{pos: {border - 60.0, 125.0}, walkable: {:named, :land}}
+      {:ok, :goer} = call(small, :boids, :add, [world, goer(start)])
+      assert node_of(small, world, :goer) == ns
+      # It moves to the node large, goes through the door, and comes to the
+      # goal, in open hexagons.
+      assert eventually(fn -> node_of(large, world, :goer) == nl end, 500)
+
+      assert eventually(
+               fn ->
+                 :boids_vec.dist(pos_of(large, world, :goer), :boids_grid.center(hexes, {28, 12})) <= 15.0
+               end,
+               1000
+             )
+
+      assert :boids_grid.walkable(hexes, pos_of(large, world, :goer))
+    end
+
     test "a node that comes later gets the fields, and its boids follow them", %{nodes: nodes} do
       [{small, _ns}, {large, nl}] = Enum.sort_by(nodes, &elem(&1, 1))
       world = :"world#{System.unique_integer([:positive])}"

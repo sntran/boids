@@ -1001,6 +1001,140 @@ defmodule BoidsHexFieldTest do
     end
   end
 
+  describe "a world with a field on hexagons" do
+    defp world(opts) do
+      {:ok, world} = :boids.start_world(opts)
+      on_exit(fn -> :boids.stop_world(world) end)
+      world
+    end
+
+    defp in_open_hexagons?(world, grid),
+      do: Enum.all?(:boids.snapshot(world), fn %{pos: pos} -> :boids_grid.walkable(grid, pos) end)
+
+    test "set_field/3, field/2 and the rule flow: boids go over the bridge to the goal, and never into the water" do
+      grid = river({:hex, :pointy, :even})
+      goal = center(grid, {28, 30})
+      world = world(bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual})
+      :ok = :boids.set_grid(world, :land, grid)
+      field = :boids_field.new(grid, [{28, 30}], margin: [3, 2])
+      :ok = :boids.set_field(world, :exit, field)
+      assert :boids.field(world, :exit) == {:ok, field}
+      rules = [{:flow, 1.0, field: {:named, :exit}}, {:separation, 1.0, radius: 0.7}]
+      area = {{5.0, 2.0}, {50.0, 12.0}}
+
+      {:ok, ids} =
+        :boids.populate(world, 30,
+          area: area,
+          rules: rules,
+          max_speed: 4.0,
+          max_force: 40.0,
+          perception: 2.0,
+          seed: 3
+        )
+
+      for _ <- 1..300 do
+        :ok = :boids.step(world, 0.1)
+        assert in_open_hexagons?(world, grid)
+      end
+
+      near = Enum.count(:boids.snapshot(world), fn %{pos: pos} -> :boids_vec.dist(pos, goal) < 4.0 end)
+      assert near >= 0.9 * length(ids)
+      :ok = :boids.remove_field(world, :exit)
+      assert :boids.field(world, :exit) == :error
+    end
+
+    test "a save of a world with a field on hexagons loads again, and its boids go on to the goal" do
+      grid = river({:hex, :flat, :odd})
+      field = :boids_field.new(grid, [{30, 28}], limit: 60)
+      options = [bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual}]
+      rules = [{:flow, 1.0, field: {:named, :exit}}, {:separation, 1.0, radius: 0.7}]
+
+      start = fn ->
+        :rand.seed(:exsss, 11)
+        world = world(options)
+        :ok = :boids.set_grid(world, :land, grid)
+        :ok = :boids.set_field(world, :exit, field)
+
+        more = [
+          area: {{2.0, 2.0}, {30.0, 14.0}},
+          rules: rules,
+          max_speed: 4.0,
+          max_force: 40.0,
+          perception: 2.0
+        ]
+
+        {:ok, _ids} = :boids.populate(world, 15, [{:seed, 5} | more])
+        world
+      end
+
+      places = fn world -> Enum.sort(for b <- :boids.snapshot(world), do: b.pos) end
+      steps = fn world, n -> for _ <- 1..n, do: :ok = :boids.step(world, 0.1) end
+      straight = start.()
+      steps.(straight, 200)
+
+      world = start.()
+      steps.(world, 20)
+      save = :erlang.binary_to_term(:erlang.term_to_binary(:boids.export(world)))
+      new = world(options)
+      assert {:ok, %{facts: :ok}} = :boids.import(new, save)
+      assert :boids.field(new, :exit) == {:ok, field}
+      assert :boids.grid(new, :land) == {:ok, grid}
+      steps.(new, 180)
+      assert in_open_hexagons?(new, grid)
+      assert places.(new) == places.(straight)
+    end
+
+    test "the scene of issue 19, shorter: boids come to their goals, and no position is in a hexagon of water" do
+      # 60 boids for 30 s, each to one of 4 goals, and to the next goal when
+      # it comes to its goal (examples/hexes.exs has the scene of 350 boids
+      # for 60 s).
+      grid = issue_map()
+      goals = [{5, 5}, {55, 8}, {5, 40}, {56, 52}]
+      world = world(bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual})
+      :ok = :boids.set_grid(world, :land, grid)
+
+      for {goal, n} <- Enum.with_index(goals),
+          do: :ok = :boids.set_field(world, n, :boids_field.new(grid, [goal]))
+
+      rules = fn n ->
+        [{:wander, 0.5}, {:flow, 1.0, field: {:named, n}}, {:separation, 1.5, radius: 0.7}, {:walls, 2.0}]
+      end
+
+      :rand.seed(:exsss, {1, 2, 3})
+
+      {:ok, ids} =
+        :boids.populate(world, 60, max_speed: 2.0, max_force: 8.0, perception: 2.0, seed: 1, rules: rules.(0))
+
+      targets =
+        Map.new(ids, fn id ->
+          n = :rand.uniform(4) - 1
+          :ok = :boids.update(world, id, %{rules: rules.(n)})
+          {id, n}
+        end)
+
+      {_, arrived} =
+        Enum.reduce(1..300, {targets, MapSet.new()}, fn _, {targets, arrived} ->
+          :ok = :boids.step(world, 0.1)
+          assert in_open_hexagons?(world, grid)
+
+          Enum.reduce(:boids.snapshot(world), {targets, arrived}, fn %{id: id, pos: pos},
+                                                                     {targets, arrived} ->
+            n = targets[id]
+
+            if :boids_vec.dist(pos, center(grid, Enum.at(goals, n))) < 1.5 do
+              :ok = :boids.update(world, id, %{rules: rules.(rem(n + 1, 4))})
+              {Map.put(targets, id, rem(n + 1, 4)), MapSet.put(arrived, id)}
+            else
+              {targets, arrived}
+            end
+          end)
+        end)
+
+      # 49 of 60.
+      assert MapSet.size(arrived) > 0.6 * length(ids)
+    end
+  end
+
   describe "the time" do
     # The map of issue 19: 61 x 59 pointy hexagons (odd-r), with a river
     # across it and three bridges, two rivers with a bridge each, and a
