@@ -497,7 +497,9 @@ defmodule BoidsSpaceTest do
     assert length(:ets.tab2list(space.grid)) == length(points)
     found = :boids_space.near(space, pos, radius)
     assert Enum.sort(Enum.map(found, & &1.id)) == Enum.sort(brute(space, entries, pos, radius))
-    assert found == Enum.sort_by(found, &{&1.dist, &1.id})
+    # The order of near/3: the distance, then the offset, the velocity,
+    # the group and the data, and last the id.
+    assert found == Enum.sort_by(found, &{&1.dist, &1.offset, &1.vel, &1.group, &1.data, &1.id})
     # A read of the rows of these boids gives the same, also with ids that
     # are not in the space, and with the ids of the boids that are too far.
     ids = [:nobody | Enum.map(entries, & &1.id)]
