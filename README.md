@@ -489,6 +489,69 @@ a narrow bridge: `mix run examples/bridge.exs walkable 1`. With
 `separation` and no limit, 21 % of the steps of the boids end in the
 water (the mean of 10 runs). With the option `walkable`, none does.
 
+### A grid of hexagons
+
+Many maps of games have hexagons. With the option `shape`, the cells of
+a grid are regular hexagons, and the walls are their edges:
+
+```erlang
+%% Pointy hexagons of the width 10, and the odd rows half a hexagon
+%% farther. # is a hexagon of water.
+Map = boids_grid:from_rows([
+    "..........",
+    "...###....",
+    "....##....",
+    ".........."
+], #{shape => {hex, pointy, odd}, cell_size => 10.0}),
+{hex, pointy, odd} = boids_grid:shape(Map),
+{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{walkable => {named, land}}}),
+ok = boids:set_grid(World, land, Map),
+{ok, _People} = boids:populate(World, 20, #{rules => [{wander, 1.0}, {walls, 2.0}]}),
+%% A bridge across the water.
+ok = boids:set_grid(World, land, boids_grid:set_cost(Map, [{4, 1}, {4, 2}], 1)).
+```
+
+- **Four layouts:** `{hex, pointy, odd}`, `{hex, pointy, even}`,
+  `{hex, flat, odd}` and `{hex, flat, even}`. A pointy hexagon has a
+  corner at the top, and a flat hexagon a side. The odd or the even rows
+  (pointy) or columns (flat) are half a hexagon farther. These are the
+  layouts "odd-r", "even-r", "odd-q" and "even-q" of
+  [Red Blob Games](https://www.redblobgames.com/grids/hexagons/), and
+  the "stagger index" of a staggered map of the editor Tiled: a map
+  from Tiled has the same cells.
+- **The cells stay `{I, J}`,** the column and the row, as for squares.
+  `from_rows/2`, the costs and `set_cost/3` are the same for the two
+  shapes.
+- **`cell_size` is the width of a hexagon:** the distance between the
+  centers of two neighbors. A step to a neighbor is 1 cell
+  (`boids_grid:steps/2` gives 6 steps). `origin` is the corner of the
+  rectangle around all the hexagons, and `boids_grid:bounds/1` gives
+  that rectangle: give it to the world as its `bounds`.
+- **A boid slides along an edge at each angle,** as along a wall of
+  squares: into an edge at 45 degrees, at 0.71 of its speed. In a
+  corner of two blocked hexagons, it stops. The rule `walls` pushes a
+  boid away from the edges.
+- **The rest is the same:** `boids:populate/3`, a door
+  (`boids:set_grid/3` again), `boids:plan/3` and `boids:advance/3`, a
+  world on several nodes, and the save and the load of a world. A grid
+  of squares, its saves and its speed do not change.
+- **With `wrap`, a grid of hexagons repeats only with an even number of
+  rows (pointy) or columns (flat),** in a box of the size
+  `{C * W, R * W * math:sqrt(3) / 2}` (pointy, `C` columns and `R` rows
+  of the width `W`) or `{C * W * math:sqrt(3) / 2, R * W}` (flat). Give
+  that box to the world as its `bounds`. In a box of another size, the
+  sides of the grid are walls.
+- **No field of directions on hexagons in this version:**
+  `boids_field:new/2` with a grid of hexagons gives the error `badarg`.
+
+On the map of hexagons of `docs/fields.md` (61 x 59 hexagons, with water
+and bridges), 350 boids walk for 60 s with `walkable`. With squares of
+0.25 of the width of a hexagon and `blocked => fun(Center)`, 4.3 to 5.0 %
+of the positions are in a hexagon of water: the part of a square at the
+edge of a hexagon that is outside the hexagon. With the grid of
+hexagons, none is. A step of 1,000 boids with `walkable` takes 4 % more
+time on hexagons than on squares of the same size.
+
 ## The ways of a world
 
 The rule `seek` goes straight to a target, through the walls. A field
@@ -1242,12 +1305,15 @@ obstacle.
   has a part on each node (see "A world on several nodes").
 - An obstacle is a circle or a sphere, and a force keeps the boids
   away from it (the rule `avoid`): it is not a hard limit. A wall is a
-  blocked cell of a grid, which is a hard limit (see "The walls of a
-  world"). There are no polygons: a shape that is not made of cells
-  becomes cells when the grid is made (`boids_grid:new/1` with a
-  function).
+  blocked cell of a grid (a square or a hexagon), which is a hard limit
+  (see "The walls of a world"). There are no polygons: a shape that is
+  not made of cells becomes cells when the grid is made
+  (`boids_grid:new/1` with a function). The hexagons of a grid are
+  regular.
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
+- A field of directions is for a grid of squares: a grid of hexagons
+  has no field in this version.
 - A field of directions with no limit (see "The ways of a world") is
   for a grid of some hundred cells on each side: a field of 1,000 x
   1,000 cells, or of 250 x 3,300 cells, takes more than one second.
