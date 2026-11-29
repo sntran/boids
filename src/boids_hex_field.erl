@@ -598,8 +598,11 @@ push(Key, Ix, Buckets) ->
 %% comes from A alone: A + Cost. The two are the same at
 %% B - A = Cost / 2. The value is A and sqrt(3) / 2 of the cost or more
 %% (at A = B), so it grows from cell to cell (grow/7). As integers, the
-%% value does not become smaller when A or B becomes larger, so the march
-%% comes to the same values in each order of the cells.
+%% value is the floor of the value of the equation, with an exact integer
+%% square root (isqrt/1): it does not become smaller when A or B becomes
+%% larger, so the march comes to the same values in each order of the
+%% cells. The square root of a float can be 1 more or less than the
+%% integer square root.
 tri(A, ?FAR, Cost) ->
     A + Cost;
 tri(A, B, Cost) when B < A ->
@@ -608,7 +611,27 @@ tri(A, B, Cost) when 2 * (B - A) >= Cost ->
     A + Cost;
 tri(A, B, Cost) ->
     Gap = B - A,
-    A + (Gap + trunc(math:sqrt(3 * (Cost * Cost - Gap * Gap)))) div 2.
+    A + (Gap + isqrt(3 * (Cost * Cost - Gap * Gap))) div 2.
+
+%% The integer square root: the largest S with S * S =< N. Below 2^100,
+%% the float of the square root has an error of less than 1/4 (two
+%% roundings of 2^-53 of a number less than 2^50), so its integer part S0
+%% is S - 1, S or S + 1: one step down when S0 * S0 > N (then N - S0 * S0
+%% is less than 0, and its bits shifted by 63 are -1), and one step up when
+%% (S1 + 1)^2 =< N. Above, the method of Newton from a number not less than
+%% S comes down to S.
+isqrt(N) when N < 1 bsl 100 ->
+    S0 = trunc(math:sqrt(N)),
+    S1 = S0 + ((N - S0 * S0) bsr 63),
+    S1 + 1 + ((N - (S1 + 1) * (S1 + 1)) bsr 63);
+isqrt(N) ->
+    newton(trunc(math:sqrt(N)) + 1, N).
+
+newton(X, N) ->
+    case (X + N div X) div 2 of
+        Y when Y >= X -> X;
+        Y -> newton(Y, N)
+    end.
 
 %% --- The directions ---------------------------------------------------
 
