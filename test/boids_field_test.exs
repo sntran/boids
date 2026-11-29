@@ -511,6 +511,41 @@ defmodule BoidsFieldTest do
       assert List.last(:boids_field.path(pair, {2.5, 10.5})) == {10.5, 10.5}
       assert List.last(:boids_field.path(pair, {18.5, 10.5})) == {11.5, 10.5}
     end
+
+    test "the values do not change with the order of the cells: a larger grid gives the same values" do
+      # The same grid with blocked cells at its right and below: the
+      # cells have other numbers in the calculation, and another order.
+      :rand.seed(:exsss, {3, 3, 3})
+
+      for _ <- 1..50 do
+        {cols, rows} = {20 + :rand.uniform(40), 20 + :rand.uniform(40)}
+        blocked = for i <- 0..(cols - 1), j <- 0..(rows - 1), :rand.uniform() < 0.2, do: {i, j}
+
+        costs =
+          for i <- 0..(cols - 1),
+              j <- 0..(rows - 1),
+              {i, j} not in blocked,
+              rem(div(i, 3) + div(j, 3), 4) == 0,
+              do: {{i, j}, 2.5}
+
+        grid = :boids_grid.new(size: {cols, rows}, blocked: blocked, costs: costs)
+
+        around =
+          for(i <- cols..(cols + 6), j <- 0..(rows + 2), do: {i, j}) ++
+            for(i <- 0..(cols - 1), j <- rows..(rows + 2), do: {i, j})
+
+        larger = :boids_grid.new(size: {cols + 7, rows + 3}, blocked: blocked ++ around, costs: costs)
+        open = for i <- 0..(cols - 1), j <- 0..(rows - 1), not :boids_grid.blocked(grid, {i, j}), do: {i, j}
+        goals = Enum.take_random(open, 3)
+        small = :boids_field.new(grid, goals)
+        large = :boids_field.new(larger, goals)
+
+        for i <- 0..(cols - 1), j <- 0..(rows - 1) do
+          assert :boids_field.distance(small, {i + 0.5, j + 0.5}) ==
+                   :boids_field.distance(large, {i + 0.5, j + 0.5})
+        end
+      end
+    end
   end
 
   describe "a place with no way" do

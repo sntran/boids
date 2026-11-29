@@ -54,6 +54,12 @@ slow in Erlang, and the library does not use one:
   gets a smaller value goes in the bucket of that value again, so the
   values come to the solution of the equation: the result is the same
   as with a heap.
+- **Each smaller value is a change.** The equations have one solution,
+  and the march comes to it in each order of the cells. A first version
+  did not take a change of less than 1/4,096 of the least cost. Then
+  the result changed with the order of the cells, and the error grew
+  along a long way: on a map of 250 x 3,300 cells, to 0.02 of a cell,
+  in 646,065 cells. To take each change costs no time.
 - **An array that a function can change.** The values are integers in an
   `atomics` (a cost of 1 is 65,536). The costs are in a tuple. The two
   have one more cell on each side of the grid, so the code has no test
