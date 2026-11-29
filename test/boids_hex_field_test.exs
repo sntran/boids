@@ -612,6 +612,20 @@ defmodule BoidsHexFieldTest do
       end
     end
 
+    test "a very large cost gives the value of its equation" do
+      # A cost of 1.0e11 times the least cost: the integer square root of
+      # its triangles is larger than 2^100.
+      grid = open(10, 10, {:hex, :pointy, :odd}, costs: [{{5, 5}, 1.0e11}])
+      field = :boids_field.new(grid, [{0, 0}])
+      cost = :boids_field.distance(field, center(grid, {5, 5}))
+      beside = Enum.min(for n <- around(grid, {5, 5}), do: :boids_field.distance(field, center(grid, n)))
+      assert cost > beside + 0.86e11 and cost < beside + 1.0e11 + 1
+
+      assert_in_delta :boids_field.distance(field, center(grid, {9, 9})),
+                      0,
+                      1.0e3 + :boids_vec.dist(center(grid, {9, 9}), center(grid, {0, 0})) * 1.05
+    end
+
     test "costs that are very different give the values of their equation" do
       # A way of one row: the goal, a cell of the cost 500, and cells of
       # the cost 1. The march jumps over the buckets with no cell.
