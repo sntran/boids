@@ -4,6 +4,13 @@ defmodule BoidsFieldTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
   import Boids.Helpers
+  require Record
+
+  # The record of a field: some tests read its window.
+  Record.defrecordp(
+    :boids_field,
+    Record.extract(:boids_field, from: Path.expand("../src/boids_field.erl", __DIR__))
+  )
 
   # A wall with a door at its top, and a goal at the right of the wall.
   @rows [
@@ -900,6 +907,44 @@ defmodule BoidsFieldTest do
       refute :boids_field.has_way(field, {40.5, 66.5})
     end
 
+    test "the window grows at each side that the march comes near, and the field keeps the cells that the march reaches" do
+      # A wall below the goal, and a cell of the cost 30 beside the goal.
+      # The march goes to the limit and 2 times 30: 70. The first window
+      # has 17 cells on each side of the goal, and the march comes near
+      # its sides. The wall stops the march, but a straight line from the
+      # goal goes 75 cells down.
+      goal = {100, 103}
+
+      grid =
+        :boids_grid.new(size: {200, 200}, blocked: for(i <- 0..199, do: {i, 105}), costs: [{{101, 103}, 30}])
+
+      whole = :boids_field.new(grid, [goal])
+      field = :boids_field.new(grid, [goal], limit: 10)
+
+      # The window of the field: the cells at 70 or less on all the grid,
+      # and 5 cells more on each side.
+      {is, js} =
+        Enum.unzip(
+          for i <- 0..199, j <- 0..199, :boids_field.distance(whole, {i + 0.5, j + 0.5}) <= 70, do: {i, j}
+        )
+
+      assert Enum.max(js) == 104
+      assert boids_field(field, :first) == {Enum.min(is) - 5, Enum.min(js) - 5}
+      assert boids_field(field, :cols) == Enum.max(is) - Enum.min(is) + 11
+      assert boids_field(field, :rows) == Enum.max(js) - Enum.min(js) + 11
+
+      for i <- 0..199, j <- 0..199, place = {i + 0.5, j + 0.5} do
+        if :boids_field.distance(whole, place) <= 10 do
+          assert :boids_field.has_way(field, place)
+          assert :boids_field.direction(field, place) == :boids_field.direction(whole, place)
+          assert :boids_field.distance(field, place) == :boids_field.distance(whole, place)
+          assert :boids_field.path(field, place) == :boids_field.path(whole, place)
+        else
+          refute :boids_field.has_way(field, place)
+        end
+      end
+    end
+
     test "with a cheaper cell of the grid out of the window, the values are the same to 1/100,000" do
       # The integers of a field have the scale of the least cost of its
       # window: here 1, and 0.5 for the field of all the grid.
@@ -996,9 +1041,42 @@ defmodule BoidsFieldTest do
         reductions(fn -> :timer.tc(fn -> :boids_field.new(open, [{121, 3290}], limit: 40) end) end)
 
       assert :boids_field.has_way(field, {121.5 * 0.25, 3260.5 * 0.25})
-      # 220,000 reductions and 3 ms on a computer with a load of 25.
+      # 200,000 reductions and 3 ms on a computer with a load of 25.
       assert count < 500_000
       assert time < 200_000
+    end
+
+    test "on the map of issue 18, banks of a large cost near the goal do not give a large window" do
+      water = for j <- 0..3299, rem(j, 100) in 60..79, i <- 0..249, i not in 120..123, do: {i, j}
+      # The banks: the open row on each side of each band of water.
+      banks = for j <- 0..3299, rem(j, 100) in [59, 80], i <- 0..249, do: {i, j}
+
+      grid =
+        :boids_grid.new(%{size: {250, 3300}, cell_size: 0.25, blocked: water})
+        |> :boids_grid.set_cost(banks, 96)
+
+      field = :boids_field.new(grid, [{121, 3290}], limit: 40, margin: [3, 2])
+      # The march goes to the limit and 2 times 288 (a bank beside the
+      # water, with the margin): 616. A straight line of the cost 1 goes
+      # 616 cells, a window of 250 x 631 cells. But the bank of the next
+      # band of water stops the march at the row 3181.
+      assert boids_field(field, :cols) <= 250
+      assert boids_field(field, :rows) <= 130
+
+      whole = :boids_field.new(grid, [{121, 3290}], margin: [3, 2])
+
+      for i <- 0..249,
+          j <- 3250..3299,
+          place <- [{(i + 0.5) * 0.25, (j + 0.5) * 0.25}, {(i + 0.2) * 0.25, (j + 0.9) * 0.25}] do
+        if :boids_field.distance(whole, {(i + 0.5) * 0.25, (j + 0.5) * 0.25}) <= 40 do
+          assert :boids_field.has_way(field, place)
+          assert :boids_field.direction(field, place) == :boids_field.direction(whole, place)
+          assert :boids_field.distance(field, place) == :boids_field.distance(whole, place)
+          assert :boids_field.path(field, place) == :boids_field.path(whole, place)
+        else
+          refute :boids_field.has_way(field, place)
+        end
+      end
     end
   end
 
