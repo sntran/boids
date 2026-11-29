@@ -688,21 +688,26 @@ ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
 - **The directions are at each angle:** in open land, the direction is
   the straight line to the goal to 0.3 degrees on average, and the cost
   is the straight distance to 0.8 %.
-- **Near a wall, the direction goes to the center of the next cell:** a
-  neighbor, or the cell across a corner between two cells with a way.
-- **The ways are near the shortest ways:** `path/2` is 2 % longer on
-  average on maps with random walls. Around a corner of a wall, a way
-  loses up to about a width, so a short way can be up to 29 % longer
+- **Near a wall, the direction goes to the center of the next cell:**
+  the steepest way down, to a neighbor or to the cell across a corner
+  between two cells with a way. A way along a wall goes straight.
+- **The ways are near the shortest ways:** on maps with random walls,
+  `distance/2` is 1.5 % more than the cost of the shortest way on
+  average, and `path/2` is 2.1 % longer. Around a corner of a wall, a way
+  loses up to about a width, as on squares. So "at most 5 %" is for each
+  way 5 % of its length and 1 width more. 3 of 15,017 ways of `path/2`
+  were not in that bound, by 1.23 widths at most (on squares, 15 of 3,799 ways, by
+  2.3 cells)
   ([`docs/fields.md`](https://github.com/sntran/boids/blob/main/docs/fields.md)).
 - **A field on hexagons is small:** on the map of 61 x 59 hexagons of
   `examples/hexes.exs`, a field takes about 3 milliseconds. On the
   squares of 0.25 of the width of a hexagon of the workaround (246 x 206
-  squares), it takes 45 milliseconds. A field of 200 x 200 hexagons
-  takes about 1.1 times the time of a field of 200 x 200 squares.
+  squares), it takes 46 milliseconds. A field of 200 x 200 hexagons
+  takes about 1.3 times the time of a field of 200 x 200 squares.
 
 `examples/hexes.exs` has the scene of issue 19 with a field for each of
 12 goals: `mix run examples/hexes.exs`. 350 boids with `walkable` walk
-for 60 s, and 84 % of them come to a goal. On the grid of hexagons, no
+for 60 s, and 83 % of them come to a goal. On the grid of hexagons, no
 position is in a hexagon of water. On the squares of the workaround,
 with fields on the squares, 0.19 % of the positions are.
 
@@ -1363,9 +1368,9 @@ obstacle.
   regular.
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
-- On a grid of hexagons, a way of a field loses up to about a width at
-  a corner of a wall: a short way can be up to 29 % longer than the
-  shortest way.
+- A way of a field loses up to about a cell at a corner of a wall, on
+  squares and on hexagons: a short way can be up to 22 % longer than the
+  shortest way on hexagons, and up to 30 % on squares.
 - A field of directions with no limit (see "The ways of a world") is
   for a grid of some hundred cells on each side: a field of 1,000 x
   1,000 cells, or of 250 x 3,300 cells, takes more than one second.
