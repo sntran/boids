@@ -196,29 +196,50 @@ that moves. The option `limit` of `new/3` stops the march at a cost:
   the world; with the cost 2, it is 20 cells. A cell with a cost not
   more than the limit has a way; a cell with a larger cost has no way,
   as a room with no door.
-- **The field has only a window of the grid:** a rectangle around all
-  the goals. A cost is not less than the least cost of the cells
-  multiplied by the straight distance, so a cell at more than
-  `(Limit + 2 * Most) / Least` cells from each goal on an axis has a
-  cost of more than `Limit + 2 * Most`. The window has the cells that
-  are nearer, and 5 cells more on each
-  side (for the direction out of a blocked cell). `Least` and `Most` are
-  the least and the largest cost of the window, with the margin: the
-  window grows when its costs need more cells. The margin of a cell
-  needs the walls near it, so the margin is calculated on a rectangle
-  with `length(Margin)` cells more on each side.
+- **The field has only a window of the grid:** the box of the cells
+  that the march reaches, and 5 cells more on each side (for the
+  direction out of a blocked cell). The march goes to
+  `Stop = Limit + 2 * Most`, where `Most` is the largest cost of the
+  window of the march, with the margin (rule 2 below).
+- **The march starts on a small window, and the window grows where the
+  march goes:** the first window has the cells at
+  `(Limit + 2 * F * C) / C + 5` cells or less from a goal on each axis,
+  where `C` is the least cost of the goals and `F` the largest factor of
+  the margin. A cell out of the window of the march is a wall for the
+  march. When a cell with a value of not more than `Stop` has less than
+  5 cells between it and a side of the window (a side that is not a
+  side of the grid), that side moves out, and the march starts again.
+  When no such cell is near a side, each cell with a value of not more
+  than `Stop` on all the grid is in the window, with the same value
+  (the reason is in the comment of `grow/7` in `src/boids_field.erl`).
+- **A side moves out by an estimate:** from the least value `V` near the
+  side, the march can go `(Stop - V) / Least` cells more, where `Least`
+  is the least cost of the window. The side moves out by that and 5
+  cells more, and its distance from the goals becomes at least 2 times
+  larger, so the marches are few. A value grows by `Least` or more from
+  cell to cell, so a side at `Stop / Least + 5` cells from the goals is
+  always far enough, and a side does not move out past that. Before the
+  first march, a side goes to that distance when it is not more than 2
+  times as far. If the march on the smaller window passes, it saves
+  only the costs of some cells (the march has the same cells). If it
+  fails, as in open land, all its work is lost.
+- **The margin of a cell needs the walls near it,** so the margin is
+  calculated on a rectangle with `length(Margin)` cells more on each
+  side of the window of the march.
 - **Goals far apart give a large window:** the window is one rectangle,
   up to all the grid. Make a field for each group of goals that are near
   each other.
-- **A large cost near the goals gives a large window:** `Most` counts 2
-  times, and the margin multiplies it. On the map of issue 18, a field
-  with `limit => 40` and `margin => [3, 2]` has a window of 103 x 61
-  cells and takes 3.8 ms. When the banks of the water have the cost 96,
-  the window is 250 x 631 cells, and the field takes 118 ms (see "A
-  large map and a door"). That is 10 times less than a field with no
-  limit, but 30 times more than with no banks. For a fast field, give
-  the cells near the goals a small cost: with the cost 16, the same
-  field takes 26 ms.
+- **A large cost near the goals makes the march go farther:** `Most`
+  counts 2 times, and the margin multiplies it. Walls that stop the
+  march keep the window small. On the map of issue 18, a field with
+  `limit => 40` and `margin => [3, 2]` takes 4.6 ms. When the banks of
+  the water have the cost 96, the march goes to 616, and a straight line
+  of the cost 1 goes 616 cells: a window of 250 x 631 cells and 122 ms
+  with the rule before. But the bank of the next band of water stops
+  the march: 2 marches (103 x 61 cells, then 250 x 231 cells), a field
+  of 250 x 124 cells, and 58 ms (see "A large map and a door"). In open
+  land, nothing stops the march: give the cells near the goals a small
+  cost for a fast field.
 
 In the limit, a field is the field with no limit: a position in a cell
 in the limit has the same `direction/2`, `distance/2` and `path/2`.
@@ -229,21 +250,22 @@ Four rules make this exact:
    cells of a window have other numbers, and another order, than the
    cells of all the grid.
 2. **The march goes past the limit,** to the limit and 2 times the
-   largest cost of the window. A cell beside a cell in the limit (on a
-   side, or across a corner) has a value of not more than that, so it
-   has its exact value and direction. `direction/2` and `distance/2`
-   then have the same mean of 4 cells at the edge of the limit. Such a
-   cell has no way of its own.
+   largest cost of the window of the march. A cell beside a cell in the
+   limit (on a side, or across a corner) is in that window, so its cost
+   is not more than that largest cost. It has a value of not more than
+   `Stop`, so it has its exact value and direction. `direction/2` and
+   `distance/2` then have the same mean of 4 cells at the edge of the
+   limit. Such a cell has no way of its own.
 3. **`path/2` can step across a cell beside the limit:** its steps of
    half a cell can go out of the cells of the limit for a moment, as
    with no limit.
 4. **The window has the least cost of the grid.** The values are
-   integers on the scale of the least cost of the window (a cost of 1
-   is 65,536). When the grid has a cheaper cell out of the window, the
-   scale is another, and the values are the same to about 1/100,000:
-   in a test with a region of the cost 0.5 out of the window, the costs
-   differed by 4.9e-6 of their value, and the directions by one step of
-   1/127.
+   integers on the scale of the least cost of the window of the last
+   march (a cost of 1 is 65,536). When the grid has a cheaper cell out
+   of that window, the scale is another, and the values are the same to
+   about 1/100,000: in a test with a region of the cost 0.5 out of the
+   window, the costs differed by 4.9e-6 of their value, and the
+   directions by one step of 1/127.
 
 Out of the limit, a place has no way: the direction is zero, and
 `distance/2` gives `infinity`. In a blocked cell, the direction goes to
@@ -322,26 +344,41 @@ The map of issue 18: 250 x 3,300 cells (825,000 cells) of 0.25, with a
 band of water of 20 rows each 100 rows, and a bridge of 4 cells in each
 band. A door is a second bridge of 4 cells: 80 cells change. The
 computer had a load of 13 to 27 (other work on 4 processors), so each
-time is the least of 5 to 9 runs, with the reductions.
+time is the least of 5 to 9 runs, with the reductions. The rows of
+`limit` were measured again with a load of less than 1.5: each time is
+the least of 3 times 9 runs. The windows are those of the marches (in
+their order), and of the field when it is smaller.
 
 | Work | Time | Reductions |
 |---|---|---|
 | `boids_field:new/2`, one goal | 1.1 to 1.3 s | 46 million |
 | `boids_field:new/3`, `margin => [3, 2]` | 1.6 s | 55 million |
 | `boids_grid:set_cost/3`, the door | 0.8 ms | 30,000 |
-| `boids_field:new/3`, `limit => 40` (a window of 95 x 57 cells) | 2.6 to 3.4 ms | 220,000 |
-| the same, with `margin => [3, 2]` (103 x 61 cells) | 4.5 to 5.6 ms | 340,000 |
-| `limit => 100` (215 x 117 cells) | 12 to 25 ms | 1.1 million |
-| `limit => 40`, 10 goals in a row (248 x 57 cells) | 10.6 ms | 590,000 |
-| `limit => 40`, banks of the cost 96 (250 x 247 cells) | 22 ms | 1.5 million |
-| the same, with `margin => [3, 2]` (250 x 631 cells) | 118 ms | 5.8 million |
+| `boids_field:new/3`, `limit => 40` (1 march, 95 x 57 cells) | 2.7 ms | 220,000 |
+| the same, with `margin => [3, 2]` (1 march, 103 x 61 cells; a field of 103 x 42 cells) | 4.6 ms | 340,000 |
+| `limit => 100` (1 march, 215 x 117 cells) | 16 ms | 1.1 million |
+| `limit => 40`, 10 goals in a row (1 march, 248 x 57 cells) | 9.6 ms | 580,000 |
+| `limit => 40`, banks of the cost 96 (2 marches, 95 x 57 and 250 x 57 cells) | 9.8 ms | 710,000 |
+| the same, with `margin => [3, 2]` (2 marches, 103 x 61 and 250 x 231 cells; a field of 250 x 124 cells) | 58 ms | 3.2 million |
 
 The banks are the open row on each side of each band of water: 16,500
 cells with the cost 96. With the margin, a bank beside the water costs
-3 times 96. The two rows of the banks were measured with no other work
-on the computer: then the same fields with no banks took 2.6 ms and
-3.8 ms, and with banks of the cost 16, 6.1 ms and 26 ms. The time
-follows the cells of the window, about 0.75 microsecond for each cell.
+3 times 96. With the rule before (a window from a straight line of the
+least cost), the same rows took 3.0 ms, 4.7 ms, 16 ms, 10 ms, 26 ms
+(250 x 247 cells) and 122 ms (250 x 631 cells). With banks of the cost
+16: 5.6 ms (1 march, 155 x 87 cells) and 23 ms (2 marches, 103 x 61
+and 250 x 112 cells), and before, 6.3 ms and 27 ms. The time follows
+the cells of the windows of the marches.
+
+The worst scene for this rule is a cell of a larger cost beside the
+goal in open land, when the straight line of the least cost goes a
+little more than 2 times as far as the first window: the first march
+comes near all its sides, and it is lost. With a cell of the cost 25
+beside the goal on this map, the field with `limit => 40` takes 14 ms
+(2 marches, 95 x 57 and 191 x 105 cells), and 12 ms with the rule
+before. In open land of 400 x 400 cells: 36 ms, and 34 ms before. With
+the cost 24, the first window goes to the straight line before the
+march: 1 march, and 29 ms in the open land (31 ms before).
 
 Of the 1.1 s of a field with no limit, the march is 344 ms of processor
 time, the two binaries of the field 177 ms, and the costs of the grid

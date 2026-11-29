@@ -72,10 +72,15 @@ loads as before.
   window: on a map of 250 x 3,300 cells, a field with `limit => 40`
   takes some milliseconds, and a field with no limit about 1 second. In
   the limit, the directions, the costs and the ways are those of a
-  field with no limit. The record of a field has the size of the grid,
-  the window and the limit: a field of an older commit is not a field
-  of this version (`boids:import/2` refuses it), and `size/1` gives the
-  size of the grid.
+  field with no limit. The window is the box of the cells that the
+  march reaches, and 5 cells more: the march starts on a small window
+  around the goals, and when it comes near a side of the window, that
+  side moves out and the march starts again. Thus walls that stop the
+  march keep the window small, also with a large cost near the goals.
+  The record of a field has the size of the grid, the window and the
+  limit: a field of an older commit is not a field of this version
+  (`boids:import/2` refuses it), and `size/1` gives the size of the
+  grid.
 - The march of a field takes each smaller value: the values do not
   change with the order of the cells, and on a map of 250 x 3,300
   cells an error of up to 0.02 of a cell goes.
