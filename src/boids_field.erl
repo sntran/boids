@@ -56,18 +56,19 @@ milliseconds, and a field with no limit about 1 second.
 - **The limit is a cost,** in the unit of `distance/2`: a way across
   one cell with the cost 1 costs 1. It is not a distance in the world:
   with cells of 0.25, `limit => 40` is 40 cells, 10 units of the world.
-- **The field has only a window of the grid:** the rectangle around
-  all the goals that has each cell that can be in the limit, and some
-  cells more. The window has the cells at
-  `(Limit + 2 * Most) / Least + 5` cells or less from a goal on each
-  axis, where `Least` and `Most` are the least and the largest cost of
-  the window (with the margin). A cell out of the window has no way.
+- **The field has only a window of the grid:** the box of the cells
+  that the march reaches, and 5 cells more on each side. The march goes
+  to the limit and 2 times the largest cost of its window (with the
+  margin). It starts on a small window around the goals. When it comes
+  near a side of that window, the side moves out, and the march starts
+  again. A cell out of the window has no way.
 - **Goals far apart give a large window**, up to all the grid: make a
   field for each group of goals that are near each other.
-- **A large cost near the goals gives a large window,** because `Most`
-  counts 2 times. On the grid of 250 x 3,300 cells, banks of the cost
-  96 near the goal make a field with `limit => 40` and
-  `margin => [3, 2]` take 118 ms, and not 4 ms (`docs/fields.md`).
+- **A large cost near the goals makes the march go farther,** because
+  the largest cost counts 2 times. Walls that stop the march keep the
+  window small. On the grid of 250 x 3,300 cells, banks of the cost 96
+  near the goal make a field with `limit => 40` and `margin => [3, 2]`
+  take 58 ms, and not 5 ms with no banks (`docs/fields.md`).
 - **In the limit, a field is the field with no limit.** A position in a
   cell with a cost not more than the limit has the same `direction/2`,
   `distance/2` and `path/2` as with no limit. The march goes past the
@@ -75,8 +76,9 @@ milliseconds, and a field with no limit about 1 second.
   the limit then have their exact cost and direction, and the mean of 4
   cells at the edge is the same. These cells have no way of their own.
   The values of a field are integers on the scale of the least cost of
-  the window (`docs/fields.md`): when the grid has a cheaper cell out
-  of the window, the values are the same to about 1/100,000.
+  the window of the march (`docs/fields.md`): when the grid has a
+  cheaper cell out of that window, the values are the same to about
+  1/100,000.
 - **Out of the limit, a field is a place with no way:** the direction
   is zero, and `distance/2` gives `infinity`. In a blocked cell near the
   limit, the direction goes to the nearest cell in the limit.
@@ -146,7 +148,9 @@ copy.
     %% A cell with a larger cost to a goal has no way.
     limit :: float() | infinity,
     goals :: [boids_grid:cell()],
-    %% The least cost of an open cell of the window.
+    %% The scale of the values: the least cost of an open cell of the
+    %% window of the march. That window has the window of the field, and
+    %% can have more cells (window/5).
     least :: float(),
     %% The cost to the nearest goal for each cell of the window, row
     %% after row, as a float of 32 bits. A cell with no way has -1.0. A
@@ -164,8 +168,8 @@ copy.
 -type vec() :: {number(), number()}.
 
 %% The calculation has integers: a cost of 1 (the least cost of the
-%% window) is 2^16. The values are in an atomics, which is the only array
-%% of Erlang that a function can change in constant time.
+%% window of the march) is 2^16. The values are in an atomics, which is
+%% the only array of Erlang that a function can change in constant time.
 -define(ONE, 65536).
 %% The value of a cell with no way (yet).
 -define(FAR, (1 bsl 59)).
@@ -209,8 +213,8 @@ with no limit, all the cells of the grid. A grid of 200 x 200 cells
 takes about 40 milliseconds, and a grid of 1,000 x 1,000 cells more
 than 1 second (`docs/fields.md`). With `limit => 40`, a field takes
 some milliseconds on each grid, when the cells near the goals have
-small costs. A large cost near the goals gives a larger window (see
-"The limit").
+small costs. A large cost near the goals makes the march go farther
+(see "The limit").
 """.
 -spec new(boids_grid:grid(), [cell()], map() | [{atom(), term()}]) -> field().
 new(Grid, Goals0, Opts0) ->
@@ -228,28 +232,14 @@ new(Grid, Goals0, Opts0) ->
     is_list(Goals0) andalso Goals0 =/= [] orelse error({bad_option, {goals, Goals0}}),
     [error({bad_option, {goals, Goal}}) || Goal <- Goals0, not open(Grid, Goal)],
     Goals = lists:usort(Goals0),
-    {{I0, J0}, {Cols, Rows}, Costs, Least, Stop} = window(Grid, Goals, Limit, Margin),
-    Width = Cols + 2,
-    Values = atomics:new(Width * (Rows + 2), [{signed, true}]),
-    fill(Values, Width * (Rows + 2)),
     Reach = min(Exact, (trunc(math:sqrt(?START div length(Goals))) - 1) div 2),
-    Start = lists:foldl(
-        fun nearest/2,
-        #{},
-        [Cell || {I, J} <- Goals, Cell <- sight((J - J0 + 1) * Width + I - I0 + 2, Reach, Costs, Width)]
-    ),
-    Buckets = maps:fold(fun(Ix, Cell, Acc) -> start(Ix, Cell, Acc, Values) end, #{}, Start),
-    march(0, Buckets, Values, Costs, Width, key(Stop)),
-    %% The largest value of the start: a cell with a larger value is
-    %% not a cell of the start.
-    Top = lists:max([Value || {Value, _To} <- maps:values(Start)]),
-    Field = {Values, Costs, Width, Start, Top, Least, Stop},
-    {CostsOut, DirsOut} = cells(Width + 2, Cols, Rows, Cols, Field, <<>>, <<>>),
+    {Corner, {Cols, Rows}, Ix, Field = {_, _, _, _, _, Least, _}} = window(Grid, Goals, Limit, Margin, Reach),
+    {CostsOut, DirsOut} = cells(Ix, Cols, Rows, Cols, Field, <<>>, <<>>),
     #boids_field{
         cell_size = boids_grid:cell_size(Grid),
         origin = boids_grid:origin(Grid),
         grid = boids_grid:size(Grid),
-        first = {I0, J0},
+        first = Corner,
         cols = Cols,
         rows = Rows,
         limit = limit(Limit),
@@ -269,73 +259,214 @@ limit(Limit) -> float(Limit).
 key(infinity) -> infinity;
 key(Stop) -> Stop bsr ?SHIFT.
 
-%% The window of the field: {First, Size, Costs, Least, Stop}. Costs are
-%% the costs of the cells of the window for the march, with the margin
-%% (costs/2), and Stop the value where the march stops.
+%% The window of the field and the values of the march: {Corner, Size,
+%% Ix, Field}. Corner is the cell at the corner of the window, and Size
+%% its columns and rows. Field has the values of the march (field/7), and
+%% Ix is the index of Corner in them, for cells/7.
 %%
 %% With no limit, the window is all the grid, and the march does not
-%% stop. With a limit, the march stops at the limit and 2 times the
-%% largest cost of the window: the cells beside a cell in the limit (on
-%% a side, or across a corner) then have their exact cost and direction.
-%% A cost is not less than the least cost multiplied by the straight
-%% distance, so the window has each cell with such a cost, and the cells
-%% at ?OUT cells from them, for the direction out of a blocked cell.
-window(Grid, _Goals, infinity, Margin) ->
+%% stop.
+window(Grid, Goals, infinity, Margin, Reach) ->
     {Cols, Rows} = boids_grid:size(Grid),
     {Costs, Least} = costs(Grid, Cols),
-    {{0, 0}, {Cols, Rows}, margin(Costs, Margin, Cols + 2), Least, infinity};
-window(Grid, Goals, Limit, Margin) ->
+    Field = field(Goals, {0, 0}, {Cols, Rows}, margin(Costs, Margin, Cols + 2), Least, infinity, Reach),
+    {{0, 0}, {Cols, Rows}, Cols + 4, Field};
+window(Grid, Goals, Limit, Margin, Reach) ->
+    %% The first window: the cells that a straight line from a goal can
+    %% reach, in cells with the cost of the goal and the largest factor
+    %% of the margin.
     Cost = lists:min([boids_grid:cost(Grid, Goal) || Goal <- Goals]),
-    grow(Grid, Goals, Limit, Margin, reach(Limit, lists:max([1 | Margin]) * Cost, Cost)).
+    Far = ceil((Limit + 2 * lists:max([1 | Margin]) * Cost) / Cost) + ?OUT + 2,
+    grow(Grid, Goals, Limit, Margin, Reach, [Far, Far, Far, Far], true).
 
-%% The cells on each side of the goals that the window must have, when
-%% the least cost of the window is Least and its largest cost Most.
-reach(Limit, Most, Least) -> ceil((Limit + 2 * Most) / Least) + ?OUT + 2.
-
-%% A window with Reach cells on each side of the goals. When its costs
-%% need more cells, a larger window.
-grow(Grid, Goals, Limit, Margin, Reach) ->
-    {First, Size, Costs, Least} = rectangle(Grid, Goals, Reach, Margin),
-    Most = lists:max(tuple_to_list(Costs)) / ?ONE * Least,
-    All = boids_grid:size(Grid),
-    case reach(Limit, Most, Least) of
-        More when More > Reach, Size =/= All ->
-            grow(Grid, Goals, Limit, Margin, More);
-        _ ->
-            {First, Size, Costs, Least, round((Limit + 2 * Most) / Least * ?ONE)}
-    end.
-
-%% The costs of a rectangle of the grid around the goals, Reach cells on
-%% each side: a tuple with one more cell on each side, as costs/2 gives.
-%% The margin of a cell needs the walls near it: the margin is
-%% calculated on a rectangle with length(Margin) cells more on each
-%% side, and the cells of the window are taken from it. A cell of the
-%% grid out of the window is a wall for the march.
-rectangle(Grid, Goals, Reach, Margin) ->
+%% March on a window of the grid. Reaches are the numbers of the cells
+%% from the goals to the sides of the window: left, top, right and
+%% bottom. First is true before the first march.
+%%
+%% The march stops at Stop: the limit and 2 times the largest cost of
+%% the window. A cell out of the window is a wall for the march, so a
+%% value in the window is not less than the value of the cell on all the
+%% grid. The check: each cell with a value of not more than Stop has
+%% ?OUT + 2 cells or more between it and each side of the window that is
+%% not a side of the grid. When the check passes, each cell with a value
+%% of not more than Stop on all the grid is in the inner part of the
+%% window (with ?OUT + 2 cells or more to those sides), with the same
+%% value.
+%%
+%% The reason: think that this is false, and take the cell with the
+%% least value on all the grid for which it is false. Most cells get
+%% their values from their neighbors with smaller values (solve/4).
+%% These neighbors are in the inner part, with their values of all the
+%% grid. Thus the cell is in the window, and it has its value of all the
+%% grid. A cell of the start can have its value from a goal: the cost of
+%% a straight line in cells with the cost of the goal. If that line goes
+%% out of the window, the cell of the line at the side of the window has
+%% a smaller value, and it is out of the inner part: this is not
+%% possible. Thus the cell is in the window, with its value. In each
+%% case, the cell has a value of not more than Stop in the window, and
+%% it is out of the inner part: the check finds it.
+%%
+%% The cells beside a cell in the limit are then in the inner part, so
+%% the largest cost of the window is not less than their costs, and they
+%% have their values.
+%%
+%% A value grows by the least cost or more from cell to cell. Thus a
+%% side at Far cells or more from the goals passes the check. Far
+%% changes when a larger window has a larger cost or a smaller least
+%% cost.
+grow(Grid, Goals, Limit, Margin, Reach, Reaches, First) ->
     {GridCols, GridRows} = boids_grid:size(Grid),
     {Is, Js} = lists:unzip(Goals),
-    I0 = max(0, lists:min(Is) - Reach),
-    I1 = min(GridCols - 1, lists:max(Is) + Reach),
-    J0 = max(0, lists:min(Js) - Reach),
-    J1 = min(GridRows - 1, lists:max(Js) + Reach),
+    [Left, Top, Right, Bottom] = Reaches,
+    Window = {I0, J0, I1, J1} = {
+        max(0, lists:min(Is) - Left),
+        max(0, lists:min(Js) - Top),
+        min(GridCols - 1, lists:max(Is) + Right),
+        min(GridRows - 1, lists:max(Js) + Bottom)
+    },
+    Inner = [I0 > 0, J0 > 0, I1 < GridCols - 1, J1 < GridRows - 1],
+    {Corner, Size, Costs, Least} = rectangle(Grid, Window, Margin),
+    Most = lists:max(tuple_to_list(Costs)) / ?ONE * Least,
+    Stop = round((Limit + 2 * Most) / Least * ?ONE),
+    Far = ceil(Stop / ?ONE) + ?OUT + 2,
+    %% Before the first march, a side at more than half of Far goes to
+    %% Far. When the march passes the check, the window at Far costs
+    %% only the costs of more cells, as the march has the same cells.
+    %% When the march fails the check, all its work is lost: in open
+    %% land, it fails.
+    case [lift(First andalso In, R, Far) || {In, R} <- lists:zip(Inner, Reaches)] of
+        Reaches ->
+            Field = {_, _, Width, _, _, _, _} = field(Goals, Corner, Size, Costs, Least, Stop, Reach),
+            case check(Field, Size, Inner, Reaches, Far) of
+                {box, {A0, B0, A1, B1}} ->
+                    {{I0 + A0 - 1, J0 + B0 - 1}, {A1 - A0 + 1, B1 - B0 + 1}, B0 * Width + A0 + 1, Field};
+                More ->
+                    grow(Grid, Goals, Limit, Margin, Reach, More, false)
+            end;
+        Wider ->
+            grow(Grid, Goals, Limit, Margin, Reach, Wider, First)
+    end.
+
+lift(true, Reach, Far) when Reach < Far, 2 * Reach >= Far -> Far;
+lift(_Inner, Reach, _Far) -> Reach.
+
+%% The check of a march. When it passes: {box, Box}, the window of the
+%% field as its first and last column and row in the window of the march
+%% (the first column is 1). It is the box of the cells with a value of
+%% not more than Stop, and ?OUT + 2 cells more on each side, in the grid.
+%% The check tells that it is in the window of the march. When the check
+%% fails: the reaches of the next window.
+%%
+%% A side that fails the check moves out. An estimate: from a cell with
+%% the value Value, the march can go (Stop - Value) / Least cells more.
+%% The side moves out by that from the least value near it, and ?OUT +
+%% 2 cells more. The reach of the side becomes 2 times larger or more,
+%% so the marches are few, and not more than Far.
+check({Values, _, Width, _, _, _, Stop}, {Cols, Rows}, Inner, Reaches, Far) ->
+    %% The box of the cells with a value of not more than Stop: its
+    %% first and last column and row.
+    Row = fun(N) -> {N * Width + 2, 1, Cols} end,
+    Upper = first(Values, Row, 1, 1, Stop),
+    Lower = first(Values, Row, Rows, -1, Stop),
+    Column = fun(N) -> {Upper * Width + N + 1, Width, Lower - Upper + 1} end,
+    West = first(Values, Column, 1, 1, Stop),
+    East = first(Values, Column, Cols, -1, Stop),
+    Band = ?OUT + 2,
+    Rooms = [West - 1, Upper - 1, Cols - East, Rows - Lower],
+    Bands = [
+        [Column(N) || N <- lists:seq(1, min(Band, Cols))],
+        [Row(N) || N <- lists:seq(1, min(Band, Rows))],
+        [Column(N) || N <- lists:seq(max(1, Cols - Band + 1), Cols)],
+        [Row(N) || N <- lists:seq(max(1, Rows - Band + 1), Rows)]
+    ],
+    Sides = lists:zip3(Inner, Rooms, lists:zip(Reaches, Bands)),
+    case [side(In, Room, R, Lines, Values, Stop, Far) || {In, Room, {R, Lines}} <- Sides] of
+        Reaches ->
+            {box, {max(1, West - Band), max(1, Upper - Band), min(Cols, East + Band), min(Rows, Lower + Band)}};
+        More ->
+            More
+    end.
+
+%% The reach of a side of the window for the next march. Inner is false
+%% at a side of the grid, and Room is the number of the cells between
+%% the box and the side. Lines are the cells near the side.
+side(true, Room, Reach, Lines, Values, Stop, Far) when Room < ?OUT + 2 ->
+    Value = lists:min([least(Values, Ix, Step, Count, ?FAR) || {Ix, Step, Count} <- Lines]),
+    min(Far, max(2 * Reach, Reach + ceil((Stop - Value) / ?ONE) + ?OUT + 2));
+side(_Inner, _Room, Reach, _Lines, _Values, _Stop, _Far) ->
+    Reach.
+
+%% The first line of cells from the line N, in the direction Next, with
+%% a value of not more than Stop. Line gives the first cell of a line,
+%% the step from cell to cell, and the number of the cells. Each window
+%% has such a line: the goals have the value 0.
+first(Values, Line, N, Next, Stop) ->
+    {Ix, Step, Count} = Line(N),
+    case reached(Values, Ix, Step, Count, Stop) of
+        true -> N;
+        false -> first(Values, Line, N + Next, Next, Stop)
+    end.
+
+reached(_Values, _Ix, _Step, 0, _Stop) ->
+    false;
+reached(Values, Ix, Step, Count, Stop) ->
+    atomics:get(Values, Ix) =< Stop orelse reached(Values, Ix + Step, Step, Count - 1, Stop).
+
+%% The least value of a line of cells.
+least(_Values, _Ix, _Step, 0, Least) ->
+    Least;
+least(Values, Ix, Step, Count, Least) ->
+    least(Values, Ix + Step, Step, Count - 1, min(Least, atomics:get(Values, Ix))).
+
+%% The costs of a rectangle of the grid, {I0, J0, I1, J1}: a tuple with
+%% one more cell on each side, as costs/2 gives. The margin of a cell
+%% needs the walls near it: the margin is calculated on a rectangle with
+%% length(Margin) cells more on each side, and the cells of the window
+%% are taken from it. A cell of the grid out of the window is a wall for
+%% the march.
+rectangle(Grid, Window = {I0, J0, I1, J1}, Margin) ->
+    {GridCols, GridRows} = boids_grid:size(Grid),
     M = length(Margin),
-    E0 = max(0, I0 - M),
-    E1 = min(GridCols - 1, I1 + M),
-    F0 = max(0, J0 - M),
+    Large = {E0, F0, E1, F1} = {max(0, I0 - M), max(0, J0 - M), min(GridCols - 1, I1 + M), min(GridRows - 1, J1 + M)},
     Cells = boids_grid:costs(Grid),
     Width = E1 - E0 + 1,
-    Parts = [binary_part(Cells, (J * GridCols + E0) * 8, Width * 8) || J <- lists:seq(F0, min(GridRows - 1, J1 + M))],
+    Parts = [binary_part(Cells, (J * GridCols + E0) * 8, Width * 8) || J <- lists:seq(F0, F1)],
     Least = lists:min([Cost || Part <- Parts, <<Cost:64/float>> <= Part, Cost > 0]),
     Border = lists:duplicate(Width + 2, 0),
     Rows = [[0 | [fixed(Cost, Least) || <<Cost:64/float>> <= Part]] ++ [0] || Part <- Parts],
-    Large = margin(list_to_tuple(lists:append([Border | Rows] ++ [Border])), Margin, Width + 2),
-    Cols = I1 - I0 + 1,
-    Edge = lists:duplicate(Cols + 2, 0),
-    Window = [
-        [0 | [element((J - F0 + 1) * (Width + 2) + I - E0 + 2, Large) || I <- lists:seq(I0, I1)]] ++ [0]
+    Costs = margin(list_to_tuple(lists:append([Border | Rows] ++ [Border])), Margin, Width + 2),
+    {{I0, J0}, {I1 - I0 + 1, J1 - J0 + 1}, inner(Costs, Large, Window), Least}.
+
+%% The costs of the window from the costs of the larger rectangle. With
+%% no margin, the two are the same.
+inner(Costs, Window, Window) ->
+    Costs;
+inner(Costs, {E0, F0, E1, _F1}, {I0, J0, I1, J1}) ->
+    Width = E1 - E0 + 3,
+    Edge = lists:duplicate(I1 - I0 + 3, 0),
+    Rows = [
+        [0 | [element((J - F0 + 1) * Width + I - E0 + 2, Costs) || I <- lists:seq(I0, I1)]] ++ [0]
      || J <- lists:seq(J0, J1)
     ],
-    {{I0, J0}, {Cols, J1 - J0 + 1}, list_to_tuple(lists:append([Edge | Window] ++ [Edge])), Least}.
+    list_to_tuple(lists:append([Edge | Rows] ++ [Edge])).
+
+%% The march on a window: the values of its cells from the goals, as
+%% cells/7 needs them. Corner is the cell at the corner of the window.
+field(Goals, {I0, J0}, {Cols, Rows}, Costs, Least, Stop, Reach) ->
+    Width = Cols + 2,
+    Values = atomics:new(Width * (Rows + 2), [{signed, true}]),
+    fill(Values, Width * (Rows + 2)),
+    Start = lists:foldl(
+        fun nearest/2,
+        #{},
+        [Cell || {I, J} <- Goals, Cell <- sight((J - J0 + 1) * Width + I - I0 + 2, Reach, Costs, Width)]
+    ),
+    Buckets = maps:fold(fun(Ix, Cell, Acc) -> start(Ix, Cell, Acc, Values) end, #{}, Start),
+    march(0, Buckets, Values, Costs, Width, key(Stop)),
+    %% The largest value of the start: a cell with a larger value is
+    %% not a cell of the start.
+    Top = lists:max([Value || {Value, _To} <- maps:values(Start)]),
+    {Values, Costs, Width, Start, Top, Least, Stop}.
 
 %% The costs of the cells as a tuple of integers, with one more cell on
 %% each side of the grid: a blocked cell and a cell of the border have
@@ -395,13 +526,14 @@ fill(Values, Ix) ->
     fill(Values, Ix - 1).
 
 %% The two binaries of a field, cell after cell and row after row: the
-%% cost and the direction of each cell. Left is the number of the cells
-%% of the row that stay, and Rows the number of the rows that stay. Two
-%% cells of the border are between two rows.
+%% cost and the direction of each cell of a rectangle of the window of
+%% the march, from the cell Ix. Cols is the number of the columns of the
+%% rectangle, Left the number of the cells of the row that stay, and
+%% Rows the number of the rows that stay.
 cells(_Ix, 0, 1, _Cols, _Field, CostsOut, DirsOut) ->
     {CostsOut, DirsOut};
-cells(Ix, 0, Rows, Cols, Field, CostsOut, DirsOut) ->
-    cells(Ix + 2, Cols, Rows - 1, Cols, Field, CostsOut, DirsOut);
+cells(Ix, 0, Rows, Cols, Field = {_, _, Width, _, _, _, _}, CostsOut, DirsOut) ->
+    cells(Ix + Width - Cols, Cols, Rows - 1, Cols, Field, CostsOut, DirsOut);
 cells(Ix, Left, Rows, Cols, Field = {Values, Costs, Width, Start, Top, Least, Stop}, CostsOut, DirsOut) ->
     %% A value after the stop of the march is not the solution: the cell
     %% has no way.
