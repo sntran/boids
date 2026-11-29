@@ -132,10 +132,10 @@ copy.
 
 On a grid of hexagons (`boids_grid:shape/1`), a field has a solver of
 its own: a march on the triangles between the centers of three
-neighbors (the method of Kimmel and Sethian), with the same rules as on
-squares: the integers, the buckets, the start, the margin and the
-limit. The functions are the same, and a field on squares does not
-change.
+neighbors (the method of Kimmel and Sethian, with the unfolded triangles
+beside the walls), with the same rules as on squares: the integers, the
+buckets, the start, the margin and the limit. The functions are the
+same, and a field on squares does not change.
 
 ```erlang
 Map = boids_grid:from_rows([
@@ -154,8 +154,12 @@ true = boids_field:distance(Ways, Start) > 7.0,
   way across one hexagon with the cost 1 costs 1. `size/1`, `cell_size/1`
   and `origin/1` are those of the grid.
 - **The value of a cell** comes from the triangle of the least value:
-  the cell and two neighbors that are neighbors too. In open land, the
-  value is the straight distance to the goal, to 0.8 % at each angle.
+  the cell and two neighbors that are neighbors too. Beside a blocked
+  cell, a triangle with the blocked cell as a corner unfolds: its
+  corners are then the cell, the open neighbor, and the cell across the
+  blocked corner. In open land, the value is the straight distance to
+  the goal, to 0.8 % at each angle, and beside a wall at each angle, to
+  0.93 %.
 - **The options are in rings of hexagons:** `exact` is the number of
   rings around a goal that start with the exact distance, and `margin`
   multiplies the cost of a cell by the number of its ring from a wall
@@ -165,16 +169,22 @@ true = boids_field:distance(Ways, Start) > 7.0,
   3 hexagons whose centers make the triangle around the position, each
   with its weight (barycentric). Near a wall (a neighbor of the hexagon
   of the position has no way), it goes to the center of the next cell of
-  the way: a neighbor, or the cell across a corner when the two
-  neighbors beside that corner have a way. In a blocked hexagon, it
-  goes to the nearest hexagon with a way at 3 rings or less.
-- **The ways are near the shortest ways, but not always at 5 % or
-  less:** around a corner of a wall, a way loses up to about a width.
-  On maps with random walls, `path/2` is 2 % longer than the shortest
-  way on average (`docs/fields.md`).
+  the way: of the cells with a smaller value at 45 degrees or less from
+  the direction of the cell, the one with the steepest way down (a
+  neighbor, or the cell across a corner when the two neighbors beside
+  that corner have a way). So a way along a wall goes straight. In a
+  blocked hexagon, it goes to the nearest hexagon with a way at 3 rings
+  or less.
+- **The ways are near the shortest ways:** on maps with random walls,
+  the cost of `distance/2` is 1.5 % more than the cost of the shortest
+  way on average, and `path/2` is 2.1 % longer. Around a corner of a
+  wall, a way loses up to about a width, as on squares. So "at most
+  5 %" is for each way 5 % of its length and 1 width more. On 1,600
+  maps, each cost was in that bound, and 3 of 15,017 ways of `path/2`
+  were not, by 1.23 widths at most (`docs/fields.md`).
 - **The time:** a field on the map of 61 x 59 hexagons of issue 19 takes
-  about 3 milliseconds, against 45 milliseconds on squares of 0.25 of
-  the width of a hexagon. A field of 200 x 200 hexagons takes about 1.1
+  about 3 milliseconds, against 46 milliseconds on squares of 0.25 of
+  the width of a hexagon. A field of 200 x 200 hexagons takes about 1.3
   times the time of 200 x 200 squares.
 """.
 
