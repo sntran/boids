@@ -88,7 +88,12 @@ defmodule Boids.Cluster do
     {peer, node}
   end
 
-  @doc "Stop nodes. A node that is stopped already is not an error."
+  @doc """
+  Stop nodes. A node that is stopped already is not an error.
+
+  The function returns when the process of each node has ended. A node
+  that it stops does not answer the other nodes after that.
+  """
   def stop(nodes) do
     for {peer, node} <- nodes, Process.alive?(peer) do
       if cover?() do
@@ -99,10 +104,32 @@ defmodule Boids.Cluster do
         File.rm(file)
       end
 
+      os_pid = call(peer, :os, :getpid, [])
+      # The test node has no connection of Erlang to the node, so
+      # :peer.stop/1 only tells the node to halt, and returns. On a
+      # busy computer, the node can answer the other nodes for some time
+      # after that.
       :peer.stop(peer)
+      ended(os_pid, 2000)
     end
 
     :ok
+  end
+
+  # Wait until the process of the operating system with this pid has
+  # ended, for 20 seconds at most.
+  defp ended(os_pid, tries) do
+    case System.cmd("kill", ["-0", to_string(os_pid)], stderr_to_stdout: true) do
+      {_, 0} when tries > 0 ->
+        Process.sleep(10)
+        ended(os_pid, tries - 1)
+
+      {_, 0} ->
+        raise "the node with the process #{os_pid} did not stop"
+
+      _ ->
+        :ok
+    end
   end
 
   @doc "End the connection of two nodes of `start(count, split: true)`."
