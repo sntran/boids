@@ -1425,30 +1425,60 @@ defmodule BoidsFieldTest do
 
   property "with a limit, a place in the limit has the direction, the cost and the way of a field with no limit" do
     check all(
-            cols <- integer(4..30),
-            rows <- integer(4..30),
+            cols <- integer(4..40),
+            rows <- integer(4..40),
             cells <- list_of(member_of([:open, :open, :open, :blocked, :high]), length: cols * rows),
             goals <- uniq_list_of(integer(0..(cols * rows - 1)), min_length: 1, max_length: 3),
             margin <- member_of([[], [3, 2], [2]]),
-            limit <- float(min: 1.0, max: 25.0),
+            # A small limit gives a window smaller than the grid.
+            limit <- one_of([float(min: 1.0, max: 25.0), float(min: 1.0, max: 8.0)]),
+            # Walls across the grid that stop the march: a row or a
+            # column, its place, and the place of a door of one cell (-1:
+            # no door).
+            walls <-
+              list_of(tuple({member_of([:row, :column]), integer(0..39), integer(-1..39)}), max_length: 3),
+            # A large cost on the open cells beside the goals.
+            near <- member_of([nil, nil, 10, 40]),
+            # A long start from a goal can go out of a small window.
+            exact <- member_of([8, 8, 0, 30]),
             max_runs: 60
           ) do
+      goals = for at <- goals, do: {rem(at, cols), div(at, cols)}
+
+      lines =
+        MapSet.new(
+          for {axis, at, door} <- walls,
+              {count, across} = if(axis == :row, do: {cols, rows}, else: {rows, cols}),
+              n <- 0..(count - 1),
+              door < 0 or n != rem(door, count),
+              do: if(axis == :row, do: {n, rem(at, across)}, else: {rem(at, across), n})
+        )
+
+      beside? = fn {i, j} -> Enum.any?(goals, fn {gi, gj} -> max(abs(gi - i), abs(gj - j)) == 1 end) end
+
       # The goals have the cost 1, the least cost of the grid: the window
       # has the least cost of the grid, and the values are the same.
       kinds =
-        Enum.reduce(goals, cells, &List.replace_at(&2, &1, :open))
-        |> Enum.with_index(fn kind, at -> {{rem(at, cols), div(at, cols)}, kind} end)
+        Enum.with_index(cells, fn kind, at ->
+          cell = {rem(at, cols), div(at, cols)}
+
+          cond do
+            cell in goals -> {cell, :open}
+            MapSet.member?(lines, cell) -> {cell, :blocked}
+            near != nil and kind != :blocked and beside?.(cell) -> {cell, :near}
+            true -> {cell, kind}
+          end
+        end)
 
       grid =
         :boids_grid.new(
           size: {cols, rows},
           blocked: for({cell, :blocked} <- kinds, do: cell),
-          costs: for({cell, :high} <- kinds, do: {cell, 3})
+          costs: for({cell, :high} <- kinds, do: {cell, 3}) ++ for({cell, :near} <- kinds, do: {cell, near})
         )
 
-      goals = for at <- goals, do: {rem(at, cols), div(at, cols)}
-      whole = :boids_field.new(grid, goals, margin: margin)
-      field = :boids_field.new(grid, goals, margin: margin, limit: limit)
+      whole = :boids_field.new(grid, goals, margin: margin, exact: exact)
+      field = :boids_field.new(grid, goals, margin: margin, exact: exact, limit: limit)
 
       for {{i, j}, kind} <- kinds,
           place <- [{i + 0.5, j + 0.5}, {i + 0.2, j + 0.7}, {i + 0.9, j + 0.1}] do
