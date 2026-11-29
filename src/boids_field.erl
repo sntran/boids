@@ -72,7 +72,7 @@ milliseconds, and a field with no limit about 1 second.
   cells at the edge is the same. These cells have no way of their own.
   The values of a field are integers on the scale of the least cost of
   the window (`docs/fields.md`): when the grid has a cheaper cell out
-  of the window, the values are the same to about 1/10,000 of a cost.
+  of the window, the values are the same to about 1/100,000.
 - **Out of the limit, a field is a place with no way:** the direction
   is zero, and `distance/2` gives `infinity`. In a blocked cell near the
   limit, the direction goes to the nearest cell in the limit.
@@ -808,9 +808,9 @@ has_way(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
 -doc """
 The cost of the way from a position to the nearest goal, or `infinity`
 in a blocked cell, in a place with no way to a goal, out of the limit,
-and outside the grid. A way across one cell with the cost 1 costs 1 (see the
-documentation of the module). The cost is the mean of the costs of the
-cells around the position that have a way.
+and outside the grid. A way across one cell with the cost 1 costs 1
+(see the documentation of the module). The cost is the mean of the
+costs of the cells around the position that have a way.
 """.
 -spec distance(field(), vec()) -> float() | infinity.
 distance(Field = #boids_field{cell_size = Side, origin = {Ox, Oy}}, {X, Y}) ->
