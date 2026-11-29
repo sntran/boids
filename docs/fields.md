@@ -210,6 +210,15 @@ that moves. The option `limit` of `new/3` stops the march at a cost:
 - **Goals far apart give a large window:** the window is one rectangle,
   up to all the grid. Make a field for each group of goals that are near
   each other.
+- **A large cost near the goals gives a large window:** `Most` counts 2
+  times, and the margin multiplies it. On the map of issue 18, a field
+  with `limit => 40` and `margin => [3, 2]` has a window of 103 x 61
+  cells and takes 3.8 ms. When the banks of the water have the cost 96,
+  the window is 250 x 631 cells, and the field takes 118 ms (see "A
+  large map and a door"). That is 10 times less than a field with no
+  limit, but 30 times more than with no banks. For a fast field, give
+  the cells near the goals a small cost: with the cost 16, the same
+  field takes 26 ms.
 
 In the limit, a field is the field with no limit: a position in a cell
 in the limit has the same `direction/2`, `distance/2` and `path/2`.
@@ -324,6 +333,15 @@ time is the least of 5 to 9 runs, with the reductions.
 | the same, with `margin => [3, 2]` (103 x 61 cells) | 4.5 to 5.6 ms | 340,000 |
 | `limit => 100` (215 x 117 cells) | 12 to 25 ms | 1.1 million |
 | `limit => 40`, 10 goals in a row (248 x 57 cells) | 10.6 ms | 590,000 |
+| `limit => 40`, banks of the cost 96 (250 x 247 cells) | 22 ms | 1.5 million |
+| the same, with `margin => [3, 2]` (250 x 631 cells) | 118 ms | 5.8 million |
+
+The banks are the open row on each side of each band of water: 16,500
+cells with the cost 96. With the margin, a bank beside the water costs
+3 times 96. The two rows of the banks were measured with no other work
+on the computer: then the same fields with no banks took 2.6 ms and
+3.8 ms, and with banks of the cost 16, 6.1 ms and 26 ms. The time
+follows the cells of the window, about 0.75 microsecond for each cell.
 
 Of the 1.1 s of a field with no limit, the march is 344 ms of processor
 time, the two binaries of the field 177 ms, and the costs of the grid
