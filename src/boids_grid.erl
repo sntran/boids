@@ -106,8 +106,9 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
   box: a place in such a half is not walkable for it, but `hit/4`,
   `nearest/3` and `walls/4` with the box read it at its place in the
   grid.
-- **`boids_field` has no field on hexagons in this version:**
-  `boids_field:new/2` with a grid of hexagons gives the error `badarg`.
+- **A field of directions on hexagons** (`boids_field`) has a march of
+  its own, on the triangles between the centers of three neighbors (see
+  "A field on hexagons" in `boids_field`).
 """.
 
 -export([new/1, from_rows/2, is_grid/1, shape/1]).
