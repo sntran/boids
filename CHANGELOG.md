@@ -143,6 +143,14 @@ The first version. It needs Erlang/OTP 29.
   => manual` and seeds, 100 steps, a save, a load into a new world and
   100 steps give the same positions as 200 steps. A world on one node
   loads a save of a world on several nodes, and the opposite.
+- Two runs with `tick => manual` and a seed for each boid give the same
+  result. Before, the neighbors at the same distance from a boid came in
+  the order of their ids. The ids that the library makes are
+  references, and their order is not the same in each run, so a sum of
+  floats over the neighbors could change in its last bit, and a chaotic
+  scene then went another way. Now such neighbors come in the order of
+  their offset, then of their velocity, group and data, and last of
+  their id (`boids_space:near/3`).
 - An export tells what it does not have (`not_saved`: a process of
   yours, a boid below a supervisor of yours) and what can fail after a
   load (`can_fail`). A boid with an anonymous function loads only on a
