@@ -126,6 +126,10 @@ process to process: all the processes with the same field share one
 copy.
 
 **A field has two dimensions**, as a grid has.
+
+**A field is for a grid of squares.** `new/3` with a grid of hexagons
+(`boids_grid:shape/1`) gives the error `badarg`: the march of this
+module has the 4 neighbors of a square.
 """.
 
 -export([new/2, new/3, is_field/1]).
@@ -206,7 +210,8 @@ cells of the grid. The options (a map, or a list of `{Key, Value}`):
 
 A goal that is not an open cell of the grid gives the error
 `{bad_option, {goals, Goal}}`. A value that is not a grid gives the
-error `badarg`.
+error `badarg`. So does a grid of hexagons (`boids_grid:shape/1`): this
+version has fields only on grids of squares.
 
 The time is in proportion to the number of the cells of the window:
 with no limit, all the cells of the grid. A grid of 200 x 200 cells
@@ -218,7 +223,7 @@ small costs. A large cost near the goals makes the march go farther
 """.
 -spec new(boids_grid:grid(), [cell()], map() | [{atom(), term()}]) -> field().
 new(Grid, Goals0, Opts0) ->
-    boids_grid:is_grid(Grid) orelse error(badarg),
+    boids_grid:is_grid(Grid) andalso boids_grid:shape(Grid) =:= square orelse error(badarg),
     Opts = boids_boid:to_map(Opts0),
     [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [exact, margin, limit])],
     Exact = maps:get(exact, Opts, 8),
