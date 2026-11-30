@@ -3,7 +3,9 @@
 A field of directions (`boids_field`) tells each boid the direction of
 the shortest way to a goal, around the walls of a grid. This document
 tells how the library makes a field, why it makes it in this way, what
-the measurements are, and what a field cannot do.
+the measurements are, and what a field cannot do. The last part, "A
+grid of hexagons", tells how the walls of a grid of hexagons work, and
+what the field on hexagons will be.
 
 ## What a field is for
 
@@ -486,6 +488,9 @@ nearest open cell is the cell that the boid came from in most cases.
 - **Two dimensions.** A field is for a grid, and a grid has two
   dimensions. A boid with three dimensions cannot have a field of the
   world.
+- **Squares only.** The march has the 4 neighbors of a square in each
+  function. `new/3` with a grid of hexagons gives the error `badarg`
+  (see "A grid of hexagons").
 - **A step into a cell costs the cost of that cell.** A step of
   `boids_grid:steps/2` costs the mean of the costs of its two cells.
   The cost of a way across a region of high cost is the same with the
@@ -559,6 +564,182 @@ nearest open cell is the cell that the boid came from in most cases.
 - **One process.** `new/2` runs in the process that calls it, on one
   processor.
 
+## A grid of hexagons
+
+Many maps of games have hexagons. `boids_grid` has grids of hexagons:
+the option `shape => {hex, Orientation, Offset}` (see the documentation
+of `boids_grid`). This is the first part of issue 19: the grid, and the
+limit `walkable` and the rule `walls` on it. The second part is the
+field of directions on hexagons (see "The second part"). Until then,
+`boids_field:new/3` with a grid of hexagons gives the error `badarg`.
+
+### The problem
+
+Before, a map of hexagons was a grid of small squares with
+`blocked => fun(Center)`: a square was blocked when its center was in a
+blocked hexagon. The limit then followed the squares, and not the six
+edges of the hexagons. At the edge of a hexagon of water, the part of a
+square that is outside the hexagon is open: a boid can walk there, in
+the water. Smaller squares make that part smaller, but the grid, its
+fields and their time are 4 times larger for each half of the side.
+
+### How the grid works
+
+- **A record of its own.** A grid of hexagons is the record `boids_hex`
+  of `boids_grid`, and not a new field of the record of a grid of
+  squares. Thus a grid of squares keeps its form, a save of a world
+  with a grid of squares loads as before, and the code of the squares
+  does not change. Each function of `boids_grid` has a clause for
+  squares, and after it a clause for hexagons. The calculations of the
+  hexagons are in the internal module `boids_hex`.
+- **The cells are in offset coordinates:** `{I, J}`, the column and the
+  row. The calculations change them to axial coordinates (the cube
+  coordinates of Red Blob Games, with no third number) and back. The
+  cell of a position is the rounding of its cube coordinates. A flat
+  grid is a pointy grid with x and y changed: one set of calculations
+  does the four layouts.
+- **The line of a step (`hit/4`).** A hexagon is in 3 slabs: the
+  points between two opposite edges. In each hexagon, the line goes out
+  at the first slab that it leaves, across the edge on its side. The
+  next hexagon is the neighbor across that edge, and the line stops at
+  the first blocked hexagon. A line in one hexagon (most steps) costs
+  one `cell/2` and a test of its end against the 3 slabs.
+- **The errors of the floats.** The line goes out of a hexagon at
+  10^-10 of a width before its edge. So a line that ends in an open
+  hexagon ends at that distance from the edges or more, and `cell/2`
+  gives the same hexagon as the line. Two exits nearer than 10^-9 of a
+  width along the line are a corner: with two blocked hexagons there,
+  the normal is between their edges and a boid stops; with one, it is
+  the normal of the edge of that one; with none, the line goes on. The
+  contact goes to the center of the open hexagon by 2 * 10^-6 of its
+  distance: it is 10^-6 of a width from the edges, or more. Then
+  `hit/4` reads the cell of the contact. Far from the origin, 10^-6 of
+  a width can be less than the precision of the floats: when the
+  contact is then in a blocked cell, the contact is the start of the
+  line, which is open (a test has this case at the origin
+  `{1.0e10, 1.0e10}`).
+- **A line along an edge.** A line exactly on the edge between two open
+  hexagons touches the corner of the third hexagon at the end of that
+  edge. When that hexagon is blocked, the normal is that of its edge
+  with one of the two open hexagons, and not between its two edges.
+- **`nearest/3`** searches ring after ring of hexagons. The nearest
+  point of a hexagon is on the edge whose normal is the nearest to the
+  direction of the position. Two centers at N cells are
+  `N * W * sqrt(3) / 2` or more apart, and a corner is at
+  `W / sqrt(3)` from its center: the search stops when the best place is
+  nearer than all the hexagons of the next ring. With no box, the
+  search starts at the point of the rectangle of the grid that is the
+  nearest to the position.
+- **`walls/4`.** A blocked hexagon gives its nearest point only when no
+  blocked neighbor is nearer to the position, and when the line to that
+  point touches no other blocked hexagon first. Only a neighbor across
+  an edge that faces the position can be nearer, so the function reads
+  3 neighbors. A row of hexagons gives one point. The face of a row is
+  not straight: it has corners of 120 degrees between two hexagons of
+  the row. These two hexagons are neighbors, so only the nearer one
+  gives its point.
+- **`wrap`.** A grid of pointy hexagons repeats in a box of
+  `{C * W, R * W * sqrt(3) / 2}` when `R` is even (flat: the same with x
+  and y changed, and `C` even). With an odd `R`, the first and the last
+  rows are both in offset, or both not, so the grid cannot continue at
+  the opposite side. In the box of the period, a cell outside the grid
+  is the cell `{I mod C, J mod R}`, and in a box of another size it is
+  blocked. The box of the period is smaller than `bounds/1`: the halves
+  of the hexagons at a side of the box continue at the opposite side.
+  `walkable/2` has no box, so for it a position in such a half is not
+  walkable. `hit/4`, `nearest/3` and `walls/4` with the box read the
+  cell at its place in the grid. `boids:populate/3` uses `walkable/2`:
+  it does not put a boid in such a half.
+- **The move of a boid does not change.** `boids_boid:slide/6` and the
+  rule `walls` read only `hit/4`, `nearest/3` and `walls/4`: the slide
+  removes the part of the movement into the normal of the contact, at
+  each angle. The TLA+ specifications (`specs/`) do not have the
+  geometry of the walls, so they do not change.
+
+### The measurements on hexagons
+
+The map of issue 19: pointy hexagons of the width 1 with the odd rows
+in offset, 61 hexagons wide and 59 rows high (3,599 hexagons). The
+water is 491 hexagons: a river of 5 rows across the map with three
+bridges of 1 to 3 hexagons, a river of 3 columns in the upper part and
+a river of 2 columns in the lower part, each with a bridge of 2 rows,
+and a lake (the hexagons at 5 cells or less from a center). 350 boids
+with `walkable` walk for 60 s, with 10 steps each second. Each boid has
+the rules `wander`, `seek` to one of 12 points of the land (another
+point when it comes near, or after 15 s), `separation` and `walls`. The
+table has the part of the positions of all the boids, after each step,
+that are in a hexagon of water (5 runs, 210,000 positions each):
+
+| Grid | In a hexagon of water |
+|---|---|
+| Squares of 0.25 of the width (246 x 206), `blocked => fun(Center)` | 4.75 % (4.25, 4.54, 5.03, 4.95 and 4.96 %) |
+| Hexagons (`shape => {hex, pointy, odd}`) | 0 (none of 1,050,000) |
+
+The time: a computer with 4 virtual processors (Intel Xeon, 2.3 GHz),
+Erlang/OTP 29 with the JIT, and a load of 2.0 to 3.7 (other work). The
+step is `boids:step/2` of 1,000 boids with `walkable` on the map above,
+with the rules `separation`, `alignment`, `cohesion` and `wander`, and
+then also with `walls`. The squares have the side 1, the width of a
+hexagon: a square is blocked when its center is in a hexagon of water.
+Each time is the least of 8 measurements, each of 15 runs of 20 steps.
+"Before" is the commit before the hexagons, and a measurement of it and
+a measurement of this version were one after the other.
+
+| Step of 1,000 boids | Squares, before | Squares |
+|---|---|---|
+| `walkable` | 9.94 ms | 9.28 ms |
+| `walkable` and `walls` | 9.57 ms | 9.91 ms |
+
+The two shapes, with a world of each in the same node, and their runs
+one after the other:
+
+| Step of 1,000 boids | Squares | Hexagons |
+|---|---|---|
+| `walkable` | 9.21 ms | 9.57 ms (+4 %) |
+| `walkable` and `walls` | 9.60 ms | 10.13 ms (+6 %) |
+
+`boids_grid:hit/4` in open cells (the least of 8 measurements, each of
+100,000 calls):
+
+| `hit/4` | Squares, before | Squares | Hexagons |
+|---|---|---|---|
+| A step in one cell | 113 ns | 116 ns | 210 ns |
+| A step across 3 cells | 380 ns | 378 ns | 998 ns |
+
+For squares, the code does not change, and the differences are in the
+spread of the measurements. A hexagon costs more than a square: its
+cell is the rounding of 3 cube coordinates and not two `floor/1`, and a
+line goes out of a hexagon at the first of 3 slabs, and not of 2 axes.
+But a step of a boid has much more work than its grid (its neighbors and
+its rules), so the step of 1,000 boids takes 4 to 6 % more time on
+hexagons.
+
+### The second part
+
+The second part is the field of directions on hexagons, and it closes
+issue 19:
+
+- **A solver of its own:** the eikonal equation, solved by a march on
+  the triangles between the centers of three neighbors (the method of
+  Kimmel and Sethian for triangles). The triangles have three equal
+  sides, so the update has a closed form. The march of squares is fast
+  because its neighbors are fixed numbers: the same code for hexagons
+  would make the squares slower.
+- The same rules as the squares: the values as integers, the buckets,
+  the start with the exact distance near a goal, the margin by rings of
+  hexagons, and the option `limit` with its window.
+- `direction/2`, `distance/2`, `path/2` and `has_way/2` on hexagons: the
+  direction at a position is the mean of the 3 hexagons whose centers
+  make the triangle around the position.
+- A test: the ways of a field on hexagons are at most 5 % longer than
+  the shortest ways.
+- An example, `examples/hexes.exs`, on the map above, with its numbers
+  in this document.
+
+The field on the map above has 3,599 cells, and the squares of the
+workaround have 50,676 cells: a field on hexagons is about 14 times
+smaller.
+
 ## The sources
 
 - Elijah Emerson, "Crowd Pathfinding and Steering Using Flow Field
@@ -578,3 +759,9 @@ nearest open cell is the cell that the boid came from in most cases.
   the methods with no heap. <https://arxiv.org/abs/1506.03771>
 - Amit Patel, "Flow Field Pathfinding for Tower Defense", Red Blob
   Games. <https://www.redblobgames.com/pathfinding/tower-defense/>
+- Amit Patel, "Hexagonal Grids", Red Blob Games: the offset, axial and
+  cube coordinates of hexagons, the rounding of cube coordinates, and
+  the rings. <https://www.redblobgames.com/grids/hexagons/>
+- R. Kimmel and J. A. Sethian, "Computing geodesic paths on manifolds",
+  Proceedings of the National Academy of Sciences 95(15), 1998: fast
+  marching on triangles, for the field on hexagons.

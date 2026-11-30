@@ -243,6 +243,47 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  test "a grid of hexagons" do
+    map =
+      :boids_grid.from_rows([~c"..........", ~c"...###....", ~c"....##....", ~c".........."], %{
+        shape: {:hex, :pointy, :odd},
+        cell_size: 10.0
+      })
+
+    assert :boids_grid.shape(map) == {:hex, :pointy, :odd}
+
+    {:ok, world} =
+      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{walkable: {:named, :land}}})
+
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, map)
+    {:ok, people} = :boids.populate(world, 20, %{rules: [{:wander, 1.0}, {:walls, 2.0}]})
+
+    in_open_hexagons = fn grid ->
+      for id <- people do
+        {:ok, %{pos: pos}} = :boids.lookup(world, id)
+        assert :boids_grid.walkable(grid, pos), "#{inspect(pos)} is in the water"
+      end
+    end
+
+    for _ <- 1..10 do
+      Process.sleep(20)
+      in_open_hexagons.(map)
+    end
+
+    # A bridge across the water: a way from the row 0 to the row 3.
+    bridge = :boids_grid.set_cost(map, [{4, 1}, {4, 2}], 1)
+    :ok = :boids.set_grid(world, :land, bridge)
+    assert {{4, 2}, 1.0} in :boids_grid.steps(bridge, {4, 1})
+    assert {{4, 0}, 1.0} in :boids_grid.steps(bridge, {4, 1})
+    assert {{4, 3}, 1.0} in :boids_grid.steps(bridge, {4, 2})
+
+    for _ <- 1..10 do
+      Process.sleep(20)
+      in_open_hexagons.(bridge)
+    end
+  end
+
   test "the ways of a world" do
     land = :boids_grid.new(%{size: {40, 30}, blocked: for(j <- 0..29, j != 14, j != 15, do: {20, j})})
     {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {40, 30}}, defaults: %{walkable: {:named, :land}}})
