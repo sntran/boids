@@ -809,12 +809,6 @@ defmodule BoidsHexTest do
       assert :boids.leave(space, back) == :ok
     end
 
-    test "a field of directions needs a grid of squares" do
-      grid = open(4, 4, {:hex, :pointy, :odd})
-      assert_raise ArgumentError, fn -> :boids_field.new(grid, [{1, 1}]) end
-      assert_raise ArgumentError, fn -> :boids_field.new(grid, [{1, 1}], limit: 10) end
-    end
-
     test "a save of a world with a grid of hexagons loads again" do
       grid = hexes(["......", "..##..", "......", "......"], {:hex, :flat, :even}, cell_size: 2.0)
       options = %{bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual}}

@@ -541,8 +541,8 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Map, [{4, 1}, {4, 2}], 1)).
   of the width `W`) or `{C * W * math:sqrt(3) / 2, R * W}` (flat). Give
   that box to the world as its `bounds`. In a box of another size, the
   sides of the grid are walls.
-- **No field of directions on hexagons in this version:**
-  `boids_field:new/2` with a grid of hexagons gives the error `badarg`.
+- **A field of directions on hexagons** leads the boids around the water
+  (see "Ways on hexagons").
 
 On the map of hexagons of `docs/fields.md` (61 x 59 hexagons, with water
 and bridges), 350 boids walk for 60 s with `walkable`. With squares of
@@ -654,6 +654,62 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
   takes about 1 second of one processor, and a field with
   `limit => 40` some milliseconds. A door (`boids_grid:set_cost/3`)
   takes about 1 millisecond there.
+
+### Ways on hexagons
+
+`boids_field:new/2` makes a field on a grid of hexagons too, with a
+march of its own: on the triangles between the centers of three
+neighbors. The functions and the rule `flow` are the same:
+
+```erlang
+%% Pointy hexagons with a river of one row, and a bridge of one hexagon.
+Map = boids_grid:from_rows([
+    "............",
+    "............",
+    "#####.######",
+    "............",
+    "............"
+], #{shape => {hex, pointy, odd}}),
+{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{walkable => {named, land}}}),
+ok = boids:set_grid(World, land, Map),
+ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
+{ok, _People} = boids:populate(World, 10, #{
+    area => {{0.0, 0.0}, {12.0, 1.5}},
+    rules => [{flow, 1.0, #{field => {named, exit}}}, {separation, 1.5, #{radius => 0.7}}]
+}).
+```
+
+- **The unit is the width of a hexagon:** a way across one hexagon with
+  the cost 1 costs 1.
+- **The options `exact` and `margin` are in rings of hexagons:** with
+  `#{margin => [3, 2]}`, the cost of a neighbor of a blocked hexagon is
+  multiplied by 3, and of a hexagon at 2 rings by 2. `limit` is a cost,
+  as on squares.
+- **The directions are at each angle:** in open land, the direction is
+  the straight line to the goal to 0.3 degrees on average, and the cost
+  is the straight distance to 0.8 %.
+- **Near a wall, the direction goes to the center of the next cell:**
+  the steepest way down, to a neighbor or to the cell across a corner
+  between two cells with a way. A way along a wall goes straight.
+- **The ways are near the shortest ways:** on maps with random walls,
+  `distance/2` is 1.5 % more than the cost of the shortest way on
+  average, and `path/2` is 2.1 % longer. Around a corner of a wall, a way
+  loses up to about a width, as on squares. So "at most 5 %" is for each
+  way 5 % of its length and 1 width more. 3 of 15,017 ways of `path/2`
+  were not in that bound, by 1.23 widths at most (on squares, 15 of
+  3,799 ways, by 2.3 cells)
+  ([`docs/fields.md`](https://github.com/sntran/boids/blob/main/docs/fields.md)).
+- **A field on hexagons is small:** on the map of 61 x 59 hexagons of
+  `examples/hexes.exs`, a field takes about 3 milliseconds. On the
+  squares of 0.25 of the width of a hexagon of the workaround (246 x 206
+  squares), it takes 46 milliseconds. A field of 200 x 200 hexagons
+  takes about 1.3 times the time of a field of 200 x 200 squares.
+
+`examples/hexes.exs` has the scene of issue 19 with a field for each of
+12 goals: `mix run examples/hexes.exs`. 350 boids with `walkable` walk
+for 60 s, and 83 % of them come to a goal. On the grid of hexagons, no
+position is in a hexagon of water. On the squares of the workaround,
+with fields on the squares, 0.19 % of the positions are.
 
 ## Two streams in a narrow way
 
@@ -1312,8 +1368,9 @@ obstacle.
   regular.
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
-- A field of directions is for a grid of squares: a grid of hexagons
-  has no field in this version.
+- A way of a field loses up to about a cell at a corner of a wall, on
+  squares and on hexagons: a short way can be up to 22 % longer than the
+  shortest way on hexagons, and up to 30 % on squares.
 - A field of directions with no limit (see "The ways of a world") is
   for a grid of some hundred cells on each side: a field of 1,000 x
   1,000 cells, or of 250 x 3,300 cells, takes more than one second.
