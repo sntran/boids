@@ -56,6 +56,36 @@ The Worker has the name `boids` ([`wrangler.jsonc`](wrangler.jsonc)). It
 needs no secret. It has one Durable Object, which runs the VM for all
 the visitors.
 
+Cloudflare deploys the site with Workers Builds: the repository is
+connected to the Worker `boids` in the dashboard of Cloudflare, with
+these settings (Settings, then Build):
+
+| Setting | Value |
+|---|---|
+| Root directory | `examples` |
+| Build command | `npm install --no-audit --no-fund && npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Preview command | `npx wrangler preview`, with the builds of the branches that are not `main` on |
+
+- **The build command installs the npm packages.** This folder has no
+  `package-lock.json`, and Workers Builds installs the packages only when
+  it finds a lockfile. Without them, `npx` gets the latest `wrangler`,
+  and no build makes `app.com`. `beam.com` brings its own Erlang/OTP and
+  Elixir, so the build image needs neither. The build takes about 30
+  seconds.
+- **A push to `main` deploys the site.** Workers Builds does not wait for
+  CI: CI runs at the same time, with the tests of the examples and the
+  check of each page on a phone. A pull request has the results of CI
+  before its merge.
+- **A push to another branch makes a Preview of that branch**, with an
+  address of its own: the name of the branch, then `-boids.` and the
+  subdomain of the account on `workers.dev`. A Preview has a Durable
+  Object of its own, so a VM of its own. It gets none of the settings
+  of the site: the block `previews` of [`wrangler.jsonc`](wrangler.jsonc)
+  has its bindings (`BEAM` and `BEAM_VERSION`) and its vars, the same
+  as the site. Use a Preview to try a pull request on a phone before
+  its merge.
+
 From a computer, with an account of Cloudflare in `wrangler`:
 
 ```sh
@@ -65,19 +95,8 @@ npm run build
 npx wrangler deploy
 ```
 
-From GitHub: the workflow "Deploy the site"
-([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) does
-the same each time the workflow "CI" is good on `main`: CI has the tests
-of the examples and the check of each page on a phone.
-A person can also start it in the tab "Actions". It needs two secrets of
-the repository: `CLOUDFLARE_API_TOKEN` (a token that can edit Workers)
-and `CLOUDFLARE_ACCOUNT_ID` (the id of the account). Without them, the
-workflow does nothing.
-
-From Cloudflare: connect the repository to a Worker in the dashboard
-(Workers Builds), with the root directory `examples`, the build command
-`npm run build` and the deploy command `npx wrangler deploy`. Cloudflare
-then deploys at each push.
+`npx wrangler preview` makes a Preview of the branch, and
+`npx wrangler preview delete` deletes it.
 
 ## Add a game
 
@@ -222,8 +241,7 @@ npm run phone -- http://localhost:4000 phone
 The pictures are in `phone/`. CI runs the check in the job "Examples",
 at each push and for each pull request, and keeps the pictures of the
 pages as the artifact `phone-pictures` of the run: look at them before
-a deploy. The workflow "Deploy the site" starts only when CI is good on
-`main`.
+a merge. A merge to `main` deploys the site.
 
 ## How it works
 
