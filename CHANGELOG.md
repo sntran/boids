@@ -324,6 +324,11 @@ loads as before.
   visitor comes back. The scene of a page that is gone stops in 30
   seconds at most. A visitor above the limit waits in a line, and gets
   a scene when a scene stops.
+- The site is also a static site on GitHub Pages
+  (`https://sntran.github.io/boids/`), where the app runs in the browser
+  of each visitor (`beam.com --page`): each visitor has a VM of their
+  own, so the scenes of the visitors share no limit. The pages put the
+  base path of the VM before their addresses (`BoidsExamples.Page`).
 - The examples draw animals (birds, sheep, dogs, wolves, fish, deer,
   foxes, bees, beetles, ants, ducks, fireflies and people) on a ground
   of grass, water, sand, a floor or night.

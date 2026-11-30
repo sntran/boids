@@ -140,7 +140,9 @@ you write: kinds of boids with their animals, their rules, what they do
 when they see another kind, and chains of boids that follow each other.
 
 The site also runs on Cloudflare Workers, with the BEAM in WebAssembly
-([beam.com](https://github.com/sntran/BEAM.com)): see
+([beam.com](https://github.com/sntran/BEAM.com)), and on GitHub Pages
+(`https://sntran.github.io/boids/`), where it runs in the browser of each
+visitor: see
 [`examples/README.md`](https://github.com/sntran/boids/blob/main/examples/README.md).
 
 `examples/terminal.exs` draws a flock of birds and a hawk in the

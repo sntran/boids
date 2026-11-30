@@ -98,6 +98,47 @@ npx wrangler deploy
 `npx wrangler preview` makes a Preview of the branch, and
 `npx wrangler preview delete` deletes it.
 
+## The site on GitHub Pages
+
+The workflow "Pages"
+([`.github/workflows/pages.yml`](../.github/workflows/pages.yml))
+publishes the same site at `https://sntran.github.io/boids/` at each push
+to `main`, with the workflow of BEAM.com (`beam.com --page`). There, the
+app runs in the browser of each visitor, in BEAM compiled to WebAssembly:
+each visitor has a VM of their own.
+
+- **The scenes of the visitors share no limit.** A browser has the limit
+  of the app (`BOIDS_SCENES`, default 8), and a step each 50 ms
+  (`BOIDS_TICK`, default 50). In Chromium on a computer, 8 scenes at one
+  time each got 19.4 moments a second.
+- **A start page loads the VM,** then the site runs in a frame. The
+  address of a page of the site is in the fragment:
+  `https://sntran.github.io/boids/#/showcases/rock-patrol`.
+- **The base path.** In the frame, the app is at `/boids/app`. The service
+  worker of the start page gives the app each path with no prefix, and
+  the VM has the prefix in `BEAM_BASE_PATH`.
+  [`BoidsExamples.Page`](lib/boids_examples/page.ex) puts the prefix
+  before each address that a page writes (`/assets/scene.js`). With no
+  base path, on a computer and on Workers, a page does not change. The
+  sockets of the scenes need no prefix: the shim of the frame takes them
+  to the VM.
+- **The browser needs JSPI:** Chrome and Edge 137 or later, or Firefox 153
+  or later (Safari 27 has it, but nobody tested this page in Safari yet).
+  Another browser gets a text: the site on Workers is for it.
+- **The first visit downloads about 49 MB** (`app.com` and `beam.wasm`).
+  The next visits use the cache of the browser.
+
+Pages must be on one time: Settings, Pages, Source "GitHub Actions". To
+try the static site on a computer:
+
+```sh
+cd examples
+npx beam.com . -o /tmp/site --page
+```
+
+Then serve `/tmp/site` over HTTP at the path `/boids/`, and open it in
+Chrome or Edge 137 or later.
+
 ## Add a game
 
 Make a folder `my_game` here, with three files:
