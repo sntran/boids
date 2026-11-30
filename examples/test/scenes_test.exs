@@ -185,7 +185,7 @@ defmodule BoidsExamples.ScenesTest do
       assert :graph.edges(:boids.relations(space)) == []
     end
 
-    test "the sections after the most boids stay still" do
+    test "the sections nearest to the view get the most boids, and the other sections stay still" do
       most = Words.most()
       # Sections of 100 words: only the first sections that the most
       # boids holds have boids.
@@ -202,6 +202,11 @@ defmodule BoidsExamples.ScenesTest do
 
       :ok = Scene.input(scene, %{"sections" => [2, 3], "view" => [40, 90]})
       assert length(word_boids(space)) == min(200, count)
+
+      # The sections nearest to the view come first: the view is at the
+      # end of the page, so the first sections stay still.
+      :ok = Scene.input(scene, %{"sections" => [0, 1, 2, 3], "view" => [60, 90]})
+      assert Enum.sort(word_boids(space)) == Enum.to_list((400 - count)..399)
     end
 
     test "a line of code is a chain, and comes back to its line in the order of the line" do

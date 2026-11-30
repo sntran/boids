@@ -28,7 +28,8 @@ defmodule BoidsExamples.Scenes.Words do
     the page sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
     change. The scene starts the boids of a section that comes, and
     stops the boids of a section that goes. It has `most/0` boids of
-    words at most: the sections after that number stay still. A word
+    words at most: the sections nearest to the view get boids first, and
+    the sections farther than that number stay still. A word
     with no boid shows at its place.
   - A word at its place has one rule, `arrive` to its place
     (`Word.back/3`), and it sees no neighbor: a step costs little. It
@@ -488,7 +489,8 @@ defmodule BoidsExamples.Scenes.Words do
       space: space,
       box: {width, height},
       words: List.to_tuple(words),
-      sections: Enum.group_by(words, & &1.section, & &1.index)
+      sections: Enum.group_by(words, & &1.section, & &1.index),
+      spans: spans(words)
     }
 
     if hawk do
@@ -497,7 +499,7 @@ defmodule BoidsExamples.Scenes.Words do
       {:ok, _} = :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.4})
     end
 
-    show(scene, sections)
+    show(scene, sections, view)
     scene
   end
 
@@ -585,15 +587,30 @@ defmodule BoidsExamples.Scenes.Words do
     {Enum.min(xs), Enum.min(ys), Enum.max(xs), Enum.max(ys)}
   end
 
+  # The top and the bottom of each section.
+  defp spans(words) do
+    words
+    |> Enum.group_by(& &1.section, fn %{place: {_x, y}, size: {_w, h}} -> {y - h / 2, y + h / 2} end)
+    |> Map.new(fn {section, ends} ->
+      {section, {ends |> Enum.map(&elem(&1, 0)) |> Enum.min(), ends |> Enum.map(&elem(&1, 1)) |> Enum.max()}}
+    end)
+  end
+
   # The boids of the sections: the scene starts the words of a section
   # that comes, and stops the words of a section that goes. The sections
-  # after the most boids stay still.
-  defp show(%{space: space, words: words, sections: all}, wanted) do
+  # nearest to the view come first (a section in the view is at 0), and
+  # the sections after the most boids stay still. So a long section near
+  # the top of the screen does not take the boids of the text on the
+  # screen.
+  defp show(%{space: space, words: words, sections: all, spans: spans}, wanted, {from, to}) do
     {keep, _count} =
       wanted
       |> Enum.uniq()
-      |> Enum.sort()
       |> Enum.filter(&Map.has_key?(all, &1))
+      |> Enum.sort_by(fn section ->
+        {top, bottom} = spans[section]
+        {max(max(from - bottom, top - to), 0), section}
+      end)
       |> Enum.reduce_while({[], 0}, fn section, {keep, count} ->
         size = length(all[section])
         if count + size <= @most_boids, do: {:cont, {[section | keep], count + size}}, else: {:halt, {keep, count}}
@@ -650,7 +667,7 @@ defmodule BoidsExamples.Scenes.Words do
 
   def input(%{space: space, box: {_width, height}} = scene, %{"sections" => _} = message) do
     {sections, {top, bottom}} = view(message, height)
-    show(scene, sections)
+    show(scene, sections, {top, bottom})
 
     case :boids.whereis(space, :hawk) do
       pid when is_pid(pid) -> :gen_boid.cast(pid, {:view, top, bottom})
