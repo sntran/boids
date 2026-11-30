@@ -151,10 +151,17 @@
       var r = row.tr.getBoundingClientRect();
       row.rect = [round(r.left - origin.left), round(r.top - origin.top), round(r.right - origin.left), round(r.bottom - origin.top)];
     });
+    // The blocks where the hawk does not fly: each block of code, and the
+    // table of the rules.
+    var closed = Array.prototype.map.call(field.querySelectorAll('.doc pre, [data-flock="rules"]'), function (element) {
+      var r = element.getBoundingClientRect();
+      return [round(r.left - origin.left), round(r.top - origin.top), round(r.right - origin.left), round(r.bottom - origin.top)];
+    });
     var next = JSON.stringify({
       box: box,
       words: words.map(function (one) { return [one.x, one.y, one.w, one.h, one.group, one.kind, one.section]; }),
-      rules: rows.map(function (row) { return [row.group, row.names, row.rect]; })
+      rules: rows.map(function (row) { return [row.group, row.names, row.rect]; }),
+      blocks: closed
     });
     var changed = next !== definition;
     definition = next;

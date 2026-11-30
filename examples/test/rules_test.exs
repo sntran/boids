@@ -582,6 +582,151 @@ defmodule BoidsExamples.RulesTest do
     end
   end
 
+  describe "the hawk and the blocks" do
+    # A page for the hawk: three lines of prose above a block and three
+    # below it, all in the view. The block is a block of code, or the
+    # table of the rules (with its rows), on a computer or on a phone.
+    defp hawk_page(options) do
+      phone = Keyword.get(options, :phone, false)
+      {width, right} = if phone, do: {48.75, 46.75}, else: {140, 104.5}
+      table = Keyword.get(options, :table, false)
+      count = trunc((right - 6) / 7)
+
+      prose =
+        for {y, line} <- Enum.with_index([6, 10, 14, 58, 62, 66]),
+            column <- 0..(count - 1),
+            do: [6 + column * 7, y, 5, 2.6, line, "prose", if(y < 30, do: 0, else: 1)]
+
+      rows =
+        if table,
+          do: for(row <- 0..5, word <- 0..3, do: [6 + word * 8, 24 + row * 4.4, 6, 2.6, 10 + row, "rule", 2]),
+          else: []
+
+      rules =
+        if table, do: for(row <- 0..5, do: [10 + row, ["seek"], [2, 22 + row * 4.4, right, 26.4 + row * 4.4]]), else: []
+
+      %{
+        "box" => [width, 72],
+        "words" => prose ++ rows,
+        "sections" => [0, 1, 2],
+        "view" => [0, 72],
+        "rules" => rules,
+        "blocks" => [[2, 20, right, 50]]
+      }
+    end
+
+    # The hawk in a run of the scene: its position and its mode each 50 ms,
+    # and the most words that were away from their places.
+    defp fly(definition, seconds) do
+      scene = start(definition)
+      places = for {[x, y | _], index} <- Enum.with_index(definition["words"]), into: %{}, do: {{:word, index}, {x, y}}
+
+      track =
+        for _ <- 1..(seconds * 20) do
+          Process.sleep(50)
+          rows = :boids.snapshot(scene.space)
+          {:ok, %{pos: pos, data: {mode, _heading}}} = :boids.lookup(scene.space, :hawk)
+
+          away =
+            Enum.count(rows, fn %{id: id, pos: at} -> match?({:word, _}, id) and :boids_vec.dist(at, places[id]) > 1 end)
+
+          {pos, mode, away}
+        end
+
+      {scene, track}
+    end
+
+    defp in_rect?({x, y}, [x0, y0, x1, y1]), do: x >= x0 and x <= x1 and y >= y0 and y <= y1
+
+    # The longest time (in samples of 50 ms) that the hawk hunts near the
+    # block and moves less than 1.5 units.
+    defp stuck(track, [x0, y0, x1, y1]) do
+      near = fn {x, y} -> x >= x0 - 7 and x <= x1 + 7 and y >= y0 - 7 and y <= y1 + 7 end
+      points = Enum.map(track, fn {pos, mode, _away} -> {pos, mode == :hunts and near.(pos)} end)
+
+      points
+      |> Enum.with_index()
+      |> Enum.map(fn {{pos, _}, i} ->
+        points
+        |> Enum.drop(i)
+        |> Enum.take_while(fn {at, near} -> near and :boids_vec.dist(at, pos) < 1.5 end)
+        |> length()
+      end)
+      |> Enum.max()
+    end
+
+    for {name, options} <- [
+          {"a block of code on a computer", []},
+          {"a block of code on a phone", [phone: true]},
+          {"the table of the rules on a computer", [table: true]},
+          {"the table of the rules on a phone", [phone: true, table: true]}
+        ] do
+      @options options
+      test "the hawk hunts, is never in #{name}, and does not stay at its edge" do
+        definition = hawk_page(@options)
+        [block] = definition["blocks"]
+        {_scene, track} = fly(definition, 12)
+        assert Enum.all?(track, fn {pos, _mode, _away} -> not in_rect?(pos, block) end)
+        # It hunts the words of the other sections.
+        assert Enum.any?(track, fn {_pos, mode, _away} -> mode == :hunts end)
+        assert Enum.max(for {_pos, _mode, away} <- track, do: away) >= 3
+        # It does not stay at the edge of the block: 2.5 seconds at most.
+        assert stuck(track, block) <= 50
+      end
+    end
+
+    test "on a computer, the hawk goes around a block to the other side" do
+      definition = hawk_page([])
+      scene = start(definition)
+      # The view shows only the part above the block, then only the part
+      # below it.
+      :ok = Words.input(scene, %{"sections" => [0], "view" => [0, 18]})
+      assert within(8000, fn -> match?({:ok, %{pos: {_, y}}} when y < 18, :boids.lookup(scene.space, :hawk)) end)
+      :ok = Words.input(scene, %{"sections" => [1], "view" => [52, 72]})
+
+      path =
+        Enum.reduce_while(1..300, [], fn _, path ->
+          Process.sleep(50)
+          {:ok, %{pos: {_x, y} = pos}} = :boids.lookup(scene.space, :hawk)
+          if y > 53, do: {:halt, [pos | path]}, else: {:cont, [pos | path]}
+        end)
+
+      [{_x, y} | _] = path
+      assert y > 53, "the hawk is below the block"
+      assert Enum.all?(path, &(not in_rect?(&1, hd(definition["blocks"]))))
+      # Around the block: through the room at its right side.
+      assert Enum.any?(path, fn {x, _y} -> x > 104.5 end)
+    end
+
+    test "on a phone, the hawk out of the view goes to the side of the view at once" do
+      definition = hawk_page(phone: true)
+      scene = start(definition)
+      {:ok, %{pos: {_, y0}}} = :boids.lookup(scene.space, :hawk)
+      # The view shows only the other side of the block.
+      view = if y0 < 20, do: [52, 72], else: [0, 18]
+      :ok = Words.input(scene, %{"sections" => [0, 1], "view" => view})
+
+      assert within(1000, fn ->
+               {:ok, %{pos: {_, y}}} = :boids.lookup(scene.space, :hawk)
+               if y0 < 20, do: y > 50, else: y < 20
+             end)
+    end
+
+    test "a bad list of blocks gets a text for the visitor" do
+      bad = fn blocks ->
+        {:error, text} = Words.start(Map.put(hawk_page([]), "blocks", blocks))
+        text
+      end
+
+      assert bad.("all") =~ "The blocks are a list"
+      assert bad.(List.duplicate([1, 1, 2, 2], 201)) =~ "200 at most"
+      assert bad.([[1, 1, 2]]) =~ "A block is"
+      assert bad.([[1, 1, 2, "x"]]) =~ "A block is"
+      assert bad.([[3, 1, 2, 2]]) =~ "A block is"
+      assert bad.([[1, 1, 200, 2]]) =~ "in the box"
+    end
+  end
+
   # True when the test is true in the time, at most.
   defp within(ms, test), do: Enum.any?(1..div(ms, 20), fn _ -> test.() or (Process.sleep(20) && false) end)
 end

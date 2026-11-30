@@ -56,7 +56,7 @@ defmodule BoidsExamples.Scenes.Words do
   false` gives a page with no hawk (the tests use it).
   """
   @behaviour BoidsExamples.Scene
-  alias BoidsExamples.Scenes.Rules
+  alias BoidsExamples.Scenes.{Blocks, Rules}
 
   # The most words of a page, the longest side of a page, the most
   # sections and groups of a page, and the most boids of words at one
@@ -67,6 +67,7 @@ defmodule BoidsExamples.Scenes.Words do
   @most_sections 1000
   @most_groups 10_000
   @most_boids 240
+  @most_blocks 200
   @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "rule" => :rule}
 
   @doc "The most boids of words at one time."
@@ -274,8 +275,18 @@ defmodule BoidsExamples.Scenes.Words do
     The hawk hunts the words in the view while it has energy: it pursues
     a word, and then another. With no energy, it rests at a place with
     no words in the view. The page tells the view (`{:view, Top, Bottom}`).
+
+    The hawk does not fly in the blocks of the page (each block of code
+    and the table of the rules, `BoidsExamples.Scenes.Blocks`). A grid
+    with the blocks blocked is its hard limit (`walkable`), and the rule
+    `walls` turns it away from them. It takes only a word and a place of
+    rest that it can reach: on its side of a block, or on the other side
+    when the block has a way around it. When it is out of the view, and
+    cannot reach its place of rest (on a phone, the blocks divide the
+    page), it goes to the side of that place at once, out of the view.
     """
     @behaviour :gen_boid
+    alias BoidsExamples.Scenes.Blocks
 
     # The energy that a second of a hunt uses (a hunt of 5 s), and that a
     # second of rest gives (a rest of 30 s).
@@ -283,32 +294,73 @@ defmodule BoidsExamples.Scenes.Words do
     @gain 1 / 3
 
     @impl true
-    def init(%{words: words, box: box, view: view, energy: energy}) do
-      state = %{mode: :rests, energy: energy, words: words, box: box, view: view, rest: nil, prey: nil, chase: 0.0}
-      rest = rest(state)
+    def init(%{words: words, box: box, view: view, energy: energy} = args) do
+      blocks = Map.get(args, :blocks, [])
+
+      state = %{
+        mode: :rests,
+        energy: energy,
+        words: words,
+        box: box,
+        view: view,
+        rest: nil,
+        prey: nil,
+        chase: 0.0,
+        blocks: blocks
+      }
+
+      rest = rest(state, nil)
       {width, _height} = box
       {_x, y} = rest
       # At rest, the hawk looks at the text.
       heading = BoidsExamples.Scene.angle(:boids_vec.sub({width / 2, y + 1}, rest))
+      state = %{state | rest: rest}
 
-      {:ok,
-       %{
-         id: :hawk,
-         pos: rest,
-         group: :hawks,
-         perception: 0.0,
-         combine: :priority,
-         rules: rest_rules(rest),
-         max_speed: 8.0,
-         max_force: 25.0,
-         data: {:rests, heading},
-         state: %{state | rest: rest}
-       }}
+      hawk = %{
+        id: :hawk,
+        pos: rest,
+        group: :hawks,
+        perception: 0.0,
+        combine: :priority,
+        rules: walls(state) ++ [{:arrive, 1.0, %{target: rest, slow_radius: 6.0}}],
+        max_speed: 8.0,
+        max_force: 25.0,
+        data: {:rests, heading},
+        state: state
+      }
+
+      {:ok, if(blocks == [], do: hawk, else: Map.put(hawk, :walkable, {:named, :hawk}))}
     end
 
-    defp rest_rules(rest), do: [{:arrive, 1.0, %{target: rest, slow_radius: 6.0}}]
+    # The rule walls: away from the blocks, before the hawk touches them.
+    defp walls(%{blocks: []}), do: []
+    defp walls(_state), do: [{:walls, 8.0, %{margin: 4.0}}]
 
-    defp hunt_rules(prey, %{box: {width, _height}, view: {top, bottom}}) do
+    # The rules of this step, for the mode and the place of the hawk. A
+    # target on the other side of a block is reached around it.
+    defp steer(%{pos: pos, rules: now, state: %{blocks: blocks} = state} = boid, lookup) do
+      goal =
+        case state.mode do
+          :rests ->
+            [{:arrive, 1.0, %{target: Blocks.route(blocks, pos, state.rest), slow_radius: 6.0}}]
+
+          :hunts ->
+            case lookup.(state.prey) do
+              {:ok, %{pos: at}} when blocks != [] ->
+                if Blocks.clear?(blocks, pos, at),
+                  do: hunt_rules(state),
+                  else: [{:seek, 1.0, %{target: Blocks.route(blocks, pos, at)}}]
+
+              _ ->
+                hunt_rules(state)
+            end
+        end
+
+      rules = walls(state) ++ goal
+      if rules == now, do: boid, else: :boids_boid.update(boid, %{rules: rules})
+    end
+
+    defp hunt_rules(%{prey: prey, box: {width, _height}, view: {top, bottom}}) do
       [
         {:contain, 3.0, %{margin: 4.0, bounds: {{0, top}, {width, bottom}}}},
         {:pursue, 1.0, %{target: {:boid, prey}}}
@@ -330,12 +382,15 @@ defmodule BoidsExamples.Scenes.Words do
 
       boid = %{boid | state: %{state | energy: energy, chase: state.chase + dt}}
 
-      cond do
-        mode == :hunts and energy <= 0.0 -> {:ok, to(boid, :rests, rest_rules(state.rest), 8.0)}
-        mode == :rests and energy >= 10.0 -> {:ok, hunt(boid, lookup)}
-        mode == :hunts and (boid.state.chase > 2.0 or near?(lookup, boid, 2.5)) -> {:ok, hunt(boid, lookup)}
-        true -> {:ok, boid}
-      end
+      boid =
+        cond do
+          mode == :hunts and energy <= 0.0 -> to(boid, :rests, 8.0)
+          mode == :rests and energy >= 10.0 -> hunt(boid, lookup)
+          mode == :hunts and (boid.state.chase > 2.0 or near?(lookup, boid, 2.5)) -> hunt(boid, lookup)
+          true -> boid
+        end
+
+      {:ok, boid |> jump() |> steer(lookup)}
     end
 
     # The page shows another part of the page: the hawk stays in it.
@@ -344,14 +399,9 @@ defmodule BoidsExamples.Scenes.Words do
       {:noreply, %{boid | state: %{state | view: {top, bottom}}}}
     end
 
-    def handle_cast({:view, top, bottom}, %{state: state} = boid) do
+    def handle_cast({:view, top, bottom}, %{pos: pos, state: state} = boid) do
       state = %{state | view: {top, bottom}}
-      state = %{state | rest: rest(state)}
-
-      case state.mode do
-        :rests -> {:noreply, %{:boids_boid.update(boid, %{rules: rest_rules(state.rest)}) | state: state}}
-        :hunts -> {:noreply, %{:boids_boid.update(boid, %{rules: hunt_rules(state.prey, state)}) | state: state}}
-      end
+      {:noreply, %{boid | state: %{state | rest: rest(state, pos)}}}
     end
 
     # The data of the hawk tells its mode and its heading to the words and
@@ -370,33 +420,62 @@ defmodule BoidsExamples.Scenes.Words do
       end
     end
 
-    # A new word to pursue: a word with a boid in the view, at a short
+    # A new word to pursue: a word with a boid in the view that the hawk
+    # can reach, on its side of the blocks if there is one, and at a short
     # distance if there is one. With no such word, the hawk rests.
-    defp hunt(%{pos: pos, state: %{words: words, view: {top, bottom}} = state} = boid, lookup) do
+    defp hunt(%{pos: pos, state: %{words: words, view: {top, bottom}, blocks: blocks}} = boid, lookup) do
       seen =
-        for {id, {_x, y, _w, _h}} <- words, y >= top and y <= bottom, {:ok, %{pos: at}} <- [lookup.(id)], do: {id, at}
+        for {id, {_x, y, _w, _h}} <- words,
+            y >= top and y <= bottom,
+            {:ok, %{pos: at}} <- [lookup.(id)],
+            Blocks.reachable?(blocks, pos, at),
+            do: {id, at}
+
+      direct = for {id, at} <- seen, Blocks.clear?(blocks, pos, at), do: {id, at}
+      seen = if direct == [], do: seen, else: direct
 
       near =
         for {id, at} <- seen, :boids_vec.dist(pos, at) >= 10 and :boids_vec.dist(pos, at) <= 45, do: {id, at}
 
       case {near, seen} do
         {[], []} ->
-          to(boid, :rests, rest_rules(state.rest), 8.0)
+          to(boid, :rests, 8.0)
 
         _ ->
           {prey, _at} = Enum.random(if near == [], do: seen, else: near)
-          boid = to(boid, :hunts, hunt_rules(prey, state), 15.0)
+          boid = to(boid, :hunts, 15.0)
           %{boid | state: %{boid.state | prey: prey, chase: 0.0}}
       end
     end
 
-    defp to(%{state: state} = boid, mode, rules, speed) do
-      %{:boids_boid.update(boid, %{rules: rules, max_speed: speed}) | state: %{state | mode: mode}}
+    defp to(%{state: state} = boid, mode, speed) do
+      %{:boids_boid.update(boid, %{max_speed: speed}) | state: %{state | mode: mode}}
+    end
+
+    # Out of the view, with a place of rest on the other side of a block
+    # with no way around it: the hawk goes to that side at once, to a point
+    # out of the view.
+    defp jump(%{state: %{blocks: []}} = boid), do: boid
+
+    defp jump(%{pos: {_x, y} = pos, state: %{blocks: blocks, rest: rest, view: {top, bottom}, box: {_w, height}}} = boid) do
+      if (y < top or y > bottom) and not Blocks.reachable?(blocks, pos, rest) do
+        {x, _} = rest
+
+        at =
+          Enum.find([{x, top - 5.0}, {x, bottom + 5.0}], rest, fn {_, py} = point ->
+            py >= 0 and py <= height and not Blocks.inside?(blocks, point) and Blocks.clear?(blocks, point, rest)
+          end)
+
+        :boids_boid.update(boid, %{pos: at, vel: {0.0, 0.0}})
+      else
+        boid
+      end
     end
 
     # The place of the rest: the point near a side of the view that is
-    # farthest from the words.
-    defp rest(%{words: words, box: {width, _height}, view: {top, bottom}}) do
+    # farthest from the words and from the blocks, out of the blocks, and
+    # that the hawk can reach (from its position, if it is given).
+    defp rest(%{words: words, box: {width, height}, view: {top, bottom}, blocks: blocks}, pos) do
       inset = 3.0
       xs = Enum.map(0..20, &(inset + (width - 2 * inset) * &1 / 20))
       ys = Enum.map(0..20, &(top + inset + max(bottom - top - 2 * inset, 0) * &1 / 20))
@@ -405,11 +484,29 @@ defmodule BoidsExamples.Scenes.Words do
         for(x <- xs, y <- [top + inset, bottom - inset], do: {x, y}) ++
           for(y <- ys, x <- [inset, width - inset], do: {x, y})
 
-      near = for {_id, {_x, y, _w, h} = word} <- words, y + h >= top - 10 and y - h <= bottom + 10, do: word
+      open = Enum.reject(sides, &Blocks.inside?(blocks, &1))
+      reach = if pos, do: Enum.filter(open, &Blocks.reachable?(blocks, pos, &1)), else: open
 
-      if near == [],
-        do: hd(sides),
-        else: Enum.max_by(sides, fn point -> Enum.min(for word <- near, do: clear(point, word)) end)
+      points =
+        cond do
+          reach != [] -> reach
+          open != [] -> open
+          # The view is all in a block: a point above it or below it.
+          true -> Enum.reject([{width / 2, top - 5.0}, {width / 2, bottom + 5.0}], &Blocks.inside?(blocks, &1))
+        end
+        |> Enum.filter(fn {_x, y} -> y >= 0 and y <= height end)
+
+      near =
+        for({_id, {_x, y, _w, h} = word} <- words, y + h >= top - 10 and y - h <= bottom + 10, do: word) ++
+          for %{rect: {x0, y0, x1, y1}} <- blocks,
+              y1 >= top - 10 and y0 <= bottom + 10,
+              do: {(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0}
+
+      cond do
+        points == [] -> hd(sides)
+        near == [] -> hd(points)
+        true -> Enum.max_by(points, fn point -> Enum.min(for word <- near, do: clear(point, word)) end)
+      end
     end
 
     # The distance from a point to the rectangle of a word.
@@ -466,6 +563,7 @@ defmodule BoidsExamples.Scenes.Words do
     check(is_boolean(hawk), "The key hawk is true or false.")
     {sections, view} = view(definition, height)
     rows = Rules.rows(words, rules(definition, width, height), {width, height})
+    blocks = definition |> blocks(width, height) |> Blocks.prepare({width, height})
     # The words of the text, and not the words of the table of the rules.
     text = for word <- words, word.kind != :rule, do: word
 
@@ -481,14 +579,18 @@ defmodule BoidsExamples.Scenes.Words do
       sections: Enum.group_by(text, & &1.section, & &1.index),
       spans: spans(text),
       rows: rows,
+      blocks: blocks,
       table: MapSet.new(for(%{kind: :rule, section: section} <- words, do: section)),
       reserve: Enum.max(for(%{words: members} <- rows, do: length(members)), fn -> 0 end)
     }
 
     if hawk do
       rects = for %{id: id, place: {x, y}, size: {w, h}} <- words, do: {id, {x, y, w, h}}
+      # The grid of the hawk: it does not fly in the blocks.
+      if blocks != [], do: :ok = :boids.set_grid(space, :hawk, Blocks.grid(blocks, {width, height}))
       # The first hunt starts 2 seconds after the start of the page.
-      {:ok, _} = :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.4})
+      {:ok, _} =
+        :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.4, blocks: blocks})
     end
 
     if rows != [] do
@@ -562,6 +664,25 @@ defmodule BoidsExamples.Scenes.Words do
         _ ->
           throw({:bad, "A row of the rules is [GROUP, [NAME], [X0, Y0, X1, Y1]]."})
       end
+    end
+  end
+
+  # The blocks of the page: [X0, Y0, X1, Y1] for each block of code and for
+  # the table of the rules.
+  defp blocks(definition, width, height) do
+    blocks = Map.get(definition, "blocks", [])
+    check(is_list(blocks) and length(blocks) <= @most_blocks, "The blocks are a list of #{@most_blocks} at most.")
+
+    for block <- blocks do
+      check(
+        match?([_, _, _, _], block) and Enum.all?(block, &is_number/1) and
+          (fn [x0, y0, x1, y1] -> x0 >= 0 and y0 >= 0 and x0 < x1 and y0 < y1 and x1 <= width and y1 <= height end).(
+            block
+          ),
+        "A block is [X0, Y0, X1, Y1], in the box."
+      )
+
+      block
     end
   end
 
