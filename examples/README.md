@@ -19,7 +19,7 @@ process of its VM.
 
 | Page | What it shows |
 |---|---|
-| `/` | What the library is, with a flock of birds and a hawk that moves on the page. |
+| `/` | What the library is. All its text is boids: a hawk and a touch scatter the words, and the sentences form again (see [The home page](#the-home-page)). |
 | `/showcases` | The list of the games, with what each one shows of the library. |
 | `/showcases/SLUG` | The page of one game. |
 | `/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
@@ -203,9 +203,6 @@ A page tells `Boids.scene` what it needs:
 
 - Hive Guard uses `turn: "down"`: the hive is at the bottom, near the
   tools, and the beetles come down to it.
-- The home page uses `crop`: its world is 160 by 60, and turned it is
-  taller than the screen. The flock is a picture and not a game, so a
-  part of it that follows the hawk is sufficient.
 - The playground uses `turn: false`: a definition has coordinates, and
   its x must go to the right. A visitor can give a tall box.
 
@@ -225,7 +222,10 @@ with touch, and takes a picture of each page. It fails when:
 - an arrow does not move the animal the way of the arrow on the screen
   (Quiet Herd and Night Fold);
 - a tap does not give the point of the world under the finger (Hive
-  Guard and Firefly Field).
+  Guard and Firefly Field);
+- on the home page: the words do not get the moments, a tap on a word
+  moves no word, the words do not come back to their places, or the
+  sections with boids do not follow the screen.
 
 A page that did not load gets one more try. An error of a font of
 another host is not an error of the site.
@@ -247,7 +247,7 @@ a merge. A merge to `main` deploys the site.
 
 - The old addresses `/game` and `/flight` move to their pages in
   `/showcases`.
-- A page opens one WebSocket for its scene (for example `/ws/flock`, `/ws/game` and `/ws/playground`). The server starts one world with its boids for
+- A page opens one WebSocket for its scene (for example `/ws/words`, `/ws/rock-patrol` and `/ws/playground`). The server starts one world with its boids for
   that socket, and sends one moment of it at each tick: the position, the
   direction and the kind of each boid. The page draws the moments.
 - A scene stops when its socket closes, and the page closes its socket
@@ -330,6 +330,117 @@ On Workers, the Durable Object accepts 16 WebSockets at one time
 (`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](wrangler.jsonc)): 4 scenes
 and 12 pages in the line. One more page gets no connection, and tries
 again each 10 seconds.
+
+## The home page
+
+All the text of the home page, but the navigation, is boids: each word
+of the text and each token of the code is a boid of the scene `words`
+([`words.ex`](lib/boids_examples/scenes/words.ex)). A hawk hunts the
+words, and a click or a tap scares them. When the danger goes, each
+word goes back to its exact place, and the page is a normal page again.
+
+- **The text stays text.** [`words.js`](priv/assets/words.js) puts each
+  word in a `<span>` when the page starts: a screen reader, a search
+  engine and a copy get the text, and the HTML file has the plain text.
+  A token of code keeps its font and its color, and a title its size.
+  The page moves each span with a CSS transform, from the moments of the
+  scene and the interpolation of `scene.js` (the option `show` of
+  `Boids.scene`, with no canvas). A word that flies tilts with its
+  direction, 20 degrees at most. A word at 2 pixels or less from its
+  place shows exactly at its place, so the text does not shake.
+- **The page is the world.** After its fonts, the page measures the
+  place of each word, and sends the places as the definition of the
+  scene: one unit of the world is 8 pixels of the page, and y goes down.
+  A resize that changes the places sends them again, and starts a new
+  scene.
+- **Only the part on the screen moves.** Each part of the page with
+  `data-flock` is a section: a title, a paragraph, a note, a block of
+  code, the footer. The page watches the sections (an
+  `IntersectionObserver`, with a quarter of the screen above and below
+  it), and sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
+  change. The scene starts the boids of a section that comes, and stops
+  the boids of a section that goes. A section with no boids shows its
+  text still, at its place. The scene has 240 boids of words at most:
+  the sections after that number stay still (see the numbers below).
+  The hawk hunts and rests in the view.
+- **The hawk** hunts while it has energy: about 5 seconds near the
+  words (its flight to the words is free), then a rest of about 30
+  seconds at the place of the view that is farthest from the words, at
+  a side. The words do not fear a hawk that rests. A word flies when a
+  hawk that hunts is at 9 units (72 pixels) or less, and goes back about
+  1 second after the danger. So the text is formed most of the time: in
+  105 seconds at the top of the page with no touch, 95 % of the words
+  were at their places on average, and all the words 55 % of the time
+  (on a computer and on a phone).
+- **A touch.** A click or a tap on the text, not on a link, a button or
+  the navigation, sends `{"scare": [X, Y]}`. The scene puts a boid of
+  the group `hands` at the point for 1 second, and the words at 8 units
+  (64 pixels) or less fly, as from the hawk. The page does not stop the
+  scroll of a touch.
+- **No scene.** With no connection, all the scenes in use, or
+  `prefers-reduced-motion`, the words stay at their places. The button
+  "Still text" stops the scene, and the page keeps that choice in the
+  browser. To stop its scene, the page sends `{"scene": null}`: the
+  server stops the scene, and starts no other one. The scene counts in
+  `BOIDS_SCENES`, as the scene of a game, and it stops when no section
+  is on the screen.
+- **A word at its place costs little.** It sees no neighbor
+  (`perception` 0), and it has one rule: `arrive` to its place, with a
+  weight that gives 0.8 of the wanted velocity in one step, for each
+  length of step (`Word.back/3`). So it stops at its place and does not
+  go past it, also when a step comes late. It reads the rows of the hawk
+  and of the hand to know when to fly, and a follower reads the row of
+  its leader.
+
+Each kind of text (the value of `data-flock`) has its behavior, and
+shows another part of the library:
+
+| Kind | When the danger comes near | What it shows |
+|---|---|---|
+| `title` (`h1`, `h2`) | Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
+| `prose` (`p`, the footer; an inline code or a link is with its sentence) | A flock for each sentence: a word that flies keeps a distance from all the words, and flocks with the words of its sentence that fly. | `separation`, `alignment` and `cohesion` in a group |
+| `note` (`h3` and its text) | The first word of the title leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
+| `code` (each line of a `pre`) | A chain: the first token leads, and each token has the relation `follows` to the token before it (the rule `leader`), as a train. A token goes back when the token before it is near its place, so the line forms again in its order. | relations as a graph (`boids:relate/4`) |
+
+While two words of a relation fly, a thin line joins them: the graph of
+the relations of the scene (`l` of the moments).
+
+The decisions:
+
+- Words, not letters: a word keeps its meaning while it flies, and
+  letters are about 5 times more boids.
+- The footer is prose: it is sentences, as a paragraph.
+- A note does not use the rule `leader`: with it, all the words of a
+  note go to one point behind the title, and the note becomes a heap of
+  words that nobody can read (the pictures of the first version showed
+  it). With its place near the title, a word of the note stays readable.
+- The code wraps on the home page (`white-space: pre-wrap`), and its
+  block has no scroll: so its tokens can fly out of the block, and a
+  phone shows all of the code.
+
+The work of the scene, for 10 seconds with a hunt of the hawk, against
+the scenes of the site before it (`BOIDS_TICK=100`, one scheduler,
+Erlang/OTP 29 with its JIT, on a computer of the development; the
+median of 3 runs, with a moment for the page at each tick):
+
+| Scene | Boids | Reductions | Milliseconds of the processor | Moments to the page |
+|---|---|---|---|---|
+| The flock of the first home page | 61 | 6.2 million | 1,080 to 1,180 | 16 KB/s |
+| Rock Patrol | 13 to 21 | 1.0 to 1.6 million | 380 to 520 | 5 KB/s |
+| The words: a phone at the top of the page (160 words) | 161 | 7.0 million | 1,040 to 1,620 | 43 KB/s |
+| The words: a computer at the top of the page (240 words) | 241 | 9.9 million | 1,300 to 1,940 | 65 KB/s |
+| The words: 294 words | 295 | 11.9 million | | 80 KB/s |
+| The words: all the page (336 words) | 337 | 13.6 million | | 91 KB/s |
+
+Other programs ran on the computer at the same time, so the time of the
+processor changes from run to run; the reductions do not. The
+reductions grow with the boids: about 40,000 for each boid of a word in
+10 seconds. With 240 boids, the work is 1.6 times the work of the flock
+of the first home page; with 300 boids, 1.9 times; with all the page,
+2.2 times. So the scene has 240 boids at most. On a computer at the
+top of the page (1280 by 800 pixels), the sections up to the first
+block of code have the 240 boids, and the second block of code stays
+still; on a phone, the 8 sections near the screen have 160 boids.
 
 ## The playground
 
