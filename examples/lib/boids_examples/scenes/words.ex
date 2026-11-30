@@ -52,7 +52,9 @@ defmodule BoidsExamples.Scenes.Words do
     hawk flies on its own again. A point that is not two numbers in the
     box changes nothing.
   - A word of a row of the rules has no boid, but in the demo of its
-    row. The rows take turns while the table is on the screen, and
+    row. The words of a row are the words of its description: the names
+    of the rules in its first cell stay still, and the page does not send
+    them as words. The rows take turns while the table is on the screen, and
     `{"demo": GROUP}` (a tap on a row) starts the demo of a row at once.
     The demo counts in the limit of the boids: while the table is near
     the screen, the sections get the boids of the largest row less.

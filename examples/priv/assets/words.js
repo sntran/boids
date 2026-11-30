@@ -22,8 +22,9 @@
 // - A click or a tap on the text, not on a link or a button, sends
 //   {"scare": [X, Y]}: the words near that point fly.
 // - The table of the rules (data-flock="rules") stays still, but each of
-//   its rows acts out its rule: the words of the row are boids for some
-//   seconds (lib/boids_examples/scenes/rules.ex). The rows on the screen
+//   its rows acts out its rule: the words of the description of the row
+//   are boids for some seconds (lib/boids_examples/scenes/rules.ex). The
+//   names of the rules (the first cell) stay still. The rows on the screen
 //   take turns, and a tap on a row sends {"demo": GROUP}: its demo starts
 //   at once. The page draws what a rule needs (`x.demo` of the moments)
 //   with thin lines under the words: the target, the obstacle, the path,
@@ -124,11 +125,12 @@
   blocks.forEach(function (block, section) {
     var kind = block.getAttribute("data-flock");
     if (kind === "rules") {
-      // Each row of the table of the rules is a group, with the names of
-      // the rules in its first cell.
+      // Each row of the table of the rules is a group. The words of its
+      // description are boids; the names of the rules in its first cell
+      // stay still.
       Array.prototype.forEach.call(block.querySelectorAll("tbody tr"), function (tr) {
         var part = { kind: "rule", section: section, group: groups, used: false };
-        Array.prototype.forEach.call(tr.cells, function (cell) { split(cell, part); });
+        Array.prototype.slice.call(tr.cells, 1).forEach(function (cell) { split(cell, part); });
         if (!part.used) { return; }
         var names = Array.prototype.map.call(tr.cells[0].querySelectorAll("code"), function (code) { return code.textContent.trim(); });
         tr.setAttribute("data-row", groups);

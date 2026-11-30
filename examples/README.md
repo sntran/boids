@@ -670,8 +670,8 @@ the README, 9 sections near the screen have 208 boids, on a computer
 
 The table "The rules" of the README is still, but each of its rows acts
 out its rule ([`rules.ex`](lib/boids_examples/scenes/rules.ex)). For
-some seconds, the words of a row are boids that obey the rule of the
-row, with the rule of the library and its options. Then they go back to
+some seconds, the words of the description of a row are boids that obey
+the rule of the row, with the rule of the library and its options. Then they go back to
 their places, and the table is a normal table again.
 
 - **When a row plays.** A click or a tap on a row starts its demo at
@@ -712,11 +712,14 @@ their places, and the table is a normal table again.
   mean of the last ones, 30 units a second at most), so `pursue` and
   `evade` go to where the pointer will be. For `avoid`, the obstacle of
   the world moves to the point.
-- **The words of a row.** The page puts each word of a row in a span, as
-  the other words, with the kind `rule`. The definition has the key
-  `rules`: for each row, its group, the names of the rules in its first
-  cell, and its rectangle. A word of the table has no boid while its row
-  does not play. In a demo, each word of the row is a boid
+- **The words of a row.** The names of the rules (the first cell of a
+  row) stay still: only the words of the description are boids. The
+  page puts each word of the description in a span, as the other words,
+  with the kind `rule`. The definition has the key `rules`: for each
+  row, its group, the names of the rules in its first cell (for the
+  demo of the row), and its rectangle. A word of the table has no boid
+  while its row does not play. In a demo, each word of the description
+  is a boid
   (`Rules.Actor`) with the rules of the demo: the word keeps its text,
   its font, its color and its tilt. A boid with no body (`Rules.Turns`)
   starts the demos, one at a time. The hawk and a touch on the text do
@@ -748,7 +751,7 @@ their places, and the table is a normal table again.
 | `contain` | The words move fast in the box of the row. | All of each word stays in the box. |
 | `follow` | The words move along a loop around the row. | From 1.5 seconds, each word is at 2 units or less from the path (1 on average). |
 | `cruise` | The words start with speeds from 1 to 11, and keep the speed 6. | From 1.5 seconds, 90 % of the speeds are 6 ± 0.3. |
-| `leader` | The name of the rule leads. The other words move out of its way, and come behind it. | From 3 seconds, 85 % of the words are behind the leader, at 8 units from it on average. |
+| `leader` | The first word of the description leads. The other words move out of its way, and come behind it. | From 3 seconds, 85 % of the words are behind the leader, at 8 units from it on average. |
 | `dodge` | The words go in two directions, and go around each other. | No two words come nearer than 1 unit, and 3 pairs or more pass each other. |
 | `flow` | The words go to a goal around a wall, in the direction of a field (`boids_field`). | No word goes into the wall, the words before the wall go below it and past it, and the cost of the way to the goal is 0.4 times or less. |
 | `walls` | The words move in a grid of the stage, with walls at its sides and in its middle, and turn away from the walls. | No word goes into a wall, or nearer than 0.1 unit to it. |

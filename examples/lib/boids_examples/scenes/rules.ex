@@ -10,8 +10,9 @@ defmodule BoidsExamples.Scenes.Rules do
     tap, the rows on the screen take turns: a demo of 3.2 seconds (4 for
     `leader`), the way back to the places, and a pause of 1.5 seconds
     (`Rules.Turns`).
-  - Each word of the row is a boid (`Rules.Actor`). It acts out the rule
-    in the stage of the row: the row, and 2 units (16 pixels) above and
+  - Each word of the description of the row is a boid (`Rules.Actor`);
+    the names of the rules in the first cell stay still. A word acts out
+    the rule in the stage of the row: the row, and 2 units (16 pixels) above and
     below it, and 1.5 units at its sides, in the page. The rule `contain`
     (or the walls of a grid) keeps the word in the stage, so no word goes
     out of the page.
@@ -32,7 +33,7 @@ defmodule BoidsExamples.Scenes.Rules do
   | `contain` | The words move fast, and stay in the box of the row. |
   | `follow` | The words move along a path: a loop around the row. |
   | `cruise` | The words start with different speeds, and keep one speed. |
-  | `leader` | The name of the rule leads. The other words move out of its way, and stay behind it. |
+  | `leader` | The first word of the description leads. The other words move out of its way, and stay behind it. |
   | `dodge` | The words move in two directions, and go around each other. |
   | `flow` | The words go to a goal around a wall, in the direction of a field (`boids_field`). |
   | `walls` | The words move in a grid with walls, and turn away from the walls. |
@@ -396,7 +397,7 @@ defmodule BoidsExamples.Scenes.Rules do
     }
   end
 
-  # The first word (the name of the rule) leads: it moves to the side with
+  # The first word of the description leads: it moves to the side with
   # more room. The other words follow it.
   defp plan(:leader, row) do
     [%{index: first} | _] = row.words

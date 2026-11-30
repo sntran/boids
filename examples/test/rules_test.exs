@@ -29,7 +29,9 @@ defmodule BoidsExamples.RulesTest do
 
   # A page with the table, as the page sends it: a title, then the rows,
   # with the size of the words of a computer (one line for each row, 1280
-  # pixels wide) or of a phone (390 pixels: the text of a row wraps).
+  # pixels wide) or of a phone (390 pixels: the text of a row wraps). The
+  # page sends the names of the rules of a row, and the words of its
+  # description: the words of the first cell stay still.
   defp page(options \\ []) do
     phone = Keyword.get(options, :phone, false)
     {left, second, right} = if phone, do: {2.0, 15.25, 46.75}, else: {12.0, 34.4, 114.5}
@@ -37,16 +39,11 @@ defmodule BoidsExamples.RulesTest do
     {words, rules, _top} =
       @table
       |> Enum.with_index()
-      |> Enum.reduce({[[20.0, 6.0, 12.0, 4.0, 0, "title", 0]], [], 10.0}, fn {{names, first, rest}, row},
+      |> Enum.reduce({[[20.0, 6.0, 12.0, 4.0, 0, "title", 0]], [], 10.0}, fn {{names, _first, rest}, row},
                                                                              {words, rules, top} ->
         group = 10 + row
         word = fn x, y, w -> [x + w / 2, y, w, 2.6, group, "rule", 1] end
         y = top + 2.05
-
-        {cell, _x} =
-          Enum.map_reduce(first, left, fn text, x ->
-            {word.(x, y, String.length(text) * 1.0), x + String.length(text) + 0.6}
-          end)
 
         {line, {_x, last}} =
           Enum.map_reduce(rest, {second, y}, fn text, {x, y} ->
@@ -56,7 +53,7 @@ defmodule BoidsExamples.RulesTest do
           end)
 
         bottom = last + 2.05
-        {words ++ cell ++ line, rules ++ [[group, names, [left, top, right, bottom]]], bottom}
+        {words ++ line, rules ++ [[group, names, [left, top, right, bottom]]], bottom}
       end)
 
     Map.merge(
@@ -167,9 +164,9 @@ defmodule BoidsExamples.RulesTest do
     test "each row of the table of the rules has a demo, of 20 words at most" do
       assert length(@table) == 16
 
-      for {names, first, rest} <- @table do
+      for {names, _first, rest} <- @table do
         assert Rules.demo(names) != nil, "no demo for #{inspect(names)}"
-        assert length(first) + length(rest) <= Rules.most_words()
+        assert length(rest) <= Rules.most_words()
       end
 
       scene = start()
@@ -324,7 +321,7 @@ defmodule BoidsExamples.RulesTest do
       assert Enum.max(later) < 1.0
     end
 
-    test "leader: the name of the rule leads, and the other words stay behind it" do
+    test "leader: the first word of the description leads, and the other words stay behind it" do
       {_scene, row, samples} = play(:leader)
       [%{index: first} | _] = row.words
 
