@@ -254,8 +254,11 @@ defmodule BoidsExamples.Scenes.Words do
       far =
         min(
           case lookup.(:hawk) do
-            {:ok, %{pos: at, data: {:hunts, _heading}}} -> distance(pos, area, at) - @kinds[kind].radius
-            _ -> 1.0e9
+            {:ok, %{pos: at, data: {mode, _heading}}} when mode in [:hunts, :follows] ->
+              distance(pos, area, at) - @kinds[kind].radius
+
+            _ ->
+              1.0e9
           end,
           case lookup.(:hand) do
             {:ok, %{pos: at}} -> distance(pos, area, at) - @hand
@@ -293,6 +296,14 @@ defmodule BoidsExamples.Scenes.Words do
     when the block has a way around it. When it is out of the view, and
     cannot reach its place of rest (on a phone, the blocks divide the
     page), it goes to the side of that place at once, out of the view.
+
+    The cursor (`{:cursor, Point}`, a mouse that moves, or a tap on a
+    phone) wakes the hawk: it follows the cursor (the rule `arrive`), and
+    the words near it fly, as from a hawk that hunts. A cursor in a
+    block, or on the other side of a block with no way around it, changes
+    nothing. With no move of the cursor for 3 seconds, or `:autopilot`
+    (the cursor left the page, or is on the table of the rules), the
+    hawk flies on its own again.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Scenes.Blocks
@@ -301,6 +312,9 @@ defmodule BoidsExamples.Scenes.Words do
     # second of rest gives (a rest of 30 s).
     @use 2.0
     @gain 1 / 3
+    # The seconds with no move of the cursor before the hawk flies on its
+    # own again.
+    @idle 3.0
 
     @impl true
     def init(%{words: words, box: box, view: view, energy: energy} = args) do
@@ -315,7 +329,8 @@ defmodule BoidsExamples.Scenes.Words do
         rest: nil,
         prey: nil,
         chase: 0.0,
-        blocks: blocks
+        blocks: blocks,
+        cursor: nil
       }
 
       rest = rest(state, nil)
@@ -350,6 +365,9 @@ defmodule BoidsExamples.Scenes.Words do
     defp steer(%{pos: pos, rules: now, state: %{blocks: blocks} = state} = boid, lookup) do
       goal =
         case state.mode do
+          :follows ->
+            [{:arrive, 6.0, %{target: Blocks.route(blocks, pos, state.cursor.at), slow_radius: 6.0}}]
+
           :rests ->
             [{:arrive, 1.0, %{target: Blocks.route(blocks, pos, state.rest), slow_radius: 6.0}}]
 
@@ -385,14 +403,19 @@ defmodule BoidsExamples.Scenes.Words do
       energy =
         cond do
           mode == :rests -> min(energy + @gain * dt, 10.0)
+          mode == :follows -> energy
           near?(lookup, boid, 20) -> max(energy - @use * dt, 0.0)
           true -> energy
         end
 
-      boid = %{boid | state: %{state | energy: energy, chase: state.chase + dt}}
+      cursor = state.cursor && %{state.cursor | idle: state.cursor.idle + dt}
+      boid = %{boid | state: %{state | energy: energy, chase: state.chase + dt, cursor: cursor}}
 
       boid =
         cond do
+          # Autopilot: the hawk flies on its own again.
+          mode == :follows and cursor.idle >= @idle -> auto(boid, lookup)
+          mode == :follows -> boid
           mode == :hunts and energy <= 0.0 -> to(boid, :rests, 8.0)
           mode == :rests and energy >= 10.0 -> hunt(boid, lookup)
           mode == :hunts and (boid.state.chase > 2.0 or near?(lookup, boid, 2.5)) -> hunt(boid, lookup)
@@ -400,6 +423,12 @@ defmodule BoidsExamples.Scenes.Words do
         end
 
       {:ok, boid |> jump() |> steer(lookup)}
+    end
+
+    # The end of a follow: a hunt with energy, else a rest.
+    defp auto(%{state: state} = boid, lookup) do
+      boid = %{boid | state: %{state | cursor: nil, chase: 0.0}}
+      if state.energy > 0, do: hunt(boid, lookup), else: to(boid, :rests, 8.0)
     end
 
     # The page shows another part of the page: the hawk stays in it.
@@ -412,6 +441,27 @@ defmodule BoidsExamples.Scenes.Words do
       state = %{state | view: {top, bottom}}
       {:noreply, %{boid | state: %{state | rest: rest(state, pos)}}}
     end
+
+    # The cursor moves: the hawk follows it, if it can reach it.
+    def handle_cast({:cursor, point}, %{pos: pos, state: %{blocks: blocks} = state} = boid) do
+      cond do
+        Blocks.inside?(blocks, point) or not Blocks.reachable?(blocks, pos, point) ->
+          {:noreply, boid}
+
+        state.mode == :follows ->
+          {:noreply, %{boid | state: %{state | cursor: %{at: point, idle: 0.0}}}}
+
+        true ->
+          boid = %{boid | state: %{state | cursor: %{at: point, idle: 0.0}}}
+          {:noreply, to(boid, :follows, 24.0)}
+      end
+    end
+
+    # The cursor left the page, or is on the table of the rules.
+    def handle_cast(:autopilot, %{state: %{cursor: %{} = cursor} = state} = boid),
+      do: {:noreply, %{boid | state: %{state | cursor: %{cursor | idle: @idle}}}}
+
+    def handle_cast(:autopilot, boid), do: {:noreply, boid}
 
     # The data of the hawk tells its mode and its heading to the words and
     # to the page. A hawk that stands keeps its heading.
@@ -457,14 +507,17 @@ defmodule BoidsExamples.Scenes.Words do
       end
     end
 
+    # A hawk that follows the cursor has more force: it stops at the cursor.
     defp to(%{state: state} = boid, mode, speed) do
-      %{:boids_boid.update(boid, %{max_speed: speed}) | state: %{state | mode: mode}}
+      force = if mode == :follows, do: 60.0, else: 25.0
+      %{:boids_boid.update(boid, %{max_speed: speed, max_force: force}) | state: %{state | mode: mode}}
     end
 
     # Out of the view, with a place of rest on the other side of a block
     # with no way around it: the hawk goes to that side at once, to a point
     # out of the view.
     defp jump(%{state: %{blocks: []}} = boid), do: boid
+    defp jump(%{state: %{mode: :follows}} = boid), do: boid
 
     defp jump(
            %{pos: {_x, y} = pos, state: %{blocks: blocks, rest: rest, view: {top, bottom}, box: {_w, height}}} = boid
@@ -800,7 +853,7 @@ defmodule BoidsExamples.Scenes.Words do
   def look(_scene, %{id: {:word, index}, vel: vel}), do: {0, BoidsExamples.Scene.angle(vel), index}
   def look(_scene, %{id: {:demo, index}, vel: vel}), do: {0, BoidsExamples.Scene.angle(vel), index}
   def look(_scene, %{id: :mark, vel: vel}), do: {3, BoidsExamples.Scene.angle(vel), 0}
-  def look(_scene, %{group: :hawks, data: {mode, heading}}), do: {1, heading, if(mode == :hunts, do: 1, else: 0)}
+  def look(_scene, %{group: :hawks, data: {mode, heading}}), do: {1, heading, if(mode == :rests, do: 0, else: 1)}
   def look(_scene, _row), do: {2, 0, 0}
 
   # The header has the groups of the rows whose target can be the pointer.
@@ -819,6 +872,8 @@ defmodule BoidsExamples.Scenes.Words do
   end
 
   @impl true
+  # A touch scares the words near it, and the hawk flies to its point: on
+  # a phone, a tap is the only cursor.
   def input(%{space: space, box: {width, height}}, %{"scare" => [x, y]}) when is_number(x) and is_number(y) do
     point = {min(max(x, 0), width), min(max(y, 0), height)}
 
@@ -832,6 +887,8 @@ defmodule BoidsExamples.Scenes.Words do
           _ -> :ok
         end
     end
+
+    tell(space, :hawk, {:cursor, point})
   end
 
   def input(%{space: space, box: {_width, height}} = scene, %{"sections" => _} = message) do
@@ -856,6 +913,13 @@ defmodule BoidsExamples.Scenes.Words do
   end
 
   def input(%{space: space}, %{"aim" => :null}), do: tell(space, :demo, {:aim, nil})
+
+  # The cursor out of the table of the rules: the hawk follows it.
+  def input(%{space: space, box: {width, height}}, %{"cursor" => [x, y]})
+      when is_number(x) and is_number(y) and x >= 0 and x <= width and y >= 0 and y <= height,
+      do: tell(space, :hawk, {:cursor, {x, y}})
+
+  def input(%{space: space}, %{"cursor" => :null}), do: tell(space, :hawk, :autopilot)
 
   def input(_scene, _message), do: :ok
 

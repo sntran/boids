@@ -35,6 +35,13 @@
 //   finger that goes up, sends the point with "away": true (the words
 //   flee or evade), and the finger then {"aim": null}, as the mouse that
 //   leaves the row. A short tap keeps the point for 1.5 seconds first.
+// - The hawk does not fly in the blocks: the definition has the
+//   rectangle of each block of code and of the table of the rules.
+// - The mouse that moves on the page, out of the blocks, sends
+//   {"cursor": [X, Y]} at most once for each moment: the hawk follows
+//   it. In a block, or out of the window: {"cursor": null}, and the hawk
+//   flies on its own again (also after 3 seconds with no move). On a
+//   phone, a tap (the scare) sends the hawk to its point.
 // - With no scene, the words are at their places: the page is a normal
 //   page. When all the scenes of the site are in use, the page does not
 //   wait in the line of the server: it asks again each 30 seconds, while
@@ -160,7 +167,7 @@
     });
     // The blocks where the hawk does not fly: each block of code, and the
     // table of the rules.
-    var closed = Array.prototype.map.call(field.querySelectorAll('.doc pre, [data-flock="rules"]'), function (element) {
+    var rects = closed.map(function (element) {
       var r = element.getBoundingClientRect();
       return [round(r.left - origin.left), round(r.top - origin.top), round(r.right - origin.left), round(r.bottom - origin.top)];
     });
@@ -168,7 +175,7 @@
       box: box,
       words: words.map(function (one) { return [one.x, one.y, one.w, one.h, one.group, one.kind, one.section]; }),
       rules: rows.map(function (row) { return [row.group, row.names, row.rect]; }),
-      blocks: closed
+      blocks: rects
     });
     var changed = next !== definition;
     definition = next;
@@ -428,6 +435,8 @@
   function end() {
     running = false;
     aim = null;
+    cursor = null;
+    follows = false;
     field.classList.remove("live");
     clearTimeout(retry);
     if (scene) { scene.send({ scene: null }); }
@@ -504,24 +513,51 @@
     aim = null;
   }
 
+  // The cursor for the hawk: a point that the page did not send yet, and
+  // true while the hawk follows the cursor.
+  var cursor = null;
+  var follows = false;
+  var closed = Array.prototype.slice.call(field.querySelectorAll('.doc pre, [data-flock="rules"]'));
+
+  // True when a point of the screen is in a block of code or in the table
+  // of the rules.
+  function inBlock(x, y) {
+    return closed.some(function (element) {
+      var r = element.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+  }
+
+  function cursorEnd() {
+    if (follows) { scene.send({ cursor: null }); }
+    follows = false;
+    cursor = null;
+  }
+
   // At each moment of the scene: the new point of the pointer, or the same
-  // point again each second while the pointer stays on the row.
+  // point again each second while the pointer stays on the row, and the
+  // new point of the cursor.
   function tellPointer(now) {
     if (aim && (aim.fresh || now - aim.sent > 1000) && scene.send({ aim: [aim.group, aim.point[0], aim.point[1]] })) {
       aim.fresh = false;
       aim.sent = now;
     }
+    if (cursor && scene.send({ cursor: cursor })) { cursor = null; }
   }
 
-  // The mouse: on a row with a target, its point is the target.
+  // The mouse: on a row with a target, its point is the target. On the
+  // page out of the blocks, the hawk follows it.
   document.addEventListener("pointermove", function (event) {
     if (!running || event.pointerType === "touch") { return; }
     var group = aimRow(event.clientX, event.clientY);
     if (group !== null) { aimAt(group, units(event)); } else { aimEnd(false); }
+    var r = field.getBoundingClientRect();
+    var onPage = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+    if (onPage && !inBlock(event.clientX, event.clientY)) { cursor = units(event); follows = true; } else { cursorEnd(); }
   });
   // The mouse leaves the window.
   document.addEventListener("pointerout", function (event) {
-    if (!event.relatedTarget && event.pointerType !== "touch") { aimEnd(false); }
+    if (!event.relatedTarget && event.pointerType !== "touch") { aimEnd(false); cursorEnd(); }
   });
 
   // A finger on a row with a target: its point is the target while it
@@ -571,6 +607,8 @@
       return;
     }
     if (row) { scene.send({ demo: Number(row.getAttribute("data-row")) }); return; }
+    // A block of code, and the head of the table, have no words that fly.
+    if (event.target.closest('.doc pre, [data-flock="rules"] thead')) { return; }
     var rect = field.getBoundingClientRect();
     var x = event.clientX - rect.left, y = event.clientY - rect.top;
     if (scene.send({ scare: [Math.round(x / UNIT * 10) / 10, Math.round(y / UNIT * 10) / 10] })) {

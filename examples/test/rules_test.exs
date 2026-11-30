@@ -902,6 +902,131 @@ defmodule BoidsExamples.RulesTest do
     end
   end
 
+  describe "the hawk follows the cursor" do
+    defp hawk(scene) do
+      {:ok, %{pos: pos, data: {mode, _heading}}} = :boids.lookup(scene.space, :hawk)
+      {pos, mode}
+    end
+
+    defp cursor(scene, {x, y}), do: Words.input(scene, %{"cursor" => [x, y]})
+
+    # The y of the lines of the page on the side of the block where the
+    # hawk is.
+    defp side(scene), do: if(elem(elem(hawk(scene), 0), 1) < 20, do: 10, else: 62)
+
+    test "the cursor wakes the hawk, and the hawk comes to it" do
+      scene = start(hawk_page([]))
+      assert {_pos, :rests} = hawk(scene)
+      point = {60, side(scene)}
+
+      for _ <- 1..50 do
+        :ok = cursor(scene, point)
+        Process.sleep(100)
+      end
+
+      {pos, mode} = hawk(scene)
+      assert mode == :follows
+      assert :boids_vec.dist(pos, point) < 2.0
+    end
+
+    test "a cursor that moves is followed" do
+      scene = start(hawk_page([]))
+      y = side(scene)
+
+      for _ <- 1..50 do
+        :ok = cursor(scene, {20, y})
+        Process.sleep(100)
+      end
+
+      # The cursor moves along a line of the page at 8 units a second.
+      track =
+        for step <- 0..39 do
+          point = {20 + step * 0.8, y}
+          :ok = cursor(scene, point)
+          Process.sleep(100)
+          {pos, _mode} = hawk(scene)
+          :boids_vec.dist(pos, point)
+        end
+
+      assert Enum.max(Enum.take(track, -10)) < 4.0
+    end
+
+    test "with no move of the cursor for 3 seconds, the hawk flies on its own again" do
+      scene = start(hawk_page([]))
+      point = {60, side(scene)}
+
+      for _ <- 1..20 do
+        :ok = cursor(scene, point)
+        Process.sleep(100)
+      end
+
+      assert {_pos, :follows} = hawk(scene)
+      Process.sleep(2500)
+      assert {_pos, :follows} = hawk(scene)
+      assert within(1500, fn -> elem(hawk(scene), 1) != :follows end)
+      # It leaves the last point of the cursor.
+      assert within(6000, fn -> :boids_vec.dist(elem(hawk(scene), 0), point) > 8 end)
+    end
+
+    test "a cursor that leaves the page gives the autopilot at once" do
+      scene = start(hawk_page([]))
+      :ok = cursor(scene, {60, 10})
+      assert within(500, fn -> elem(hawk(scene), 1) == :follows end)
+      :ok = Words.input(scene, %{"cursor" => :null})
+      assert within(500, fn -> elem(hawk(scene), 1) != :follows end)
+    end
+
+    for {name, options} <- [{"on a computer", [table: true]}, {"on a phone", [phone: true, table: true]}] do
+      @options options
+      test "a cursor in the table of the rules does not take the hawk into the table, #{name}" do
+        definition = hawk_page(@options)
+        [[x0, y0, x1, y1] = block] = definition["blocks"]
+        scene = start(definition)
+
+        track =
+          for _ <- 1..30 do
+            :ok = cursor(scene, {(x0 + x1) / 2, (y0 + y1) / 2})
+            Process.sleep(100)
+            hawk(scene)
+          end
+
+        assert Enum.all?(track, fn {_pos, mode} -> mode != :follows end)
+
+        # A cursor at the edge of the table: the hawk stops out of it.
+        track =
+          for _ <- 1..30 do
+            :ok = cursor(scene, {(x0 + x1) / 2, y0 - 1})
+            Process.sleep(100)
+            hawk(scene)
+          end
+
+        assert Enum.all?(track, fn {pos, _mode} -> not in_rect?(pos, block) end)
+      end
+    end
+
+    test "a bad cursor changes nothing" do
+      scene = start(hawk_page([]))
+
+      for message <- [["x", 10], [10], [-1, 10], [10, 5000], [200, 10], "all"] do
+        :ok = Words.input(scene, %{"cursor" => message})
+      end
+
+      Process.sleep(300)
+      assert {_pos, :rests} = hawk(scene)
+    end
+
+    test "a tap on a phone scares the words near it, and the hawk flies to its point" do
+      definition = hawk_page(phone: true)
+      scene = start(definition)
+      {{_x, y}, :rests} = hawk(scene)
+      # A point on the side of the block where the hawk is.
+      point = if y < 20, do: {24, 10}, else: {24, 62}
+      :ok = Words.input(scene, %{"scare" => Tuple.to_list(point)})
+      assert within(500, fn -> elem(hawk(scene), 1) == :follows end)
+      assert within(3000, fn -> :boids_vec.dist(elem(hawk(scene), 0), point) < 2.0 end)
+    end
+  end
+
   # True when the test is true in the time, at most.
   defp within(ms, test), do: Enum.any?(1..div(ms, 20), fn _ -> test.() or (Process.sleep(20) && false) end)
 end
