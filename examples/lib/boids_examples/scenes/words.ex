@@ -1,14 +1,15 @@
 defmodule BoidsExamples.Scenes.Words do
   @moduledoc """
-  The scene of the home page: all the text of the page, but the
-  navigation, is boids, and a hawk hunts them. Each kind of text has its
-  behavior, and shows another part of the library.
+  The scene of the home page (the README, `BoidsExamples.Docs`): all the
+  text of the page, but the navigation and the tables, is boids, and a
+  hawk hunts them. Each kind of text has its behavior, and shows another
+  part of the library.
 
   | Kind | When the danger comes near | What it shows |
   |---|---|---|
-  | `title` (`h1`, `h2`) | Heavy: slow, it flies only when the danger is very near, and it goes back first. | `max_speed`, the weight of a rule |
+  | `title` (a heading) | Heavy: slow, it flies only when the danger is very near, and it goes back first. | `max_speed`, the weight of a rule |
   | `prose` (`p`, the footer) | A flock for each sentence. | `separation`, `alignment` and `cohesion` in a group |
-  | `note` (`h3` and its text) | The first word of the title leads. Each other word has a relation to it, and keeps its place in the note near it: the note flies as a group. | a relation, a rule that is a function (`Word.near/3`) |
+  | `note` (an item of a list) | The first word of the note leads. Each other word has a relation to it, and keeps its place in the note near it: the note flies as a group. | a relation, a rule that is a function (`Word.near/3`) |
   | `code` (a line of `pre`) | A chain: the first token leads, and each token follows the token before it (the rule `leader`), as a train. It goes back to its line in the order of the line. | relations as a graph (`boids:relate/4`) |
 
   The page measures the place of each word, and sends the places as the
@@ -47,8 +48,14 @@ defmodule BoidsExamples.Scenes.Words do
   """
   @behaviour BoidsExamples.Scene
 
-  # The most words of a page, and the most boids of words at one time.
-  @most_words 600
+  # The most words of a page, the longest side of a page, the most
+  # sections and groups of a page, and the most boids of words at one
+  # time. The home page is the README: about 900 words in 40 sections,
+  # and 650 units long on a phone.
+  @most_words 3000
+  @longest 5000
+  @most_sections 1000
+  @most_groups 10_000
   @most_boids 240
   @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "code" => :code}
 
@@ -499,8 +506,8 @@ defmodule BoidsExamples.Scenes.Words do
 
   defp box([width, height]) when is_number(width) and is_number(height) do
     check(
-      width >= 10 and width <= 1000 and height >= 10 and height <= 1000,
-      "The sides of the page are from 10 to 1000."
+      width >= 10 and width <= @longest and height >= 10 and height <= @longest,
+      "The sides of the page are from 10 to #{@longest}."
     )
 
     {width, height}
@@ -518,8 +525,8 @@ defmodule BoidsExamples.Scenes.Words do
       "The size of each word is more than 0, and less than the box."
     )
 
-    check(group >= 0 and group < 1000, "A group is a number from 0 to 999.")
-    check(section >= 0 and section < 200, "A section is a number from 0 to 199.")
+    check(group >= 0 and group < @most_groups, "A group is a number from 0 to #{@most_groups - 1}.")
+    check(section >= 0 and section < @most_sections, "A section is a number from 0 to #{@most_sections - 1}.")
     check(Map.has_key?(@kinds, kind), "A kind is one of: #{Enum.join(Map.keys(@kinds), ", ")}.")
     %{place: {x, y}, size: {w, h}, group: group, kind: @kinds[kind], section: section}
   end

@@ -38,8 +38,13 @@ defmodule BoidsExamples.Socket do
     name = :cowboy_req.binding(:scene, request)
     # The page sends a ping each 10 seconds. Cowboy checks the idle time in
     # 10 steps, so a socket closes 27 to 30 seconds after its last message.
-    {:cowboy_websocket, request, name, %{idle_timeout: 27_000, max_frame_size: 32_768}}
+    {:cowboy_websocket, request, name, %{idle_timeout: 27_000, max_frame_size: max_frame(name)}}
   end
+
+  # The largest message of a page. The definition of the words of the home
+  # page (the README) has a place for each word: about 40 KB.
+  defp max_frame("words"), do: 262_144
+  defp max_frame(_name), do: 32_768
 
   @impl true
   def websocket_init(name) do

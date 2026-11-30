@@ -1,7 +1,9 @@
 defmodule BoidsExamples.Application do
   @moduledoc """
-  The site of boids: the pages of `priv/`, and one WebSocket for each
-  scene that a visitor sees. The server listens on `PORT` (default 4000).
+  The site of boids: the README and the pages of `docs/`
+  (`BoidsExamples.Docs`), the showcases (`BoidsExamples.Showcase`), the
+  playground, and one WebSocket for each scene that a visitor sees. The
+  server listens on `PORT` (default 4000).
   """
   use Application
 
@@ -13,8 +15,11 @@ defmodule BoidsExamples.Application do
       :cowboy_router.compile([
         {:_,
          [
-           # The pages of priv/ get the base path of the VM (BoidsExamples.Page).
-           {"/", BoidsExamples.Page, "index.html"},
+           # Each page gets the base path of the VM (BoidsExamples.Page).
+           # The README and the pages of docs/ (BoidsExamples.Docs).
+           {"/", BoidsExamples.Docs, :home},
+           {"/docs", BoidsExamples.Docs, :index},
+           {"/docs/:page", BoidsExamples.Docs, :page},
            {"/showcases", BoidsExamples.Showcase, :index},
            {"/showcases/:game", BoidsExamples.Showcase, []},
            # The addresses of the first version of the site.

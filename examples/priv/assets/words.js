@@ -1,10 +1,10 @@
-// The home page: all its text, but the navigation, is the boids of the
-// scene "words" (lib/boids_examples/scenes/words.ex), and a hawk hunts
-// them.
+// The home page (the README): all its text, but the navigation and the
+// tables, is the boids of the scene "words"
+// (lib/boids_examples/scenes/words.ex), and a hawk hunts them.
 //
 // - Each part of the page with `data-flock` is a section, with a kind:
 //   "title" (a group), "prose" (a group for each sentence), "note" (a
-//   group: the title leads, the words follow) or "code" (a group for
+//   group: the first word leads, the words follow) or "code" (a group for
 //   each line: a chain). The page puts each word or token in a span
 //   (class "w"), so the text stays text, with its font and its color.
 // - After the fonts, the page measures the place of each word, and sends

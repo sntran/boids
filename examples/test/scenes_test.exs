@@ -303,7 +303,7 @@ defmodule BoidsExamples.ScenesTest do
         text
       end
 
-      many = for index <- 1..601, do: [rem(index, 100) + 1, 10, 2, 2, 0, "prose", 0]
+      many = for index <- 1..3001, do: [rem(index, 100) + 1, 10, 2, 2, 0, "prose", 0]
 
       word = fn changes ->
         %{
@@ -315,15 +315,16 @@ defmodule BoidsExamples.ScenesTest do
         }
       end
 
-      assert bad.(%{"box" => [130, 40], "words" => many}) =~ "600 words at most, and this one has 601"
+      assert bad.(%{"box" => [130, 40], "words" => many}) =~ "3000 words at most, and this one has 3001"
       assert bad.(home_page(%{"words" => []})) =~ "no word"
       assert bad.(home_page(%{"box" => [5, 40]})) =~ "sides of the page"
+      assert bad.(home_page(%{"box" => [130, 5001]})) =~ "sides of the page are from 10 to 5000"
       assert bad.(home_page(%{"box" => "large"})) =~ "box is"
       assert bad.(home_page(word.(%{0 => 200}))) =~ "center of each word is in the box"
       assert bad.(home_page(word.(%{2 => 0}))) =~ "size of each word"
-      assert bad.(home_page(word.(%{4 => 1000}))) =~ "group is a number"
+      assert bad.(home_page(word.(%{4 => 10_000}))) =~ "group is a number"
       assert bad.(home_page(word.(%{5 => "poem"}))) =~ "A kind is one of"
-      assert bad.(home_page(word.(%{6 => 200}))) =~ "section is a number"
+      assert bad.(home_page(word.(%{6 => 1000}))) =~ "section is a number"
       assert bad.(home_page(word.(%{4 => "lead"}))) =~ "A word is"
       assert bad.(home_page(%{"sections" => "all"})) =~ "sections are a list"
       assert bad.(home_page(%{"view" => [50, 10]})) =~ "view is"
@@ -534,6 +535,29 @@ defmodule BoidsExamples.ScenesTest do
       assert Enum.any?(1..20, fn _ -> moments(home) > 0 or (Process.sleep(100) && false) end)
       refute_received {:page, ^home, %{"wait" => _}}
     end
+  end
+
+  # The definition of the home page (the README) has a place for each of
+  # its words: about 900 words, more than the largest message of a game.
+  test "the home page can send the places of 1,200 words (more than 32 KB), and a game cannot send 32 KB" do
+    assert no_scenes()
+
+    words =
+      for index <- 0..1199,
+          do: [rem(index, 100) + 1.25, 10 + div(index, 100) * 4.25, 2.5, 2.25, div(index, 10), "prose", div(index, 100)]
+
+    definition = %{"box" => [130, 80], "words" => words, "sections" => [0, 1], "hawk" => false}
+    assert byte_size(IO.iodata_to_binary(:json.encode(%{scene: definition}))) > 32_768
+    home = page("/ws/words")
+    send(home, {:send, %{scene: definition}})
+    assert_receive {:page, ^home, %{"start" => %{"most" => _}}}, 5000
+    send(home, {:send, %{bye: true}})
+    assert_receive {:closed, ^home}, 2000
+
+    game = page("/ws/playground")
+    send(game, {:send, %{scene: %{"kinds" => [@hawks], "note" => String.duplicate("x", 33_000)}}})
+    assert_receive {:closed, ^game}, 2000
+    assert no_scenes()
   end
 
   # A page of the playground with a scene of one boid.

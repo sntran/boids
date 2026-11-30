@@ -2,19 +2,19 @@ defmodule BoidsExamples.PageTest do
   # The pages with the base path of the VM, for the static site of
   # beam.com --page (BoidsExamples.Page).
   use ExUnit.Case, async: true
-  alias BoidsExamples.Page
+  alias BoidsExamples.{Docs, Page}
 
   test "with no base path, a page does not change" do
-    page = File.read!(Path.join(:code.priv_dir(:boids_examples), "index.html"))
+    page = Docs.html(:home)
     assert Page.html(page, "") == page
   end
 
   test "the base path goes before each address of the site, and not before another address" do
-    page = File.read!(Path.join(:code.priv_dir(:boids_examples), "index.html"))
-    html = Page.html(page, "/boids/app")
+    html = Page.html(Docs.html(:home), "/boids/app")
     assert html =~ ~s(href="/boids/app/assets/site.css")
     assert html =~ ~s(src="/boids/app/assets/scene.js")
-    assert html =~ ~s(href="/boids/app/showcases")
+    assert html =~ ~s(href="/boids/app/examples")
+    assert html =~ ~s(href="/boids/app/docs/boid")
     # Each address of the site has the prefix.
     refute html =~ ~r/(href|src|action)="\/(?!boids\/app\/|\/)/
     # An address of another site, and an address with no scheme, do not change.
@@ -25,11 +25,15 @@ defmodule BoidsExamples.PageTest do
     assert Page.html(~s(<form action="/go">), "/x") == ~s(<form action="/x/go">)
   end
 
-  test "each page of a game gets the base path" do
-    for module <- BoidsExamples.Game.all() do
-      html = Page.html(module.page(), "/boids/app")
-      assert html =~ ~s(src="/boids/app/assets/scene.js"), inspect(module)
-      refute html =~ ~r/(href|src|action)="\/(?!boids\/app\/|\/)/, inspect(module)
+  test "each page of the documentation and of a game gets the base path" do
+    pages =
+      [Docs.html(:index) | Enum.map(Docs.names(), &Docs.html/1)] ++ Enum.map(BoidsExamples.Game.all(), & &1.page())
+
+    for page <- pages do
+      html = Page.html(page, "/boids/app")
+      [title] = Regex.run(~r/<title>.*<\/title>/, html)
+      assert html =~ ~s(href="/boids/app/assets/site.css"), title
+      refute html =~ ~r/(href|src|action)="\/(?!boids\/app\/|\/)/, title
     end
   end
 end
