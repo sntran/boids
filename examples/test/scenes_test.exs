@@ -153,8 +153,9 @@ defmodule BoidsExamples.ScenesTest do
       assert {:ok, %{data: {:rests, _heading}}} = :boids.lookup(space, :hawk)
 
       # The hawk rests 2 seconds, then it hunts. A word near a hawk that
-      # hunts flies.
-      assert within(10_000, fn ->
+      # hunts flies. Alone, this takes about 8.5 seconds; with the other
+      # tests, more.
+      assert within(20_000, fn ->
                case :boids.lookup(space, :hawk) do
                  {:ok, %{pos: at, data: {:hunts, _heading}}} ->
                    distances = away(space, places)
