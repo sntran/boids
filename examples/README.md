@@ -198,7 +198,7 @@ A page tells `Boids.scene` what it needs:
 | `scene.toWorld(event)` | The point of the world under a click or a touch. |
 | `scene.direction("left")` | The direction of the world for a direction of the screen. |
 | `beneath`, `above` | Drawings of the page under and over the boids, in pixels of the world. Their last argument is the view: `view.upright(x, y, draw)` draws at a point with no turn. |
-| `shapes: {name: draw}` | Shapes of the page. The scene draws a boid of a kind with such a shape with `draw(ctx, boid, size, c, now, view)`: the canvas is at the point of the boid and not turned, `boid.angle` is its direction, `boid.size` its size in the moment, and `size` the size of its kind in pixels. |
+| `shapes: {name: draw}` | Shapes of the page. The scene draws a boid of a kind with such a shape with `draw(ctx, boid, size, c, now, view)`: the canvas is at the point of the boid and not turned, `boid.angle` is its direction, `boid.size` its size in the moment, and `size` the size of its kind in pixels. Rock Patrol draws its ship and the pieces of the ship. |
 | `turn: "down"`, `turn: false` | The +x of the world is down on the screen, or no turn. |
 | `crop: {shape, follow}` | No turn: the field shows all the height of the world and a part of its width, and follows the boids of these kinds. |
 
@@ -259,7 +259,13 @@ a merge. A merge to `main` deploys the site.
   ([`lib/boids_examples/scene.ex`](lib/boids_examples/scene.ex)). The scenes are
   in their folders.
 - The game is the example of the library for a boid with a module of
-  its own: see [`rock_patrol.ex`](rock_patrol/rock_patrol.ex).
+  its own: see [`rock_patrol.ex`](rock_patrol/rock_patrol.ex). Each hit
+  takes one part of the shield of the ship, and the page shows more
+  damage. The last hit blows up the ship: it starts its pieces, which are
+  boids with a life of 1 to 2 seconds, as a rock starts smaller rocks.
+  For 3 seconds, the ship is a wreck: a boid in the group `wreck`, which
+  no drone hunts and no bolt hits. Then a new ship comes at a place with
+  no rock near it.
 - Long Flight is the example for rules as data:
   [`long_flight.ex`](long_flight/long_flight.ex). The deck of the person
   is the list of the rules of each bird, and the order of the list is

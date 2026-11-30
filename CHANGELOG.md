@@ -297,6 +297,7 @@ loads as before.
   computer and on Cloudflare Workers. The tests of the examples start
   each game with the library of the same commit.
   - Rock Patrol: a ship in a field of rocks, and drones that hunt it and shoot at it.
+    Each hit damages the ship, and the last hit blows it up into pieces that are boids.
   - Long Flight: the rules of a flock are the cards of the person.
   - Last Seen: a thief in a market crowd, and police who know only what the witnesses saw.
   - Flock Lab: puzzles that teach programming to kids with rule blocks, and show
