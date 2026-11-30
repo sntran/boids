@@ -48,6 +48,13 @@ canvas { display: block; width: 100%; height: auto; }
   position: absolute; left: 10px; top: 10px; font-family: var(--data); font-size: 0.72rem; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 2px 8px;
 }
+/* A text on the field while the page has no scene (scene.js): the page
+   waits for a free scene, or has no connection. */
+.notice {
+  position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(84%, 420px);
+  padding: 10px 14px; text-align: center; font-size: 0.92rem; line-height: 1.45; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px;
+}
 .strip { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; min-height: 44px; }
 .readings { display: flex; flex-wrap: wrap; gap: 14px 28px; }
 .reading { display: flex; flex-direction: column; gap: 2px; }

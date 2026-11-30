@@ -960,33 +960,111 @@
       return false;
     }
 
+    // The life of the socket. The page has a socket, and so a scene on the
+    // server, only while the visitor sees the page. When the visitor leaves
+    // the page or hides it, the page sends "bye" and closes its socket: the
+    // server stops the scene at once, and the limit of the scenes counts it
+    // no more. When the visitor comes back, the page connects again, and a
+    // new scene starts. When all the scenes are in use, the page is in the
+    // line of the server, and the server starts its scene when one is free.
+    var away = false;      // the page is hidden or left: it has no socket
+    var back = false;      // the next scene is a scene again
+    var timer = null;      // the next try to connect
+
+    // A text on the field while the page has no scene.
+    var notice = document.createElement("div");
+    notice.className = "notice";
+    notice.setAttribute("role", "status");
+    notice.hidden = true;
+    field.appendChild(notice);
+    function tell(text) { notice.textContent = text || ""; notice.hidden = !text; }
+
+    function later(ms) { clearTimeout(timer); timer = setTimeout(connect, ms); }
+
     function connect() {
+      clearTimeout(timer);
+      if (away || socket) { return; }
       var scheme = location.protocol === "https:" ? "wss://" : "ws://";
       note("Connecting");
-      socket = new WebSocket(scheme + location.host + "/ws/" + options.name);
-      socket.onopen = function () {
+      var ws = socket = new WebSocket(scheme + location.host + "/ws/" + options.name);
+      ws.onopen = function () {
+        // The visitor left the page while the socket connected.
+        if (ws !== socket) { bye(ws); return; }
         tries = 0;
+        tell("");
         note("Connected");
         if (options.onOpen) { options.onOpen(); }
       };
-      socket.onmessage = function (event) {
+      ws.onmessage = function (event) {
+        if (ws !== socket) { return; }
         var message = JSON.parse(event.data);
-        if (message.start) { start(message.start); }
+        if (message.start) {
+          start(message.start);
+          tell("");
+          if (back) {
+            back = false;
+            note("The scene started again");
+            setTimeout(function () { if (options.source && options.source.textContent === "The scene started again") { note("Live"); } }, 5000);
+          }
+        }
         if (message.m && !paused) { take(message.m); }
+        if (message.wait) {
+          note("Waiting");
+          tell(message.wait);
+        }
         if (message.error) {
           note("No scene");
           if (options.onError) { options.onError(message.error); }
         }
       };
-      socket.onclose = function () {
-        // Try again 3 times, then wait for the visitor.
-        if (tries < 3) { tries++; note("Connecting again"); setTimeout(connect, 1500 * tries); } else { note("No connection to the server"); }
+      ws.onclose = function () {
+        if (ws !== socket) { return; }
+        socket = null;
+        // Try again 3 times, then each 10 seconds while the page shows.
+        if (tries < 3) { tries++; note("Connecting again"); later(1500 * tries); } else {
+          note("No connection");
+          tell("No connection to the server. The page tries again each 10 seconds.");
+          later(10000);
+        }
       };
     }
 
-    // The server closes a connection that sends nothing for 2 minutes.
-    setInterval(function () { send({ping: 1}); }, 30000);
-    connect();
+    function bye(ws) {
+      if (ws.readyState === 1) { ws.send(JSON.stringify({bye: true})); ws.close(1000, "bye"); }
+    }
+
+    // The visitor leaves the page or hides it. A socket that connects
+    // closes when it opens.
+    function leave() {
+      clearTimeout(timer);
+      if (away) { return; }
+      away = true;
+      var ws = socket;
+      socket = null;
+      if (ws) { bye(ws); }
+      note("Stopped");
+    }
+
+    // The visitor comes back: from the back-forward cache of the browser,
+    // or to a page that shows again.
+    function come() {
+      if (!away) { return; }
+      away = false;
+      back = run !== null;
+      tries = 0;
+      connect();
+    }
+
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", function (event) { if (event.persisted) { come(); } });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") { leave(); } else { come(); }
+    });
+
+    // The server closes a connection that sends nothing for 27 to 30 seconds.
+    setInterval(function () { send({ping: 1}); }, 10000);
+    // A page that opens hidden (a tab in the background) connects when it shows.
+    if (document.visibilityState === "hidden") { away = true; note("Stopped"); } else { connect(); }
     requestAnimationFrame(draw);
 
     var self = {
