@@ -315,6 +315,12 @@ loads as before.
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
   each page on a phone runs in CI (`examples/phone.js`).
+- A scene of the site keeps its place in the limit of the scenes only
+  while its visitor sees the page. The page stops its scene when the
+  visitor leaves the page or hides it, and starts a new scene when the
+  visitor comes back. The scene of a page that is gone stops in 30
+  seconds at most. A visitor above the limit waits in a line, and gets
+  a scene when a scene stops.
 - The examples draw animals (birds, sheep, dogs, wolves, fish, deer,
   foxes, bees, beetles, ants, ducks, fireflies and people) on a ground
   of grass, water, sand, a floor or night.
