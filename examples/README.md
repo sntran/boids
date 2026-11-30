@@ -1,11 +1,15 @@
 # The examples of boids
 
 Games made with the library, and a site that shows them: a home page
-whose text is boids, 14 games in `/showcases`, and a playground. The
-site runs at <https://boids.mkfifo.workers.dev>. Each thing that moves
-in a game is a boid: one Erlang process with the behavior `gen_boid`.
-The site is one Cowboy app, and each boid on a page is a process of its
-VM.
+whose text is boids (the README of the library), the pages of `docs/`,
+14 games in `/examples`, and a playground. The site runs at
+<https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
+boid: one Erlang process with the behavior `gen_boid`. The site is one
+Cowboy app, and each boid on a page is a process of its VM.
+
+The examples and the files that deploy the site (`package.json`,
+`wrangler.jsonc` and `worker.js` at the root of the repository) are not
+a part of the library: the Hex package does not have them.
 
 - Each game is a folder here, with three files: its module, its page and
   its tests. For example [`rock_patrol`](rock_patrol) has
@@ -38,16 +42,27 @@ VM.
 | [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
 | [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
 
-**The playground** (`/playground`) starts boids from a definition that
-you write: kinds of boids with their animals, their rules, what they do
-when they see another kind, and chains of boids that follow each other.
+**The playground** (`/examples/playground`) starts boids from a
+definition that you write: kinds of boids with their animals, their
+rules, what they do when they see another kind, and chains of boids that
+follow each other.
 
-| Page | What it shows |
+| Address | Page |
 |---|---|
-| `/` | What the library is. All its text is boids: a hawk and a touch scatter the words, and the sentences form again (see [The home page](#the-home-page)). |
-| `/showcases` | The list of the games, with what each one shows of the library. |
-| `/showcases/SLUG` | The page of one game. |
-| `/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
+| `/` | The README of the library. All its text is boids: a hawk and a touch scatter the words, and the sentences form again (see [The home page](#the-home-page)). |
+| `/docs` | The list of the pages of the documentation: the files of [`docs/`](../docs). |
+| `/docs/NAME` | The page `docs/NAME.md` (see [The documentation on the site](#the-documentation-on-the-site)). |
+| `/examples` | The list of the games, with what each one shows of the library, and a link to the playground. |
+| `/examples/SLUG` | The page of one game. |
+| `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
+| `/ws/SCENE`, `/assets/...` | The socket of a scene, and the files of the pages. |
+
+The addresses of the versions of the site before go to the new
+addresses (301): `/showcases` to `/examples`, `/showcases/SLUG` to
+`/examples/SLUG`, `/playground` to `/examples/playground`, `/game` to
+`/examples/rock-patrol`, and `/flight` to `/examples/long-flight`. Each
+page has the same navigation: boids (the home page), Docs, Examples,
+Playground and GitHub.
 
 [beam.com](https://github.com/sntran/BEAM.com) makes one file of the
 app, `app.com`. That file runs on a computer, and on Cloudflare Workers
@@ -66,20 +81,22 @@ mix run --no-halt
 Then open `http://localhost:4000`. `PORT` gives another port.
 
 In the runtime of Cloudflare Workers (`workerd`), with the BEAM in
-WebAssembly:
+WebAssembly, at the root of the repository:
 
 ```sh
-cd examples
 npm install
 npm run build
 npm run dev
 ```
 
+`npm run build` runs `beam.com examples -o app.com`: it builds the app of
+this folder, and writes `app.com` at the root.
+
 ## Deploy it to Cloudflare Workers
 
-The Worker has the name `boids` ([`wrangler.jsonc`](wrangler.jsonc)). It
-needs no secret. It has one Durable Object, which runs the VM for all
-the visitors.
+The Worker has the name `boids` ([`wrangler.jsonc`](../wrangler.jsonc), at
+the root of the repository). It needs no secret. It has one Durable
+Object, which runs the VM for all the visitors.
 
 Cloudflare deploys the site with Workers Builds: the repository is
 connected to the Worker `boids` in the dashboard of Cloudflare, with
@@ -87,12 +104,18 @@ these settings (Settings, then Build):
 
 | Setting | Value |
 |---|---|
-| Root directory | `examples` |
+| Root directory | `/` (the root of the repository), for Production and for the Previews (the Base of each) |
 | Build command | `npm install --no-audit --no-fund && npm run build` |
 | Deploy command | `npx wrangler deploy` |
 | Preview command | `npx wrangler preview`, with the builds of the branches that are not `main` on |
 
-- **The build command installs the npm packages.** This folder has no
+- **The build is at the root of the repository.** `package.json`,
+  `wrangler.jsonc` and `worker.js` are at the root, and `npm run build`
+  runs `beam.com examples -o app.com`: the app of `examples/` (the site),
+  with the README and the pages of `docs/` in it, in `app.com` at the
+  root. Before this, the Root directory was `examples`: change it to `/`
+  in the dashboard when this change comes to `main`.
+- **The build command installs the npm packages.** The repository has no
   `package-lock.json`, and Workers Builds installs the packages only when
   it finds a lockfile. Without them, `npx` gets the latest `wrangler`,
   and no build makes `app.com`. `beam.com` brings its own Erlang/OTP and
@@ -106,15 +129,15 @@ these settings (Settings, then Build):
   address of its own: the name of the branch, then `-boids.` and the
   subdomain of the account on `workers.dev`. A Preview has a Durable
   Object of its own, so a VM of its own. It gets none of the settings
-  of the site: the block `previews` of [`wrangler.jsonc`](wrangler.jsonc)
+  of the site: the block `previews` of [`wrangler.jsonc`](../wrangler.jsonc)
   has its bindings (`BEAM` and `BEAM_VERSION`) and its vars, the same
   as the site. Use a Preview to try a pull request on a phone before
   its merge.
 
-From a computer, with an account of Cloudflare in `wrangler`:
+From a computer, with an account of Cloudflare in `wrangler`, at the
+root of the repository:
 
 ```sh
-cd examples
 npm install
 npm run build
 npx wrangler deploy
@@ -132,18 +155,27 @@ to `main`, with the workflow of BEAM.com (`beam.com --page`). There, the
 app runs in the browser of each visitor, in BEAM compiled to WebAssembly:
 each visitor has a VM of their own.
 
+- **The build is from the root too.** The workflow of BEAM.com checks out
+  all the repository, and builds the app of its input `path`. `path`
+  stays `examples`, because the app is there; the app takes the README
+  and the pages of `docs/` of the root when it compiles (see
+  [The documentation on the site](#the-documentation-on-the-site)). The
+  version of the workflow is the version of the npm package `beam.com`
+  in the `package.json` of the root. The workflow runs for a change of
+  the README and of `docs/` too: they are pages of the site.
 - **The scenes of the visitors share no limit.** A browser has the limit
   of the app (`BOIDS_SCENES`, default 8), and a step each 50 ms
   (`BOIDS_TICK`, default 50). In Chromium on a computer, 8 scenes at one
   time each got 19.4 moments a second.
 - **A start page loads the VM,** then the site runs in a frame. The
   address of a page of the site is in the fragment:
-  `https://sntran.github.io/boids/#/showcases/rock-patrol`.
+  `https://sntran.github.io/boids/#/examples/rock-patrol`.
 - **The base path.** In the frame, the app is at `/boids/app`. The service
   worker of the start page gives the app each path with no prefix, and
   the VM has the prefix in `BEAM_BASE_PATH`.
   [`BoidsExamples.Page`](lib/boids_examples/page.ex) puts the prefix
-  before each address that a page writes (`/assets/scene.js`). With no
+  before each address that a page writes (`/assets/scene.js`, the links
+  of the documentation: `/docs/world`). With no
   base path, on a computer and on Workers, a page does not change. The
   sockets of the scenes need no prefix: the shim of the frame takes them
   to the VM.
@@ -154,11 +186,11 @@ each visitor has a VM of their own.
   The next visits use the cache of the browser.
 
 Pages must be on one time: Settings, Pages, Source "GitHub Actions". To
-try the static site on a computer:
+try the static site on a computer, at the root of the repository:
 
 ```sh
-cd examples
-npx beam.com . -o /tmp/site --page
+npm install
+npx beam.com examples -o /tmp/site --page
 ```
 
 Then serve `/tmp/site` over HTTP at the path `/boids/`, and open it in
@@ -180,7 +212,8 @@ Make a folder `my_game` here, with three files:
 3. `my_game_test.exs`: its tests.
 
 The site finds the new game with no other change: the list of the
-showcases, the address of its page and its socket come from `info/0`.
+examples, the address of its page (`/examples/SLUG`) and its socket come
+from `info/0`. Its slug is not `playground`.
 The common test starts it and checks its page.
 
 On a phone in portrait, the scene turns the world of the game (see
@@ -276,9 +309,12 @@ A page tells `Boids.scene` what it needs:
 ### The check of each page on a phone
 
 [`phone.js`](phone.js) opens each page in Chromium at 390 by 844 pixels,
-with touch, and takes a picture of each page. It fails when:
+with touch, and takes a picture of each page: the home page, `/docs` and
+each page of the documentation, `/examples`, the playground, and each
+game. It fails when:
 
 - a page has an error, or a sideways scroll;
+- a page of the documentation has no title;
 - a field does not get the moments of its scene;
 - a field, its bar of readings, its keys or the tools of its page are
   not on the screen at one time;
@@ -297,23 +333,25 @@ with touch, and takes a picture of each page. It fails when:
 A page that did not load gets one more try. An error of a font of
 another host is not an error of the site.
 
+At the root of the repository:
+
 ```sh
-cd examples
 npm install
 npx playwright install chromium
-mix run --no-halt &
-npm run phone -- http://localhost:4000 phone
+(cd examples && mix run --no-halt) &
+npm run phone -- http://localhost:4000
 ```
 
-The pictures are in `phone/`. CI runs the check in the job "Examples",
-at each push and for each pull request, and keeps the pictures of the
-pages as the artifact `phone-pictures` of the run: look at them before
-a merge. A merge to `main` deploys the site.
+The pictures are in `examples/phone/`. CI runs the check in the job
+"Examples", after the build of `app.com` at the root, at each push and
+for each pull request, and keeps the pictures of the pages as the
+artifact `phone-pictures` of the run: look at them before a merge. A
+merge to `main` deploys the site.
 
 ## How it works
 
-- The old addresses `/game` and `/flight` move to their pages in
-  `/showcases`.
+- The old addresses move to their new addresses (see the table of the
+  addresses at the top).
 - A page opens one WebSocket for its scene (for example `/ws/words`, `/ws/rock-patrol` and `/ws/playground`). The server starts one world with its boids for
   that socket, and sends one moment of it at each tick: the position, the
   direction and the kind of each boid. The page draws the moments.
@@ -406,17 +444,66 @@ later. The first page that waited gets it, and not the page that asked at
 the correct time. The server does no work for a page that waits.
 
 On Workers, the Durable Object accepts 16 WebSockets at one time
-(`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](wrangler.jsonc)): 4 scenes
+(`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](../wrangler.jsonc)): 4 scenes
 and 12 pages in the line. One more page gets no connection, and tries
 again each 10 seconds.
 
+## The documentation on the site
+
+The home page is the README of the repository, and each file
+`docs/NAME.md` is the page `/docs/NAME`
+([`docs.ex`](lib/boids_examples/docs.ex)). So the documentation of the
+library has one source: GitHub, HexDocs and the site show the same
+files.
+
+- **Markdown to HTML when the app compiles.**
+  [`markdown.ex`](lib/boids_examples/markdown.ex) reads the files with
+  Earmark, a Hex package in pure Elixir, and writes the HTML. Earmark is
+  a dependency with `runtime: false`: the release (`app.com`) has the
+  HTML, and not Earmark and not the Markdown. The app needs no file of
+  the root at run time, also in WebAssembly. The files are
+  `@external_resource`: a change of the README or of a page compiles the
+  pages again, and a new file of `docs/` too.
+- **The links.** A link to `README.md` goes to `/`, and a link to
+  `docs/NAME.md` (from `docs/`, also `NAME.md`) goes to `/docs/NAME`,
+  with its anchor. A link to another file of the repository (the
+  CHANGELOG, this file, `src/...`) goes to its page on GitHub. Each
+  heading gets an `id` as on GitHub, so the same links work on GitHub
+  and on the site. A test checks each link and each anchor of the pages.
+- **The HTML comes from this app.** The app writes each tag, and escapes
+  each text and each value of an attribute: a page has no HTML of its
+  Markdown. (Earmark 1.4.50 has an advisory for HTML attributes, and the
+  app does not use the HTML of Earmark.)
+- **The order of the pages** of `/docs` is the order of the list of the
+  documentation in the README.
+- A table scrolls on a small screen, and a page of `docs/` has the list
+  of the pages beside it (below it on a phone).
+- Each page goes through `BoidsExamples.Page.html/1`, for the base path
+  of the static site.
+
 ## The home page
 
-All the text of the home page, but the navigation, is boids: each word
-of the text and each token of the code is a boid of the scene `words`
+The home page is the README of the repository
+([`index.html`](priv/index.html) is its template). All its text, but the
+navigation and the tables, is boids: each word of the text and each
+token of the code is a boid of the scene `words`
 ([`words.ex`](lib/boids_examples/scenes/words.ex)). A hawk hunts the
 words, and a click or a tap scares them. When the danger goes, each
 word goes back to its exact place, and the page is a normal page again.
+
+- **The parts of the README.** A heading is a `title`, a paragraph is
+  `prose`, a block of code is `code`, and an item of a list is a `note`
+  (its first word leads; an item with a block of code in it is not a
+  note, and its paragraph and its code are). A table stays still: in a
+  part that scrolls on a phone, a word that flies goes out of its view,
+  and a table reads well with no motion. The control "Still text" is
+  after the first paragraph of the README.
+- **The size of the README.** The README has 886 words in 40 sections
+  (76 groups). Its definition is 32,730 bytes, 38 bytes less than the
+  largest message of a socket before (32 KB). So the socket of the scene
+  `words` takes a message of 256 KB at most (32 KB for the other
+  scenes). The scene takes 3,000 words at most, a page of 5,000 units at
+  most (a phone: 655 units), 1,000 sections and 10,000 groups.
 
 - **The text stays text.** [`words.js`](priv/assets/words.js) puts each
   word in a `<span>` when the page starts: a screen reader, a search
@@ -440,8 +527,10 @@ word goes back to its exact place, and the page is a normal page again.
   change. The scene starts the boids of a section that comes, and stops
   the boids of a section that goes. A section with no boids shows its
   text still, at its place. The scene has 240 boids of words at most:
-  the sections after that number stay still (see the numbers below).
-  The hawk hunts and rests in the view.
+  the sections nearest to the view get boids first, and the sections
+  after that number stay still (see the numbers below). At the end of
+  the README, the footer has boids, and the long list of the pages above
+  it can stay still. The hawk hunts and rests in the view.
 - **The hawk** hunts while it has energy: about 5 seconds near the
   words (its flight to the words is free), then a rest of about 30
   seconds at the place of the view that is farthest from the words, at
@@ -478,9 +567,9 @@ shows another part of the library:
 
 | Kind | When the danger comes near | What it shows |
 |---|---|---|
-| `title` (`h1`, `h2`) | Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
+| `title` (a heading) | Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
 | `prose` (`p`, the footer; an inline code or a link is with its sentence) | A flock for each sentence: a word that flies keeps a distance from all the words, and flocks with the words of its sentence that fly. | `separation`, `alignment` and `cohesion` in a group |
-| `note` (`h3` and its text) | The first word of the title leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
+| `note` (an item of a list) | The first word of the note leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
 | `code` (each line of a `pre`) | A chain: the first token leads, and each token has the relation `follows` to the token before it (the rule `leader`), as a train. A token goes back when the token before it is near its place, so the line forms again in its order. | relations as a graph (`boids:relate/4`) |
 
 The relations show only in how the words fly. A line between two words
@@ -519,15 +608,16 @@ processor changes from run to run; the reductions do not. The
 reductions grow with the boids: about 40,000 for each boid of a word in
 10 seconds. With 240 boids, the work is 1.6 times the work of the flock
 of the first home page; with 300 boids, 1.9 times; with all the page,
-2.2 times. So the scene has 240 boids at most. On a computer at the
-top of the page (1280 by 800 pixels), the sections up to the first
-block of code have the 240 boids, and the second block of code stays
-still; on a phone, the 8 sections near the screen have 160 boids.
+2.2 times. So the scene has 240 boids at most. These numbers are of the
+first page of words (336 words); the README has more words, but the
+scene has the same 240 boids at most, so the same work. At the top of
+the README, 9 sections near the screen have 208 boids, on a computer
+(1280 by 800 pixels) and on a phone.
 
 ## The playground
 
 A visitor sends a definition in JSON: the box, the rocks, and the kinds
-of boids with their rules. The page `/playground` has the list of the
+of boids with their rules. The page `/examples/playground` has the list of the
 keys.
 
 - A definition is data, and not code. The site runs no code of a
@@ -558,3 +648,7 @@ the limits.
 cd examples
 mix test
 ```
+
+The tests of the site check the addresses and the old addresses, the
+navigation of each page, the pages of the documentation and each of
+their links (`test/docs_test.exs`), and the base path of each page.

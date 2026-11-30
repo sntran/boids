@@ -152,8 +152,8 @@ loads as before.
   `examples/bridge.exs` has the two rules as its mode `streams`. Its
   result has the near pairs of boids that go opposite ways, and it has
   an argument for the seed.
-- In a crowd, `dodge` sees only the boids of the other stream: the
-  README and the mode `streams` of `examples/bridge.exs` give it
+- In a crowd, `dodge` sees only the boids of the other stream:
+  `docs/streams.md` and the mode `streams` of `examples/bridge.exs` give it
   `groups => [Other], brake => false`. With all the neighbors, the
   boids of the same stream are 75 % of its threats with 150 boids. With
   the two options, the two streams make 93 % of the trips of
@@ -291,13 +291,24 @@ loads as before.
   models with the native checker of Accord, and replay the process of a
   real world against `specs/Members.tla`.
 - The processes of a world and of a boid have a label.
+- The documentation: a short README, and pages of `docs/` by topic (a
+  boid, a world, the walls, the fields of directions, two streams, a
+  world on several nodes, the speed and the limits, how it works and the
+  specifications, the development). HexDocs has the README, the pages,
+  the CHANGELOG and the LICENSE. The Hex package has the library and
+  `docs/`, and not the examples or the files of their site.
 - Games made with the library, in `examples/`: each game is a folder
   with its module, its page and its tests, and a site shows them in
-  `/showcases`, with a home page and a playground. All the text of the
-  home page is boids: a hawk and a touch scatter the words, a line of
-  code flies as a chain, and the text forms again. The site runs on a
-  computer and on Cloudflare Workers. The tests of the examples start
-  each game with the library of the same commit.
+  `/examples`, with a playground (`/examples/playground`). The home page
+  of the site is the README, and `/docs/NAME` is the page
+  `docs/NAME.md`: the app makes them HTML when it compiles (Earmark,
+  only at the compile time). All the text of the home page, but its
+  tables, is boids: a hawk and a touch scatter the words, a line of
+  code flies as a chain, and the text forms again. The old addresses
+  (`/showcases`, `/playground`) go to the new ones. The site runs on a
+  computer and on Cloudflare Workers, and both deploys build from the
+  root of the repository. The tests of the examples start each game
+  with the library of the same commit.
   - Rock Patrol: a ship in a field of rocks, and drones that hunt it and shoot at it.
     Each hit damages the ship, and the last hit blows it up into pieces that are boids.
   - Long Flight: the rules of a flock are the cards of the person.
