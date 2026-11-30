@@ -38,6 +38,38 @@ defmodule BoidsExamples.StylesTest do
     end
   end
 
+  # The CSS has only what the site uses: each class of a rule is in a
+  # string of a page, of the HTML that lib/ and the games make, or of a
+  # script (a class that a script adds).
+  test "each class of the built CSS is used by a page or a script" do
+    css = css() |> String.replace(~r{/\*.*?\*/}s, "") |> String.replace(~r/"[^"]*"/, ~s(""))
+
+    classes =
+      for [selector] <- Regex.scan(~r/([^{}]+)\{/, css, capture: :all_but_first),
+          not String.starts_with?(String.trim(selector), "@"),
+          [name] <- Regex.scan(~r/\.((?:\\.|[\w-]|[^\x00-\x7f])+)/u, selector, capture: :all_but_first),
+          not (name =~ ~r/^\d/),
+          into: MapSet.new(),
+          do: Regex.replace(~r/\\(.)/u, name, "\\1")
+
+    words =
+      for file <- Enum.flat_map(~w(priv/*.html */*.html lib/**/*.ex */*.ex priv/assets/*.js), &Path.wildcard/1),
+          not String.starts_with?(file, ["deps/", "_build/"]),
+          text = File.read!(file),
+          # The strings, and the class attributes (a heredoc of Elixir has
+          # three quotes).
+          [string] <-
+            Regex.scan(~r/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/, text, capture: :all_but_first)
+            |> Enum.map(&[Enum.join(&1)])
+            |> Enum.concat(Regex.scan(~r/class="([^"]*)"/, text, capture: :all_but_first)),
+          word <- String.split(string),
+          into: MapSet.new(),
+          do: word
+
+    assert MapSet.size(classes) > 100
+    assert MapSet.difference(classes, words) |> Enum.sort() == []
+  end
+
   test "the pages have no style block and no style attribute" do
     pages =
       [Docs.html(:home), Docs.html(:index), Docs.html("world"), Showcase.index()] ++
