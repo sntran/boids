@@ -9,7 +9,7 @@ defmodule BoidsExamples.Showcase do
 
   @impl true
   def init(request, {:moved, to}) do
-    {:ok, :cowboy_req.reply(301, %{"location" => to}, request), nil}
+    {:ok, :cowboy_req.reply(301, %{"location" => BoidsExamples.Page.base() <> to}, request), nil}
   end
 
   def init(request, :index) do
@@ -52,7 +52,8 @@ defmodule BoidsExamples.Showcase do
     text |> String.replace("&", "&amp;") |> String.replace("<", "&lt;") |> String.replace(">", "&gt;")
   end
 
+  # A page, with the base path of the VM (BoidsExamples.Page).
   defp html(request, status, body) do
-    :cowboy_req.reply(status, %{"content-type" => "text/html; charset=utf-8"}, body, request)
+    :cowboy_req.reply(status, %{"content-type" => "text/html; charset=utf-8"}, BoidsExamples.Page.html(body), request)
   end
 end

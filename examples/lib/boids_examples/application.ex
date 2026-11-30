@@ -13,13 +13,14 @@ defmodule BoidsExamples.Application do
       :cowboy_router.compile([
         {:_,
          [
-           {"/", :cowboy_static, {:priv_file, :boids_examples, "index.html"}},
+           # The pages of priv/ get the base path of the VM (BoidsExamples.Page).
+           {"/", BoidsExamples.Page, "index.html"},
            {"/showcases", BoidsExamples.Showcase, :index},
            {"/showcases/:game", BoidsExamples.Showcase, []},
            # The addresses of the first version of the site.
            {"/game", BoidsExamples.Showcase, {:moved, "/showcases/rock-patrol"}},
            {"/flight", BoidsExamples.Showcase, {:moved, "/showcases/long-flight"}},
-           {"/playground", :cowboy_static, {:priv_file, :boids_examples, "playground.html"}},
+           {"/playground", BoidsExamples.Page, "playground.html"},
            {"/assets/[...]", :cowboy_static, {:priv_dir, :boids_examples, "assets"}},
            {"/ws/:scene", BoidsExamples.Socket, []}
          ]}
