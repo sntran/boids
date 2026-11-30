@@ -10,7 +10,10 @@ defmodule BoidsExamples.Scene do
   a scene stops.
 
   A scene stops when its visitor stops it (`stop/2`), or when the process
-  of its visitor stops.
+  of its visitor stops. The process of a visitor is its WebSocket
+  (`BoidsExamples.Socket`): the page closes it when the visitor leaves the
+  page or hides it, and the server closes it after 30 seconds at most
+  with no message.
   """
 
   @typedoc "A scene: its space (the map of `boids:space/1`), and what its module keeps."
