@@ -1677,6 +1677,34 @@ defmodule BoidsSplitTest do
       assert {:ok, %{walkable: {:named, :land}}} = call(large, :boids, :boid, [world, :walker])
     end
 
+    test "a grid of hexagons is on the two nodes, and a boid that moves obeys it there", %{nodes: nodes} do
+      %{world: world, small: small, large: large, nl: nl, border: border} = world(nodes)
+      # Hexagons of the width 10 around the border, and a wall: the
+      # column 20. In the row 8 (not in offset), the edge of the wall is 40
+      # after the border.
+      wall = for j <- 0..15, do: {20, j}
+
+      hexes =
+        :boids_grid.new(
+          size: {32, 16},
+          cell_size: 10.0,
+          origin: {border - 160.0, 0.0},
+          shape: {:hex, :pointy, :odd},
+          blocked: wall
+        )
+
+      assert call(small, :boids, :set_grid, [world, :land, hexes]) == :ok
+      assert grid(large, world) == {:ok, hexes}
+      {_, y} = :boids_grid.center(hexes, {20, 8})
+      mover = %{id: :walker, pos: {border - 10.0, y}, vel: {80.0, 0.0}, max_speed: 80.0, tick: 5}
+      {:ok, :walker} = call(small, :boids, :add, [world, Map.put(mover, :walkable, {:named, :land})])
+      assert eventually(fn -> node_of(large, world, :walker) == nl end, 500)
+      assert eventually(fn -> abs(x_of(large, world, :walker) - (border + 40.0)) < 1.0e-3 end, 500)
+      Process.sleep(100)
+      assert_in_delta x_of(large, world, :walker), border + 40.0, 1.0e-3
+      assert :boids_grid.walkable(hexes, elem(call(large, :boids, :lookup, [world, :walker]), 1).pos)
+    end
+
     test "a node that comes later gets the grids, and its boids obey them", %{nodes: nodes} do
       [{small, _ns}, {large, nl}] = Enum.sort_by(nodes, &elem(&1, 1))
       world = :"world#{System.unique_integer([:positive])}"
