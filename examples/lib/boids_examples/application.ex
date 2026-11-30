@@ -31,6 +31,8 @@ defmodule BoidsExamples.Application do
            {"/game", BoidsExamples.Showcase, {:moved, "/examples/rock-patrol"}},
            {"/flight", BoidsExamples.Showcase, {:moved, "/examples/long-flight"}},
            {"/assets/[...]", :cowboy_static, {:priv_dir, :boids_examples, "assets"}},
+           # The icon of the site: a browser asks for it with no link to it.
+           {"/favicon.ico", :cowboy_static, {:priv_file, :boids_examples, "assets/icon.svg"}},
            {"/ws/:scene", BoidsExamples.Socket, []}
          ]}
       ])

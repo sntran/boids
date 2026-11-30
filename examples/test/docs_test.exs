@@ -158,7 +158,7 @@ defmodule BoidsExamples.DocsTest do
             assert id == nil or id in pages[name].ids, "#{from}: #{href}"
 
           %{scheme: nil, path: path} ->
-            assert path in ~w(/docs /examples /examples/playground /assets/site.css),
+            assert path in ~w(/docs /examples /examples/playground /assets/site.css /assets/icon.svg),
                    "#{from}: #{href}"
 
           %{host: "github.com", path: "/sntran/boids/" <> rest} ->
@@ -178,6 +178,8 @@ defmodule BoidsExamples.DocsTest do
       assert index =~ "<h1 id=\"the-documentation\">The documentation</h1>"
       for name <- Docs.names(), do: assert({200, _, _} = get("/docs/#{name}"))
       assert {404, _, "There is no such page."} = get("/docs/no-such-page")
+      # A browser asks for the icon of a site with no link to it.
+      assert {200, %{"content-type" => "image/svg+xml"}, "<svg" <> _} = get("/favicon.ico")
     end
   end
 end
