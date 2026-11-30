@@ -13,8 +13,9 @@ defmodule BoidsExamples.Scenes.Blocks do
   - **A way around.** A block with room at one of its sides (`@strip`
     units or more: the right side of the text on a computer) has a way
     around it: a column in that room. A target on the other side of the
-    block is then reachable: the hawk flies to the corner of the block,
-    along the column, and to the target (`route/3`).
+    block is then reachable: the hawk flies to the corner of the block
+    (or stays at its x when it is already in that room), along the room,
+    and to the target (`route/3`).
   - **No way around.** A block with no room at its sides (a phone: the
     blocks are the width of the page) divides the page. A target on the
     other side of it is not reachable: the hawk takes no such target.
@@ -91,12 +92,24 @@ defmodule BoidsExamples.Scenes.Blocks do
       %{way: nil} ->
         b
 
-      %{rect: {_x0, y0, _x1, y1}, way: x} ->
+      %{rect: {_x0, y0, x1, y1}, way: x} ->
+        # The side of the target, and the column of the way: the hawk that
+        # is already in the room of the way stays at its x.
+        side = if by < y0, do: y0 - 1.0, else: y1 + 1.0
+        right = x > x1
+
         cond do
-          abs(ax - x) > @near and ay < y0 -> {x, y0 - 1.0}
-          abs(ax - x) > @near and ay > y1 -> {x, y1 + 1.0}
-          by < y0 -> {x, y0 - 1.0}
-          true -> {x, y1 + 1.0}
+          (right and ax >= x - @near) or (not right and ax <= x + @near) ->
+            {if(right, do: max(ax, x), else: min(ax, x)), side}
+
+          ay < y0 ->
+            {x, y0 - 1.0}
+
+          ay > y1 ->
+            {x, y1 + 1.0}
+
+          true ->
+            {x, side}
         end
     end
   end
