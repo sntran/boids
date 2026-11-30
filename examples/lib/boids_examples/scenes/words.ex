@@ -35,7 +35,7 @@ defmodule BoidsExamples.Scenes.Words do
     leader) to know when to fly.
   - The hawk hunts the words in the view while it has energy (about
     5 seconds), then it rests at a place with no words in the view
-    (about 20 seconds). The words do not fear a hawk that rests.
+    (about 30 seconds). The words do not fear a hawk that rests.
   - `{"scare": [X, Y]}` puts a hand at the point for 1 second: the
     words near it fly, as from the hawk.
   - `{"scene": null}` stops the scene, and starts no other one. The
@@ -284,9 +284,9 @@ defmodule BoidsExamples.Scenes.Words do
     @behaviour :gen_boid
 
     # The energy that a second of a hunt uses (a hunt of 5 s), and that a
-    # second of rest gives (a rest of 20 s).
+    # second of rest gives (a rest of 30 s).
     @use 2.0
-    @gain 0.5
+    @gain 1 / 3
 
     @impl true
     def init(%{words: words, box: box, view: view, energy: energy}) do
@@ -481,7 +481,7 @@ defmodule BoidsExamples.Scenes.Words do
     if hawk do
       rects = for %{id: id, place: {x, y}, size: {w, h}} <- words, do: {id, {x, y, w, h}}
       # The first hunt starts 2 seconds after the start of the page.
-      {:ok, _} = :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.0})
+      {:ok, _} = :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.4})
     end
 
     show(scene, sections)
