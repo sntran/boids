@@ -169,10 +169,13 @@
       one.w = Math.max(round(one.span.offsetWidth), 0.1);
       one.h = Math.max(round(one.span.offsetHeight), 0.1);
     });
-    // The rectangle of each row of the table of the rules.
+    // The rectangle of each row of the table of the rules, from the left of
+    // its description: the names of the rules stay still, and the words of
+    // a demo do not fly over them.
     rows.forEach(function (row) {
       var r = row.tr.getBoundingClientRect();
-      row.rect = [round(r.left), round(r.top - origin.top), round(r.right), round(r.bottom - origin.top)];
+      var left = row.tr.cells[row.tr.cells.length - 1].getBoundingClientRect().left;
+      row.rect = [round(left), round(r.top - origin.top), round(r.right), round(r.bottom - origin.top)];
     });
     // The blocks where the hawk does not fly: each block of code, and the
     // table of the rules.

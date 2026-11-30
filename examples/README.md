@@ -738,8 +738,9 @@ their places, and the table is a normal table again.
   starts the demos, one at a time. The hawk and a touch on the text do
   as before, and the words of a demo do not fly from them.
 - **The stage.** The words of a row move in the stage of the row: the
-  row, 2 units (16 pixels) above and below it, and 1.5 units at its
-  sides. The rule `contain` keeps all the word in the stage (in `flow`
+  row from the left of its description (the names of the rules stay
+  still, and no word flies over them), 2 units (16 pixels) above and
+  below it, and 1.5 units at its sides. The rule `contain` keeps all the word in the stage (in `flow`
   and `walls`, the walls of the grid of the stage do it), so no word
   goes out of the page, on a computer and on a phone. The page shows the
   stage as a pale band under the words.

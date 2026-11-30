@@ -12,8 +12,9 @@ defmodule BoidsExamples.Scenes.Rules do
     (`Rules.Turns`).
   - Each word of the description of the row is a boid (`Rules.Actor`);
     the names of the rules in the first cell stay still. A word acts out
-    the rule in the stage of the row: the row, and 2 units (16 pixels) above and
-    below it, and 1.5 units at its sides, in the page. The rule `contain`
+    the rule in the stage of the row: the row from the left of its
+    description (the page sends this rectangle), and 2 units (16 pixels)
+    above and below it, and 1.5 units at its sides, in the page. The rule `contain`
     (or the walls of a grid) keeps the word in the stage, so no word goes
     out of the page.
   - The page draws what a rule needs: the target, the obstacle, the
