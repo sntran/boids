@@ -97,12 +97,12 @@ defmodule BoidsExamples.ScenesTest do
         assert group == Enum.at(Enum.at(definition["words"], index), 4)
       end
 
-      # The page gets the index of each word as its size, and the relations.
+      # The page gets the index of each word as its size. The words have
+      # no relation: each word flies on its own.
       moment = Enum.find(moments(scene, div(1000, Scene.tick()) + 1), &Map.has_key?(&1, :l))
       sizes = for [_number, _x, _y, _angle, 0, size] <- Enum.chunk_every(moment.b, 6), do: size
       assert Enum.sort(sizes) == Enum.to_list(0..(length(definition["words"]) - 1))
-      # The note has 10 followers.
-      assert length(moment.l) == 10
+      assert moment.l == []
     end
 
     test "with no danger, each word comes to its place (to 0.5 px or less) in some seconds, and stays" do
@@ -177,12 +177,9 @@ defmodule BoidsExamples.ScenesTest do
 
       :ok = Scene.input(scene, %{"sections" => [1, 2], "view" => [10, 60]})
       assert Enum.sort(word_boids(space)) == in_section.([1, 2])
-      # The relations of a section come with it: the 10 followers of the note.
-      assert length(:graph.edges(:boids.relations(space))) == 10
 
       :ok = Scene.input(scene, %{"sections" => [], "view" => [70, 80]})
       assert word_boids(space) == []
-      assert :graph.edges(:boids.relations(space)) == []
     end
 
     test "the sections nearest to the view get the most boids, and the other sections stay still" do
@@ -209,28 +206,91 @@ defmodule BoidsExamples.ScenesTest do
       assert Enum.sort(word_boids(space)) == Enum.to_list((400 - count)..399)
     end
 
-    test "the words of a note follow its title" do
+    # A page with the sizes of a computer: a sentence of prose in two
+    # lines, and a note (an item of a list) 12 units under it. Each word is
+    # 4 units long, with a space of 0.6 units.
+    defp text_page do
+      line = fn group, kind, section, top ->
+        for row <- 0..1, column <- 0..7, do: [22 + column * 4.6, top + row * 2.75, 4.0, 2.6, group, kind, section]
+      end
+
+      %{
+        "box" => [100, 60],
+        "words" => line.(1, "prose", 0, 20) ++ line.(2, "note", 1, 32),
+        "sections" => [0, 1],
+        "hawk" => false
+      }
+    end
+
+    # A scare at the middle of a group: each 50 ms for 2 seconds, the words
+    # of the group near the scare that move, the length of the mean of
+    # their unit headings (1 when they all go one way, near 0 when they
+    # scatter), and the mean distance between those words.
+    defp scatter(group, point) do
+      definition = text_page()
+      {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
+      places = places(definition)
+
+      ids =
+        for index <- indexes(definition, &(Enum.at(&1, 4) == group)),
+            :boids_vec.dist(places[{:word, index}], point) < 8,
+            do: {:word, index}
+
+      spread = fn positions -> mean(for a <- positions, b <- positions, a < b, do: :boids_vec.dist(a, b)) end
+      rest = spread.(Enum.map(ids, &places[&1]))
+      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(point)})
+
+      samples =
+        for _ <- 1..40 do
+          Process.sleep(50)
+          rows = Map.new(:boids.snapshot(space), &{&1.id, &1})
+          moving = for id <- ids, :boids_vec.norm(rows[id].vel) > 1.0, do: :boids_vec.normalize(rows[id].vel)
+
+          heading =
+            if moving == [],
+              do: 1.0,
+              else: :boids_vec.norm(:boids_vec.scale(Enum.reduce(moving, &:boids_vec.add/2), 1 / length(moving)))
+
+          {length(moving), heading, spread.(for id <- ids, do: rows[id].pos)}
+        end
+
+      {space, places, ids, rest, samples}
+    end
+
+    defp mean(list), do: Enum.sum(list) / max(length(list), 1)
+
+    for {name, group, point} <- [{"a sentence of prose", 1, {38.1, 21.4}}, {"a note", 2, {38.1, 33.4}}] do
+      @group group
+      @point point
+      test "in a scare, the words of #{name} scatter in different directions, and each goes back to its place" do
+        {space, places, ids, rest, samples} = scatter(@group, @point)
+        assert length(ids) >= 6
+        flying = for {count, heading, _spread} <- samples, count >= 3, do: heading
+        assert length(flying) >= 10, inspect(samples)
+        # With the flock of before (alignment, cohesion, a leader), near 1.
+        assert mean(flying) < 0.5, inspect(flying)
+        assert Enum.max(for {_count, _heading, spread} <- samples, do: spread) > 1.5 * rest
+
+        # The hand goes after 1 second: each word is at its place again (to
+        # 0.5 units) in 6 seconds, and at the place exactly later.
+        assert within(6000, fn -> Enum.all?(Map.values(away(space, places)), &(&1 <= 0.5)) end)
+        assert within(6000, fn -> at_home?(space, places) end)
+      end
+    end
+
+    test "a word far from the scare does not move" do
       definition = home_page()
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
-      [title | words] = for index <- indexes(definition, &(Enum.at(&1, 6) == 2)), do: {:word, index}
-      for id <- words, do: assert(:boids.related(space, id, :follows) == [title])
+      point = {28, 14}
+      far = for {id, place} <- places, :boids_vec.dist(place, point) > 18, do: id
+      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(point)})
 
-      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(places[title])})
-
-      # When the title is far from its place, each word is near its place
-      # in the note, around the title.
-      assert within(4000, fn ->
-               rows = Map.new(:boids.snapshot(space), &{&1.id, &1.pos})
-
-               :boids_vec.dist(rows[title], places[title]) > 4 and
-                 Enum.all?(words, fn id ->
-                   offset = :boids_vec.sub(places[id], places[title])
-                   :boids_vec.dist(rows[id], :boids_vec.add(rows[title], offset)) < 2.5
-                 end)
-             end)
-
-      assert within(10_000, fn -> at_home?(space, places) end)
+      for _ <- 1..30 do
+        Process.sleep(50)
+        away = away(space, places)
+        assert Enum.all?(far, &(away[&1] == 0.0))
+      end
     end
 
     test "a title moves less than the prose near the same danger, and goes back first" do

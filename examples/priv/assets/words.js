@@ -4,7 +4,8 @@
 //
 // - Each part of the page with `data-flock` is a section, with a kind:
 //   "title" (a group), "prose" (a group for each sentence) or "note" (a
-//   group: the first word leads, the words follow). The page puts each
+//   group). Each word flies on its own path: the groups do not fly as
+//   groups. The page puts each
 //   word in a span (class "w"), so the text stays text, with its font and
 //   its color.
 // - After the fonts, the page measures the place of each word, and sends

@@ -503,9 +503,8 @@ the table of the rules. Each row of the table of the rules acts out its
 rule (see [The table of the rules](#the-table-of-the-rules)).
 
 - **The parts of the README.** A heading is a `title`, a paragraph is
-  `prose`, and an item of a list is a `note` (its first word leads; an
-  item with a block of code in it is not a note, and its paragraph is
-  prose). A table and a block of code stay still: in a part that
+  `prose`, and an item of a list is a `note` (an item with a block of
+  code in it is not a note, and its paragraph is prose). A table and a block of code stay still: in a part that
   scrolls on a phone, a word that flies goes out of its view, a table
   reads well with no motion, and the long lines of a block of code made
   the motion look odd. The table of the rules is `rules`: its rows act
@@ -593,7 +592,8 @@ rule (see [The table of the rules](#the-table-of-the-rules)).
   turns it away from the edge of the grid at 4 units (32 pixels), and
   its canvas stays in the window. Before, the box of the world was the
   page: the page sent no cursor in the margins, and the hawk stopped
-  about 5 units (40 pixels) from the side of the page.- **A touch.** A click or a tap on the text, not on a link, a button or
+  about 5 units (40 pixels) from the side of the page.
+- **A touch.** A click or a tap on the text, not on a link, a button or
   the navigation, sends `{"scare": [X, Y]}`. The scene puts a boid of
   the group `hands` at the point for 1 second, and the words at 8 units
   (64 pixels) or less fly, as from the hawk. The hawk also flies to the
@@ -615,31 +615,50 @@ rule (see [The table of the rules](#the-table-of-the-rules)).
   weight that gives 0.8 of the wanted velocity in one step, for each
   length of step (`Word.back/3`). So it stops at its place and does not
   go past it, also when a step comes late. It reads the rows of the hawk
-  and of the hand to know when to fly, and a follower reads the row of
-  its leader.
+  and of the hand to know when to fly.
 
 Each kind of text (the value of `data-flock`) has its behavior, and
 shows another part of the library:
 
 | Kind | When the danger comes near | What it shows |
 |---|---|---|
-| `title` (a heading) | Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
-| `prose` (`p`, the footer; an inline code or a link is with its sentence) | A flock for each sentence: a word that flies keeps a distance from all the words, and flocks with the words of its sentence that fly. | `separation`, `alignment` and `cohesion` in a group |
-| `note` (an item of a list) | The first word of the note leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
+| `title` (a heading) | Each word flies away on its own path. Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
+| `prose` (`p`, the footer; an inline code or a link is with its sentence) | Each word flies away on its own path, away from the danger and from the words near it, and the words of a sentence scatter. | `evade`, `separation`, `wander` |
+| `note` (an item of a list) | As prose, at 10 units a second, and it goes back 1 second after the danger. | the same rules, with other options |
 
-The relations show only in how the words fly. A line between two words
-of a relation made the motion look odd, so the page shows no line, and
-the text that flies stays easy to read.
+**Each word on its own.** A word that flies has these rules, in this
+order (`combine: priority`, so the first rules get the force first):
+
+| Rule | Weight | Options | Why |
+|---|---|---|---|
+| `contain` | 4 | the page (`bounds`), `margin` 2 | the word stays in the page |
+| `evade` of the hawk | 3 (1.5 for a title) | `radius` 9 (5 for a title) | away from the hawk, from where the word is |
+| `evade` of the hand | 3 (1.5 for a title) | `radius` 8 | away from a click or a tap |
+| `separation` | 2 | `radius` 3, `groups` `same` | away from the other words that fly (all of them are in the group `flies`): the words spread |
+| `wander` | 0.6 | | two words side by side do not take the same path |
+| `arrive` to its place | 0.4 | `slow_radius` 4 | the word stays near its place |
+
+No word flies as a group: no `alignment`, no `cohesion`, no leader and
+no relation. When the danger is gone, each word goes back to its own
+place with `arrive` (`Word.back/3`), on its own path, and the sentence
+forms again: the words do not wait for each other. In a scare at the
+middle of a sentence of 16 words (and of a note), the 8 words near it
+scatter: the length of the mean of their unit headings is 0.1 (1 is
+one direction for all; the flock of before, with `alignment`,
+`cohesion` and a leader for a note, gave 1.0), and their mean distance
+from each other becomes 2.7 times its value at rest. Each word is at
+its place again, to 0.5 units, about 4 seconds after the scare
+(`test/scenes_test.exs`).
 
 The decisions:
 
 - Words, not letters: a word keeps its meaning while it flies, and
   letters are about 5 times more boids.
 - The footer is prose: it is sentences, as a paragraph.
-- A note does not use the rule `leader`: with it, all the words of a
-  note go to one point behind the title, and the note becomes a heap of
-  words that nobody can read (the pictures of the first version showed
-  it). With its place near the title, a word of the note stays readable.
+- The words scatter one by one. Before, the words of a sentence flocked
+  (`alignment`, `cohesion`), and each word of a note kept its place near
+  the first word of the note (a relation `follows`): the sentences and
+  the notes flew as groups, and the groups passed over each other.
 - The code wraps on the home page (`white-space: pre-wrap`), and its
   block has no scroll: a phone shows all of the code.
 - The blocks of code have no boids. Their tokens flew as chains (the

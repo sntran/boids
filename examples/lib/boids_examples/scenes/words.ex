@@ -7,10 +7,19 @@ defmodule BoidsExamples.Scenes.Words do
 
   | Kind | When the danger comes near | What it shows |
   |---|---|---|
-  | `title` (a heading) | Heavy: slow, it flies only when the danger is very near, and it goes back first. | `max_speed`, the weight of a rule |
-  | `prose` (`p`, the footer) | A flock for each sentence. | `separation`, `alignment` and `cohesion` in a group |
-  | `note` (an item of a list) | The first word of the note leads. Each other word has a relation to it, and keeps its place in the note near it: the note flies as a group. | a relation, a rule that is a function (`Word.near/3`) |
+  | `title` (a heading) | Each word flies away on its own path. Heavy: slow, it flies only when the danger is very near, and it goes back first. | `max_speed`, the weight of a rule |
+  | `prose` (`p`, the footer) | Each word flies away on its own path, and keeps a distance from the other words that fly. | `evade`, `separation`, `wander` |
+  | `note` (an item of a list) | As prose, a little slower. | the same rules, with other options |
   | `rule` (a row of the table of the rules) | It does not fly. Its row acts out its rule, one row at a time (`BoidsExamples.Scenes.Rules`). | each rule of the library |
+
+  A word that flies has these rules, in this order (`combine: priority`):
+  `contain` in the page (weight 4), `evade` of the hawk and of the hand
+  (3, and 1.5 for a title), `separation` from the other words that fly
+  (2, at 3 units), `wander` (0.6), and a weak `arrive` to its place
+  (0.4). No word flies as a group: no `alignment`, no `cohesion`, no
+  relation. When the danger is gone (0.3 to 1 second), the word goes
+  back to its own place with `arrive` (`Word.back/3`), and the sentence
+  forms again.
 
   The page measures the place of each word, and sends the places as the
   definition of the scene (the scene waits for it, as the playground):
@@ -41,8 +50,7 @@ defmodule BoidsExamples.Scenes.Words do
     with no boid shows at its place.
   - A word at its place has one rule, `arrive` to its place
     (`Word.back/3`), and it sees no neighbor: a step costs little. It
-    reads the rows of the hawk and of the hand (or the row of its
-    leader) to know when to fly.
+    reads the rows of the hawk and of the hand to know when to fly.
   - The hawk hunts the words in the view while it has energy (about
     5 seconds), then it rests at a place with no words in the view
     (about 30 seconds). The words do not fear a hawk that rests.
@@ -98,15 +106,18 @@ defmodule BoidsExamples.Scenes.Words do
 
   defmodule Word do
     @moduledoc """
-    A word of the page. It stays at its place. A title, a word of prose,
-    and the leader of a note fly from the hawk and from a hand. A
-    follower flies while its leader is not at its place.
+    A word of the page. It stays at its place. When the hawk or a hand
+    comes near, it flies away on its own path, and when the danger is
+    gone, it goes back to its own place. No word waits for another word:
+    the words of a sentence or of a note do not fly as a group.
     """
     @behaviour :gen_boid
 
     # For each kind: the distance at which the danger makes it fly, its
     # speed, its force and the weight of evade when it flies, the seconds
     # with no danger before it goes back, and its speed on the way back.
+    # A title is heavy: it flies only when the danger is very near, and
+    # slowly.
     @kinds %{
       title: %{radius: 5.0, speed: 6.0, force: 15.0, evade: 1.5, calm: 0.3, back: 8.0},
       prose: %{radius: 9.0, speed: 13.0, force: 30.0, evade: 3.0, calm: 0.8, back: 12.0},
@@ -114,26 +125,11 @@ defmodule BoidsExamples.Scenes.Words do
     }
     # The distance of the hand at which a word flies.
     @hand 8.0
-    # A word nearer to its place than this is at home: its followers go
-    # back.
-    @home 6.0
 
     @impl true
     def init(%{id: id, place: place, kind: kind, group: group} = args) do
-      state = %{
-        place: place,
-        kind: kind,
-        group: group,
-        leader: args[:leader],
-        offset: args[:offset],
-        area: args[:area],
-        bounds: args[:bounds],
-        mode: :home,
-        calm: 0.0
-      }
-
-      {:ok,
-       Map.merge(%{id: id, pos: place, combine: :priority, hibernate: false, data: :home, state: state}, home(state))}
+      state = %{place: place, kind: kind, group: group, bounds: args[:bounds], mode: :home, calm: 0.0}
+      {:ok, Map.merge(%{id: id, pos: place, combine: :priority, hibernate: false, state: state}, home(state))}
     end
 
     # The options of a word at its place, or on its way back there.
@@ -148,42 +144,28 @@ defmodule BoidsExamples.Scenes.Words do
       }
     end
 
-    # The options of a word that flies. A word of a note keeps its place
-    # near the title, so the note flies as a group (Word.near/3). A leader
-    # evades the danger and wanders. A title or a word of prose flocks with
-    # the words of its group that fly too.
-    defp flies(%{leader: leader, group: group} = state) when leader != nil do
-      %{
-        group: {:flies, group},
-        perception: 0.0,
-        max_speed: 14.0,
-        min_speed: 0.0,
-        max_force: 40.0,
-        rules: [contain(state), {&__MODULE__.near/3, 1.0}]
-      }
-    end
-
-    defp flies(%{kind: kind, place: place, group: group} = state) do
+    # The options of a word that flies: each word on its own path. It
+    # evades the danger from where it is, keeps a distance from the other
+    # words that fly (all of them are in the group flies), and wanders a
+    # little, so that two words side by side do not take the same path.
+    # A weak arrive keeps it near its place.
+    defp flies(%{kind: kind, place: place} = state) do
       %{radius: radius, speed: speed, force: force, evade: evade} = @kinds[kind]
 
-      flock =
-        case kind do
-          :note -> [{:wander, 0.6}]
-          _ -> [{:separation, 2.0, %{radius: 4.0}}, {:alignment, 1.0}, {:cohesion, 1.0}]
-        end
-
       %{
-        group: {:flies, group},
+        group: :flies,
         perception: radius + 1,
         max_speed: speed,
         min_speed: 2.0,
         max_force: force,
-        rules:
-          [
-            contain(state),
-            {:evade, evade, %{target: {:group, :hawks}, radius: radius}},
-            {{:evade, :hand}, evade, %{target: {:group, :hands}, radius: @hand}}
-          ] ++ flock ++ [{:arrive, 0.4, %{target: place, slow_radius: 4.0}}]
+        rules: [
+          contain(state),
+          {:evade, evade, %{target: {:group, :hawks}, radius: radius}},
+          {{:evade, :hand}, evade, %{target: {:group, :hands}, radius: @hand}},
+          {:separation, 2.0, %{radius: 3.0, groups: :same}},
+          {:wander, 0.6},
+          {:arrive, 0.4, %{target: place, slow_radius: 4.0}}
+        ]
       }
     end
 
@@ -201,44 +183,13 @@ defmodule BoidsExamples.Scenes.Words do
       :boids_vec.scale(:boids_steer.arrive(boid, place, 6.0), 0.8 / max(dt, 0.001))
     end
 
-    @doc """
-    The rule of a word of a note in flight: `arrive` to the point near
-    its leader (the boid of its relation `follows`) where the word is in
-    the note. The weight gives half of the wanted velocity in one step:
-    the words follow the title with a short delay.
-    """
-    def near(%{id: id, state: %{place: place, offset: offset}} = boid, _neighbors, %{dt: dt} = seen) do
-      with [leader] <- seen.related.(id, :follows), {:ok, %{pos: at}} <- seen.lookup.(leader) do
-        target = :boids_vec.add(at, offset)
-        :boids_vec.scale(:boids_steer.arrive(boid, target, 3.0), 0.5 / max(dt, 0.001))
-      else
-        _ -> :boids_vec.scale(:boids_steer.arrive(boid, place, 6.0), 0.5 / max(dt, 0.001))
-      end
-    end
-
-    # Decide: a follower flies while its leader is not at its place. Another
-    # word flies when the danger comes near, and goes back when the danger
-    # is gone for a short time.
+    # Decide: a word flies when the danger comes near, and goes back when
+    # the danger is gone for a short time.
     @impl true
-    def handle_decide(%{lookup: lookup}, %{state: %{leader: leader, mode: mode} = state} = boid)
-        when leader != nil do
-      want =
-        case lookup.(leader) do
-          {:ok, %{data: data}} when data != :home -> :flies
-          _ -> :home
-        end
-
-      cond do
-        want == mode -> {:ok, boid}
-        want == :flies -> {:ok, change(boid, :flies, flies(state))}
-        true -> {:ok, change(boid, :home, home(state))}
-      end
-    end
-
     def handle_decide(%{lookup: lookup, dt: dt}, %{pos: pos, state: %{mode: mode, calm: calm} = state} = boid) do
       gone = calm + dt >= @kinds[state.kind].calm
 
-      case {mode, danger(lookup, pos, state)} do
+      case {mode, danger(lookup, pos, state.kind)} do
         {:home, :near} -> {:ok, change(boid, :flies, flies(state))}
         {:home, _} -> {:ok, boid}
         {:flies, :none} when gone -> {:ok, change(boid, :home, home(state))}
@@ -247,40 +198,25 @@ defmodule BoidsExamples.Scenes.Words do
       end
     end
 
-    # The data of a word tells its followers where it is: at its place
-    # (home), on its way back, or in flight.
-    @impl true
-    def handle_act(%{pos: pos, state: %{mode: mode, place: place}} = boid) do
-      data =
-        cond do
-          mode == :flies -> :flies
-          :boids_vec.dist(pos, place) <= @home -> :home
-          true -> :back
-        end
-
-      {:ok, %{boid | data: data}}
-    end
-
     defp change(%{state: state} = boid, mode, options) do
       %{:boids_boid.update(boid, options) | state: %{state | mode: mode, calm: 0.0}}
     end
 
     # The danger for a word: :near (in its radius), :around (a little
     # farther), or :none. The word reads the rows of the hawk and of the
-    # hand, with no search of its neighbors. A leader also measures from
-    # the place of its group (its area): its followers are there.
-    defp danger(lookup, pos, %{kind: kind, area: area}) do
+    # hand, with no search of its neighbors.
+    defp danger(lookup, pos, kind) do
       far =
         min(
           case lookup.(:hawk) do
             {:ok, %{pos: at, data: {mode, _heading}}} when mode in [:hunts, :follows] ->
-              distance(pos, area, at) - @kinds[kind].radius
+              :boids_vec.dist(pos, at) - @kinds[kind].radius
 
             _ ->
               1.0e9
           end,
           case lookup.(:hand) do
-            {:ok, %{pos: at}} -> distance(pos, area, at) - @hand
+            {:ok, %{pos: at}} -> :boids_vec.dist(pos, at) - @hand
             _ -> 1.0e9
           end
         )
@@ -290,14 +226,6 @@ defmodule BoidsExamples.Scenes.Words do
         far < 3 -> :around
         true -> :none
       end
-    end
-
-    defp distance(pos, nil, at), do: :boids_vec.dist(pos, at)
-
-    defp distance(pos, {x0, y0, x1, y1}, {x, y} = at) do
-      dx = max(max(x0 - x, x - x1), 0.0)
-      dy = max(max(y0 - y, y - y1), 0.0)
-      min(:boids_vec.dist(pos, at), :math.sqrt(dx * dx + dy * dy))
     end
   end
 
@@ -793,33 +721,9 @@ defmodule BoidsExamples.Scenes.Words do
     end
   end
 
-  # The relations of the words. In a note, each word follows the first
-  # word of its group (the first word of the title). The first word of a
-  # note leads, and it knows the area of its group.
+  # The index and the id of each word.
   defp plan(words) do
-    words
-    |> Enum.with_index(fn word, index -> Map.merge(word, %{index: index, id: {:word, index}}) end)
-    |> Enum.chunk_by(&{&1.group, &1.section})
-    |> Enum.flat_map(fn [first | _] = members ->
-      if first.kind == :note do
-        [Map.put(first, :area, area(members)) | follow(members, first)]
-      else
-        members
-      end
-    end)
-  end
-
-  defp follow(members, first) do
-    for word <- tl(members), do: Map.merge(word, %{leader: first.id, offset: :boids_vec.sub(word.place, first.place)})
-  end
-
-  defp area(members) do
-    {xs, ys} =
-      Enum.reduce(members, {[], []}, fn %{place: {x, y}, size: {w, h}}, {xs, ys} ->
-        {[x - w / 2, x + w / 2 | xs], [y - h / 2, y + h / 2 | ys]}
-      end)
-
-    {Enum.min(xs), Enum.min(ys), Enum.max(xs), Enum.max(ys)}
+    Enum.with_index(words, fn word, index -> Map.merge(word, %{index: index, id: {:word, index}}) end)
   end
 
   # The top and the bottom of each section.
@@ -861,7 +765,6 @@ defmodule BoidsExamples.Scenes.Words do
     for section <- keep -- running do
       members = for index <- all[section], do: elem(words, index)
       for word <- members, do: {:ok, _} = :gen_boid.start(space, Word, word)
-      for %{leader: leader, id: id} <- members, do: :ok = :boids.relate(space, id, :follows, leader)
     end
 
     :ok
