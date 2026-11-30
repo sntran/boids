@@ -703,7 +703,7 @@ defmodule BoidsExamples.RulesTest do
       row = row(scene, :seek)
       hold(scene, row, corner(row), 1000)
       assert length(row_words(scene, row)) == length(row.words)
-      :ok = Words.input(scene, %{"aim" => nil})
+      :ok = Words.input(scene, %{"aim" => :null})
       # The words stay 1 second, then they go back.
       Process.sleep(700)
       assert length(row_words(scene, row)) == length(row.words)
@@ -751,7 +751,7 @@ defmodule BoidsExamples.RulesTest do
         end
 
       assert Enum.uniq(playing) == [seek.group]
-      :ok = Words.input(scene, %{"aim" => nil})
+      :ok = Words.input(scene, %{"aim" => :null})
       # After the way back and a pause, another row plays.
       assert within(8000, fn -> data(scene) != :null and data(scene).row != seek.group end)
     end
