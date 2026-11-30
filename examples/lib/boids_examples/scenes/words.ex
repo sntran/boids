@@ -1,16 +1,15 @@
 defmodule BoidsExamples.Scenes.Words do
   @moduledoc """
   The scene of the home page (the README, `BoidsExamples.Docs`): all the
-  text of the page, but the navigation and the tables, is boids, and a
-  hawk hunts them. Each kind of text has its behavior, and shows another
-  part of the library.
+  text of the page, but the navigation, the tables and the blocks of
+  code, is boids, and a hawk hunts them. Each kind of text has its
+  behavior, and shows another part of the library.
 
   | Kind | When the danger comes near | What it shows |
   |---|---|---|
   | `title` (a heading) | Heavy: slow, it flies only when the danger is very near, and it goes back first. | `max_speed`, the weight of a rule |
   | `prose` (`p`, the footer) | A flock for each sentence. | `separation`, `alignment` and `cohesion` in a group |
   | `note` (an item of a list) | The first word of the note leads. Each other word has a relation to it, and keeps its place in the note near it: the note flies as a group. | a relation, a rule that is a function (`Word.near/3`) |
-  | `code` (a line of `pre`) | A chain: the first token leads, and each token follows the token before it (the rule `leader`), as a train. It goes back to its line in the order of the line. | relations as a graph (`boids:relate/4`) |
   | `rule` (a row of the table of the rules) | It does not fly. Its row acts out its rule, one row at a time (`BoidsExamples.Scenes.Rules`). | each rule of the library |
 
   The page measures the place of each word, and sends the places as the
@@ -21,7 +20,7 @@ defmodule BoidsExamples.Scenes.Words do
 
   `box` is the page, and each word is `[X, Y, WIDTH, HEIGHT, GROUP, KIND,
   SECTION]`: the center of the word and its size, the number of its
-  group (a sentence, a note, a line of code), its kind, and the number
+  group (a sentence, a note, a row of the table of the rules), its kind, and the number
   of its section (a part of the page that the page watches). The unit
   is 8 pixels of the page, and y goes down, as on the page. `rules` has
   the group of each row of the table of the rules, with the names of the
@@ -68,17 +67,16 @@ defmodule BoidsExamples.Scenes.Words do
   @most_sections 1000
   @most_groups 10_000
   @most_boids 240
-  @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "code" => :code, "rule" => :rule}
+  @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "rule" => :rule}
 
   @doc "The most boids of words at one time."
   def most, do: @most_boids
 
   defmodule Word do
     @moduledoc """
-    A word or a token of the page. It stays at its place. A title, a
-    word of prose, and the leader of a note or of a line of code fly from
-    the hawk and from a hand. A follower flies while its leader is not
-    at its place.
+    A word of the page. It stays at its place. A title, a word of prose,
+    and the leader of a note fly from the hawk and from a hand. A
+    follower flies while its leader is not at its place.
     """
     @behaviour :gen_boid
 
@@ -88,14 +86,12 @@ defmodule BoidsExamples.Scenes.Words do
     @kinds %{
       title: %{radius: 5.0, speed: 6.0, force: 15.0, evade: 1.5, calm: 0.3, back: 8.0},
       prose: %{radius: 9.0, speed: 13.0, force: 30.0, evade: 3.0, calm: 0.8, back: 12.0},
-      note: %{radius: 9.0, speed: 10.0, force: 30.0, evade: 3.0, calm: 1.0, back: 12.0},
-      code: %{radius: 8.0, speed: 9.0, force: 20.0, evade: 3.0, calm: 1.0, back: 12.0}
+      note: %{radius: 9.0, speed: 10.0, force: 30.0, evade: 3.0, calm: 1.0, back: 12.0}
     }
     # The distance of the hand at which a word flies.
     @hand 8.0
-    # A word nearer to its place than this is at home: its follower goes
-    # back. So the tokens of a line go back one after the other, in the
-    # order of the line.
+    # A word nearer to its place than this is at home: its followers go
+    # back.
     @home 6.0
 
     @impl true
@@ -105,7 +101,6 @@ defmodule BoidsExamples.Scenes.Words do
         kind: kind,
         group: group,
         leader: args[:leader],
-        gap: args[:gap],
         offset: args[:offset],
         area: args[:area],
         mode: :home,
@@ -128,26 +123,10 @@ defmodule BoidsExamples.Scenes.Words do
       }
     end
 
-    # The options of a word that flies. A token of code follows the token
-    # before it (the rule leader). A word of a note keeps its place near
-    # the title, so the note flies as a group (Word.near/3). A leader
+    # The options of a word that flies. A word of a note keeps its place
+    # near the title, so the note flies as a group (Word.near/3). A leader
     # evades the danger and wanders. A title or a word of prose flocks with
     # the words of its group that fly too.
-    defp flies(%{leader: leader, kind: :code, gap: gap, group: group}) when leader != nil do
-      %{
-        group: {:flies, group},
-        perception: 2.0,
-        max_speed: 16.0,
-        min_speed: 0.0,
-        max_force: 60.0,
-        rules: [
-          {:contain, 4.0, %{margin: 2.0}},
-          {:leader, 6.0, %{target: {:related, :follows}, distance: gap, slow_radius: 3.0}},
-          {:separation, 1.5, %{radius: 1.0}}
-        ]
-      }
-    end
-
     defp flies(%{leader: leader, group: group}) when leader != nil do
       %{
         group: {:flies, group},
@@ -162,11 +141,8 @@ defmodule BoidsExamples.Scenes.Words do
     defp flies(%{kind: kind, place: place, group: group}) do
       %{radius: radius, speed: speed, force: force, evade: evade} = @kinds[kind]
 
-      # The head of a line of code keeps a speed, so that its tokens make a
-      # train behind it.
       flock =
         case kind do
-          :code -> [{:cruise, 1.0, %{speed: 7.0}}, {:wander, 0.8}]
           :note -> [{:wander, 0.6}]
           _ -> [{:separation, 2.0, %{radius: 4.0}}, {:alignment, 1.0}, {:cohesion, 1.0}]
         end
@@ -601,15 +577,14 @@ defmodule BoidsExamples.Scenes.Words do
   end
 
   # The relations of the words. In a note, each word follows the first
-  # word of its group (the first word of the title). In a line of code,
-  # each token follows the token before it. The first word of a group
-  # leads, and it knows the area of its group.
+  # word of its group (the first word of the title). The first word of a
+  # note leads, and it knows the area of its group.
   defp plan(words) do
     words
     |> Enum.with_index(fn word, index -> Map.merge(word, %{index: index, id: {:word, index}}) end)
     |> Enum.chunk_by(&{&1.group, &1.section})
     |> Enum.flat_map(fn [first | _] = members ->
-      if first.kind in [:note, :code] do
+      if first.kind == :note do
         [Map.put(first, :area, area(members)) | follow(members, first)]
       else
         members
@@ -618,15 +593,7 @@ defmodule BoidsExamples.Scenes.Words do
   end
 
   defp follow(members, first) do
-    for {word, before} <- Enum.zip(tl(members), members) do
-      if first.kind == :code do
-        {width, _} = word.size
-        {other, _} = before.size
-        Map.merge(word, %{leader: before.id, gap: (width + other) / 2 + 0.6})
-      else
-        Map.merge(word, %{leader: first.id, offset: :boids_vec.sub(word.place, first.place)})
-      end
-    end
+    for word <- tl(members), do: Map.merge(word, %{leader: first.id, offset: :boids_vec.sub(word.place, first.place)})
   end
 
   defp area(members) do

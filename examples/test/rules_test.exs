@@ -184,6 +184,9 @@ defmodule BoidsExamples.RulesTest do
       assert length(Regex.scan(~r/<tr>/, table)) == length(@table) + 1
       # The cells of the table have no kind of their own.
       refute table =~ ~r/<t[dh][^>]* data-flock/
+      # The blocks of code stay still too: the page sends no word of code.
+      assert home =~ "<pre><code"
+      refute home =~ ~s(data-flock="code")
     end
   end
 

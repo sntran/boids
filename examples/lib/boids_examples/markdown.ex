@@ -23,9 +23,9 @@ defmodule BoidsExamples.Markdown do
   - The first paragraph has the class `lead`.
   - With `flock: true` (the home page), each part of the text gets its
     kind for the scene of the words (`data-flock`, see `words.js`): a
-    heading is a `title`, a paragraph is `prose`, a block of code is
-    `code`, and an item of a list with no block in it is a `note` (its
-    first word leads). A table stays still: its words are not boids.
+    heading is a `title`, a paragraph is `prose`, and an item of a list
+    with no block in it is a `note` (its first word leads). A table and a
+    block of code stay still: their words are not boids.
     The table of the section "The rules" is `rules`: each of its rows
     acts out its rule (`BoidsExamples.Scenes.Rules`). It is not in a part
     that scrolls, so its words can move out of the row.
@@ -202,7 +202,6 @@ defmodule BoidsExamples.Markdown do
   defp kind(_tag, _children, %{inside: true} = state), do: {nil, state}
   defp kind(tag, _children, state) when tag in @headings, do: {"title", state}
   defp kind("p", _children, state), do: {"prose", state}
-  defp kind("pre", _children, state), do: {"code", state}
 
   # A table of the section of the rules: its rows act out the rules.
   defp kind("table", _children, %{order: [@rules | _]} = state), do: {"rules", state}

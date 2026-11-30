@@ -45,14 +45,14 @@ defmodule BoidsExamples.ScenesTest do
     # A page as the page sends it: for each word its center, its size,
     # its group, its kind and its section. Section 0 is a title, 1 is
     # prose (two sentences), 2 is a note (a title of 3 words, and its
-    # text), and 3 is code (two lines).
+    # text), and 3 is prose (two sentences).
     defp home_page(options \\ %{}) do
       words =
         for(column <- 0..3, do: [10 + column * 12, 5, 10, 4, 0, "title", 0]) ++
           for(line <- 0..1, column <- 0..5, do: [8 + column * 10, 14 + line * 5, 8, 3, 1 + line, "prose", 1]) ++
           for(column <- 0..2, do: [8 + column * 8, 30, 7, 3, 3, "note", 2]) ++
           for(line <- 0..1, column <- 0..3, do: [8 + column * 10, 35 + line * 4, 8, 3, 3, "note", 2]) ++
-          for(line <- 0..1, column <- 0..4, do: [8 + column * 9, 52 + line * 4, 7, 3, 4 + line, "code", 3])
+          for(line <- 0..1, column <- 0..4, do: [8 + column * 9, 52 + line * 4, 7, 3, 4 + line, "prose", 3])
 
       Map.merge(%{"box" => [130, 80], "words" => words, "sections" => [0, 1, 2, 3], "hawk" => false}, options)
     end
@@ -101,8 +101,8 @@ defmodule BoidsExamples.ScenesTest do
       moment = Enum.find(moments(scene, div(1000, Scene.tick()) + 1), &Map.has_key?(&1, :l))
       sizes = for [_number, _x, _y, _angle, 0, size] <- Enum.chunk_every(moment.b, 6), do: size
       assert Enum.sort(sizes) == Enum.to_list(0..(length(definition["words"]) - 1))
-      # The note has 10 followers, and each line of code 4.
-      assert length(moment.l) == 10 + 4 + 4
+      # The note has 10 followers.
+      assert length(moment.l) == 10
     end
 
     test "with no danger, each word comes to its place (to 0.5 px or less) in some seconds, and stays" do
@@ -117,7 +117,6 @@ defmodule BoidsExamples.ScenesTest do
       end
 
       assert Enum.all?(Map.values(away(space, places)), &(&1 > 4))
-      # A token of code follows the token before it: a train goes back.
       assert within(12_000, fn -> at_home?(space, places) end)
 
       # The words stay: the page does not shake.
@@ -175,10 +174,10 @@ defmodule BoidsExamples.ScenesTest do
       in_section = fn sections -> indexes(definition, &(Enum.at(&1, 6) in sections)) end
       assert Enum.sort(word_boids(space)) == in_section.([0, 1])
 
-      :ok = Scene.input(scene, %{"sections" => [1, 3], "view" => [10, 60]})
-      assert Enum.sort(word_boids(space)) == in_section.([1, 3])
-      # The relations of a section come with it.
-      assert length(:graph.edges(:boids.relations(space))) == 8
+      :ok = Scene.input(scene, %{"sections" => [1, 2], "view" => [10, 60]})
+      assert Enum.sort(word_boids(space)) == in_section.([1, 2])
+      # The relations of a section come with it: the 10 followers of the note.
+      assert length(:graph.edges(:boids.relations(space))) == 10
 
       :ok = Scene.input(scene, %{"sections" => [], "view" => [70, 80]})
       assert word_boids(space) == []
@@ -207,46 +206,6 @@ defmodule BoidsExamples.ScenesTest do
       # end of the page, so the first sections stay still.
       :ok = Scene.input(scene, %{"sections" => [0, 1, 2, 3], "view" => [60, 90]})
       assert Enum.sort(word_boids(space)) == Enum.to_list((400 - count)..399)
-    end
-
-    test "a line of code is a chain, and comes back to its line in the order of the line" do
-      definition = home_page()
-      {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
-      places = places(definition)
-      line = indexes(definition, &(Enum.at(&1, 4) == 4))
-      assert length(line) == 5
-
-      # Each token has the relation follows to the token before it.
-      assert :boids.related(space, {:word, hd(line)}, :follows) == []
-
-      for {token, before} <- Enum.zip(tl(line), line) do
-        assert :boids.related(space, {:word, token}, :follows) == [{:word, before}]
-      end
-
-      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(places[{:word, Enum.at(line, 2)}])})
-
-      # The time at which each token stops to fly and goes back: in the
-      # order of the line.
-      back =
-        Enum.reduce_while(1..600, %{}, fn _, back ->
-          Process.sleep(20)
-          rows = Map.new(:boids.snapshot(space), &{&1.id, &1.data})
-          now = System.monotonic_time(:millisecond)
-
-          back =
-            for index <- line, rows[{:word, index}] != :flies, not Map.has_key?(back, index), into: back do
-              {index, if(Process.get({:flew, index}), do: now, else: nil)}
-            end
-
-          for index <- line, rows[{:word, index}] == :flies, do: Process.put({:flew, index}, true)
-          back = Map.reject(back, fn {index, time} -> time == nil and rows[{:word, index}] == :flies end)
-          if map_size(back) == 5 and Enum.all?(Map.values(back)), do: {:halt, back}, else: {:cont, back}
-        end)
-
-      times = for index <- line, do: back[index]
-      assert Enum.all?(times), "each token of the line flies, then goes back"
-      assert times == Enum.sort(times)
-      assert within(8000, fn -> at_home?(space, places) end)
     end
 
     test "the words of a note follow its title" do
@@ -329,6 +288,8 @@ defmodule BoidsExamples.ScenesTest do
       assert bad.(home_page(word.(%{2 => 0}))) =~ "size of each word"
       assert bad.(home_page(word.(%{4 => 10_000}))) =~ "group is a number"
       assert bad.(home_page(word.(%{5 => "poem"}))) =~ "A kind is one of"
+      # A block of code stays still: it has no words.
+      assert bad.(home_page(word.(%{5 => "code"}))) =~ "A kind is one of: note, prose, rule, title."
       assert bad.(home_page(word.(%{6 => 1000}))) =~ "section is a number"
       assert bad.(home_page(word.(%{4 => "lead"}))) =~ "A word is"
       assert bad.(home_page(%{"sections" => "all"})) =~ "sections are a list"

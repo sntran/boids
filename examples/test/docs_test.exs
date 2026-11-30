@@ -63,7 +63,7 @@ defmodule BoidsExamples.DocsTest do
       refute page.html =~ "style="
     end
 
-    test "with flock, each part of the text gets its kind, but a table, and no kind is in another" do
+    test "with flock, each part of the text gets its kind, but a table and a block of code, and no kind is in another" do
       markdown = """
       # Title
 
@@ -89,12 +89,13 @@ defmodule BoidsExamples.DocsTest do
       assert flock =~ ~s(<h1 id="title" data-flock="title">)
       assert flock =~ ~s(<p class="lead" data-flock="prose">Prose)
       assert flock =~ ~s(<li data-flock="note"><p><strong>A note.</strong> Its text.</p></li>)
-      # An item with a block has no kind: its paragraph and its code have.
-      assert flock =~ ~s(<li><p data-flock="prose">A note with a block:</p><pre data-flock="code">)
-      assert flock =~ ~s(<pre data-flock="code"><code class="erlang">Y = 2.</code></pre>)
+      # An item with a block has no kind: its paragraph has. A block of
+      # code stays still: it has no kind.
+      assert flock =~ ~s(<li><p data-flock="prose">A note with a block:</p><pre><code class="erlang">)
+      assert flock =~ ~s(<pre><code class="erlang">Y = 2.</code></pre>)
       [table] = Regex.run(~r/<table>.*<\/table>/s, flock)
       refute table =~ "data-flock"
-      assert length(Regex.scan(~r/data-flock/, flock)) == 6
+      assert length(Regex.scan(~r/data-flock/, flock)) == 4
       refute html(markdown).html =~ "data-flock"
     end
 

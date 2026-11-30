@@ -1,12 +1,12 @@
-// The home page (the README): all its text, but the navigation and the
-// tables, is the boids of the scene "words"
+// The home page (the README): all its text, but the navigation, the
+// tables and the blocks of code, is the boids of the scene "words"
 // (lib/boids_examples/scenes/words.ex), and a hawk hunts them.
 //
 // - Each part of the page with `data-flock` is a section, with a kind:
-//   "title" (a group), "prose" (a group for each sentence), "note" (a
-//   group: the first word leads, the words follow) or "code" (a group for
-//   each line: a chain). The page puts each word or token in a span
-//   (class "w"), so the text stays text, with its font and its color.
+//   "title" (a group), "prose" (a group for each sentence) or "note" (a
+//   group: the first word leads, the words follow). The page puts each
+//   word in a span (class "w"), so the text stays text, with its font and
+//   its color.
 // - After the fonts, the page measures the place of each word, and sends
 //   the places as the definition of the scene. One unit of the world is
 //   8 pixels of the page, and y goes down, as on the page. On a resize
@@ -75,8 +75,7 @@
   // Put each word of an element in a span. An element with no space in it
   // (a code, a link of one word) is one word, with the signs that touch
   // it (a parenthesis before it, a comma after it), so that a line does
-  // not break between them. A sentence of prose and a line of code end a
-  // group.
+  // not break between them. A sentence of prose ends a group.
   function split(element, part) {
     Array.prototype.slice.call(element.childNodes).forEach(function (node) {
       var last = words[words.length - 1];
@@ -94,7 +93,6 @@
           var last = words[words.length - 1];
           if (text === "") { return; }
           if (/^\s+$/.test(text)) {
-            if (part.kind === "code" && part.used && text.indexOf("\n") >= 0) { part.group++; part.used = false; }
             parts.appendChild(document.createTextNode(text));
           } else if (index === 0 && last && last.span === node.previousSibling) {
             last.span.appendChild(document.createTextNode(text));

@@ -126,7 +126,7 @@ button.down { background: var(--ink); color: var(--panel); border-color: var(--i
 .page[data-words] .w { display: inline-block; }
 .page[data-words] a > .w { text-decoration: underline; }
 .page[data-words].settle .w { transition: transform 0.6s ease-out; }
-/* The code wraps on a small screen: its tokens fly out of the block. */
+/* The code wraps on a small screen: a phone shows all of the code. */
 .page[data-words] pre { white-space: pre-wrap; overflow: visible; }
 .page[data-words] .hawk { position: absolute; left: 0; top: 0; width: 64px; height: 64px; z-index: 2; pointer-events: none; }
 .page[data-words] .ring {
