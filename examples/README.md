@@ -232,8 +232,10 @@ a deploy. The workflow "Deploy the site" starts only when CI is good on
 - A page opens one WebSocket for its scene (for example `/ws/flock`, `/ws/game` and `/ws/playground`). The server starts one world with its boids for
   that socket, and sends one moment of it at each tick: the position, the
   direction and the kind of each boid. The page draws the moments.
-- A scene stops when its socket closes. With no visitor, the VM has no
-  world and does no work.
+- A scene stops when its socket closes, and the page closes its socket
+  when the visitor leaves the page or hides it (see
+  [The limit of the scenes](#the-limit-of-the-scenes)). With no visitor,
+  the VM has no world and does no work.
 - A scene is a module with the behavior `BoidsExamples.Scene`
   ([`lib/boids_examples/scene.ex`](lib/boids_examples/scene.ex)). The scenes are
   in their folders.
@@ -263,6 +265,54 @@ a deploy. The workflow "Deploy the site" starts only when CI is good on
   animal starts its young as a new process, and a hunter calls the
   process of the grazer that it catches.
 
+## The limit of the scenes
+
+All the scenes use the processor of one VM, so the site shows
+`BOIDS_SCENES` scenes at one time (4 on Workers). A scene keeps its
+place only while its visitor sees the page:
+
+- **The visitor leaves the page or hides it**: another address, another
+  tab or app, a phone that locks, or a page that goes into the
+  back-forward cache of the browser. The page sends `{"bye": true}` and
+  closes its socket (code 1000). The server stops the scene at once, and
+  its place is free.
+- **The visitor comes back**: the page shows again, or the browser shows
+  it from its back-forward cache. The page connects again, and a new
+  scene starts: its note is "The scene started again" for 5 seconds. A
+  game starts again from its start, because the server keeps nothing of
+  a scene that stopped. A page that sends a definition (the playground,
+  Flock Lab) sends it again when it connects.
+- **A page that is gone sends no `bye`**: a page that is frozen, or a
+  network that stops with no close. The page sends a ping each 10
+  seconds, and the server closes a socket that sends nothing for 27
+  seconds (`idle_timeout` of the socket). Cowboy checks this time in 10
+  steps, so the socket closes 27 to 30 seconds after its last message:
+  the scene of a page that is gone stops in 30 seconds at most. A page
+  that shows, with no key or touch, keeps its scene: the ping keeps it.
+- **All the scenes are in use**: the page shows "All 4 scenes are in
+  use. You are number 1 in the line. Your scene starts when a scene is
+  free." The socket stays open, and the page waits in the line of the
+  server ([`line.ex`](lib/boids_examples/line.ex)): first in, first out.
+  When a scene stops, the first page of the line gets its place at once,
+  and the other pages get their new numbers. A page that waits and is
+  hidden leaves the line. When it shows again, it goes to the end of the
+  line.
+- A new definition of the playground or of Flock Lab keeps the place of
+  the scene before it, also when other pages wait.
+- A page that cannot connect tries again 3 times, then each 10 seconds
+  while it shows.
+
+The page does not send `{"again": true}` each 10 seconds: the line is
+better, and it is simple (one process with the places and a list of the
+pages that wait). A page gets a free scene at once, and not 10 seconds
+later. The first page that waited gets it, and not the page that asked at
+the correct time. The server does no work for a page that waits.
+
+On Workers, the Durable Object accepts 16 WebSockets at one time
+(`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](wrangler.jsonc)): 4 scenes
+and 12 pages in the line. One more page gets no connection, and tries
+again each 10 seconds.
+
 ## The playground
 
 A visitor sends a definition in JSON: the box, the rocks, and the kinds
@@ -282,7 +332,7 @@ keys.
 |---|---|---|---|
 | `PORT` | `4000` | | The port of the server. |
 | `BOIDS_TICK` | `50` | `100` | The milliseconds between two steps of a boid, and between two moments for the page. |
-| `BOIDS_SCENES` | `8` | `4` | The scenes at one time. A visitor above this limit gets a text. |
+| `BOIDS_SCENES` | `8` | `4` | The scenes at one time. A visitor above this limit waits in a line (see [The limit of the scenes](#the-limit-of-the-scenes)). |
 | `BOIDS_MAX` | `120` | `80` | The boids of a scene of the playground. |
 
 The VM in WebAssembly has one processor and no JIT, so the values on
