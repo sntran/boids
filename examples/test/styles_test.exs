@@ -20,18 +20,21 @@ defmodule BoidsExamples.StylesTest do
     end
   end
 
+  # The scale of the text: 15 px times 1.2, n times (assets/css/site.css,
+  # --step). The optimizer gives each step as a number.
   test "the sizes of the text are the steps of the scale, and text-md and text-lg use them" do
     css = css()
-    [_, ratio] = Regex.run(~r/--type-ratio:\s*([\d.]+)/, css)
-    ratio = String.to_float(ratio)
 
-    for {name, n} <- [xs: -2, sm: -1, md: 0, lg: 1, xl: 2, "2xl": 3, "3xl": 4] do
-      [_, value] = Regex.run(~r/--text-#{name}:\s*([^;}]+)/, css)
-      assert_in_delta size(value, ratio), 0.9375 * :math.pow(ratio, n), 0.0001, "text-#{name}: #{value}"
-    end
+    sizes =
+      for [name, size] <- Regex.scan(~r/\.text-(\w+)\s*\{\s*font-size:\s*([\d.]+)rem/, css, capture: :all_but_first),
+          into: %{},
+          do: {name, String.to_float("0" <> size)}
 
-    for name <- ["md", "lg"] do
-      assert css =~ ~r/\.text-#{name}\s*\{\s*font-size:\s*var\(--text-#{name}\)/, "no utility text-#{name}"
+    assert Map.has_key?(sizes, "md") and Map.has_key?(sizes, "lg"), inspect(sizes)
+    steps = %{"xs" => -2, "sm" => -1, "md" => 0, "lg" => 1, "xl" => 2, "2xl" => 3, "3xl" => 4}
+
+    for {name, size} <- sizes do
+      assert_in_delta size, 0.9375 * :math.pow(1.2, steps[name]), 0.0001, "text-#{name}"
     end
   end
 
@@ -45,19 +48,5 @@ defmodule BoidsExamples.StylesTest do
       refute page =~ "<style", String.slice(page, 0, 300)
       refute page =~ ~r/<[a-z]+\s[^>]*\bstyle="/, String.slice(page, 0, 300)
     end
-  end
-
-  # The size in rem of a step, from its lowered value: for example
-  # calc(.9375rem * calc((var(--type-ratio)) * (var(--type-ratio)))).
-  defp size(value, ratio) do
-    expression =
-      value
-      |> String.replace("var(--type-ratio)", Float.to_string(ratio))
-      |> String.replace(["calc", "rem"], "")
-      |> String.replace(~r/(?<![\d])\./, "0.")
-
-    assert expression =~ ~r/^[\d.\s*\/()]+$/, "not a number: #{value}"
-    {size, _} = Code.eval_string(expression)
-    size
   end
 end

@@ -7,18 +7,29 @@
  * and no --minify, the output keeps that CSS, and a browser does not
  * apply it.
  *
+ * The CSS has only what the pages use (see "The styles" in README.md):
+ * - the utilities of Tailwind CSS, with no preflight and no default theme:
+ *   the base and the theme are ours, with only what the pages need;
+ * - the theme variables that the CSS uses, and the colors that the
+ *   canvas reads;
+ * - each mixin one time, for one list of selectors;
+ * - no class that no page, no HTML of lib/ and no script uses
+ *   (test/styles_test.exs checks this).
+ *
  * The parts of this file:
  * 1. The tokens (@theme): the colors, the fonts and the scale of the text.
  * 2. The functions: a step of the scale, and a color that is transparent
  *    in part.
- * 3. The components: CSS mixins. A class (or an element) applies each one.
- * 4. @layer base: the defaults of the elements.
- * 5. @layer components: the classes of the components, and the styles
- *    that no utility class gives: the parts that scene.js and words.js make
- *    and change, the order of the parts on a phone, and the parts that the
- *    script of Flock Lab makes.
+ * 3. The components: CSS mixins. One list of selectors applies each one.
+ * 4. @layer base: a small reset, the dark colors, and the defaults of the
+ *    elements.
+ * 5. @layer components: the components, and the styles that no utility
+ *    class gives: the parts that scene.js and words.js make and change,
+ *    the order of the parts on a phone, and the parts that the script of
+ *    Flock Lab makes.
  * The pages use these classes, and utility classes for their own layout. */
-@import "tailwindcss";
+@layer theme, base, components, utilities;
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
 
 /* The files with classes: the pages, the HTML of the Elixir code, and the
    scripts that add classes. */
@@ -36,78 +47,96 @@
 
 /* --- 1. The tokens ------------------------------------------------------ */
 
-/* Each color has one place: here, and its value for the dark mode in
-   @layer base. The canvas (scene.js, words.js) reads the same variables
-   (--color-warm, ...). Gray with a little blue; a crimson (the hawk, a
-   target, an error) and an indigo (a link, a calm mark), near the colors of
-   Erlang and Elixir. "static": the output has all the variables, also the
-   variables that only the canvas reads. */
-@theme static {
-  --color-field: #eceef4;
-  --color-panel: #f8f9fb;
-  --color-ink: #16182b;
-  --color-muted: #5c6075;
-  --color-line: #d6d9e4;
-  --color-boid: #2b2e48;
-  --color-rock: #9da1b5;
-  --color-warm: #b3123f;
-  --color-cool: #4b3bc4;
-  /* The colors of the animals, and of the grounds of the games. */
-  --color-wool: #f6f1e6;
-  --color-fur: #8a5a33;
-  --color-gold: #d49a12;
-  --color-leaf: #4c8a3c;
-  --color-plum: #7a4a8c;
-  --color-edge: rgba(22, 24, 43, 0.42);
-  --color-shade: rgba(22, 24, 43, 0.16);
-  --color-grass: #dce8cf;
-  --color-water: #d3e5ee;
-  --color-sand: #efe5cf;
-  --color-floor: #e6e3dd;
-  --color-night: #1b2633;
-  /* The colors of the blocks of Flock Lab. */
-  --color-move: #2f7d32;
-  --color-group: #1f6fb2;
-  --color-safe: #b3123f;
-  --color-think: #7a4fb5;
-  --color-tint: #eef4f8;
-  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
-  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  /* The sizes of the text: the steps of a modular scale (--step), and only
-     these. md is the text of the body. Each step has its line height: a
-     large text has less space between its lines. --type-ratio is the
-     ratio of the scale: see --step. */
-  --type-ratio: 1.2;
-  --text-*: initial;
-  --text-xs: --step(-2);
-  --text-xs--line-height: 1.55;
-  --text-sm: --step(-1);
-  --text-sm--line-height: 1.55;
-  --text-md: --step(0);
-  --text-md--line-height: 1.55;
-  --text-lg: --step(1);
-  --text-lg--line-height: 1.5;
-  --text-xl: --step(2);
-  --text-xl--line-height: 1.35;
-  --text-2xl: --step(3);
-  --text-2xl--line-height: 1.25;
-  --text-3xl: --step(4);
-  --text-3xl--line-height: 1.15;
+/* The tokens are in the layer theme: the dark colors in @layer base come
+   after them. */
+@layer theme {
+  /* The colors that the canvas reads (scene.js, words.js and the scripts of
+     the games): "static", so that the CSS has them also when no class uses
+     them. Each color has one place: its value here, and its value for the
+     dark mode in @layer base. Gray with a little blue; a crimson (the hawk, a
+     target, an error) and an indigo (a link, a calm mark), near the colors of
+     Erlang and Elixir. */
+  @theme static {
+    --color-field: #eceef4;
+    --color-panel: #f8f9fb;
+    --color-muted: #5c6075;
+    --color-line: #d6d9e4;
+    --color-boid: #2b2e48;
+    --color-rock: #9da1b5;
+    --color-warm: #b3123f;
+    --color-cool: #4b3bc4;
+    /* The colors of the animals, and of the grounds of the games. */
+    --color-wool: #f6f1e6;
+    --color-fur: #8a5a33;
+    --color-gold: #d49a12;
+    --color-leaf: #4c8a3c;
+    --color-plum: #7a4a8c;
+    --color-edge: rgba(22, 24, 43, 0.42);
+    --color-shade: rgba(22, 24, 43, 0.16);
+    --color-grass: #dce8cf;
+    --color-water: #d3e5ee;
+    --color-sand: #efe5cf;
+    --color-floor: #e6e3dd;
+    --color-night: #1b2633;
+  }
+
+  /* The other tokens. The CSS has each one only when the CSS uses it. */
+  @theme {
+    --color-ink: #16182b;
+    /* The colors of the blocks of Flock Lab. */
+    --color-move: #2f7d32;
+    --color-group: #1f6fb2;
+    --color-safe: #b3123f;
+    --color-think: #7a4fb5;
+    --color-tint: #eef4f8;
+    --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  /* The scale of the text, of the spacing, the radius and the weights of
+     the fonts, for the utility classes: "inline", so a utility has the
+     value, and not a variable. The other rules of this file use --step. */
+  @theme inline {
+    /* The sizes of the text: the steps of a modular scale (--step), and
+       only these. md is the text of the body. Each step has its line
+       height: a large text has less space between its lines. */
+    --text-xs: --step(-2);
+    --text-xs--line-height: 1.55;
+    --text-sm: --step(-1);
+    --text-sm--line-height: 1.55;
+    --text-md: --step(0);
+    --text-md--line-height: 1.55;
+    --text-lg: --step(1);
+    --text-lg--line-height: 1.5;
+    --text-xl: --step(2);
+    --text-xl--line-height: 1.35;
+    --text-2xl: --step(3);
+    --text-2xl--line-height: 1.25;
+    --text-3xl: --step(4);
+    --text-3xl--line-height: 1.15;
+    --spacing: 0.25rem;
+    --radius-md: 0.375rem;
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+  }
 }
 
 /* --- 2. The functions --------------------------------------------------- */
 
 /* The size of the step n of the scale of the text: the base (15 px, the
-   text of the body) times the ratio (--type-ratio), n times. The ratio
+   text of the body) times the ratio, n times. The ratio
    1.2 gives the steps that are nearest to the sizes of the site before the
    scale (the title 32 px, the headings 18 and 22 px). The same ratio is
    good on a phone: the title is 31 px there, as before. With a base of
    1em, the step is relative to the text around it: the code is one step
-   smaller than its text. The ratio is a custom property, so the optimizer
-   gives pow() as multiplications, which the old browsers also have. */
+   smaller than its text. The optimizer gives each step as a number: the
+   CSS has no variable for the sizes of the text. */
 @function --step(--n, --base: 0.9375rem) {
-  result: calc(var(--base) * pow(var(--type-ratio), var(--n)));
+  --ratio: 1.2;
+  result: calc(var(--base) * pow(var(--ratio), var(--n)));
 }
 
 /* A color that is transparent in part: --part of the color, and the rest
@@ -119,73 +148,103 @@
 /* --- 3. The components -------------------------------------------------- */
 
 /* A button: the buttons of the site and of the games, and the buttons
-   that the scripts make. --fill is its color, --text the color of its
-   text, --edge and --hover the colors of its border. A pressed button
-   (aria-pressed) has the colors of the ink. */
-@mixin --button(--fill: var(--color-panel), --text: var(--color-ink), --edge: var(--color-line), --hover: var(--color-muted)) {
-  @apply cursor-pointer touch-manipulation rounded-[4px] border border-(--edge) bg-(--fill) px-3 py-1.5;
-  @apply font-body text-sm leading-[normal] font-medium text-(--text);
-  @apply hover:border-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cool;
-  @apply disabled:cursor-default aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-panel;
+   that the scripts make. Its colors are custom properties: --button-fill,
+   --button-text, --button-edge (the border) and --button-hover (the border
+   below the pointer). A pressed button (aria-pressed), the main button of
+   a page and a key that is down have the colors of the ink. */
+@mixin --button {
+  cursor: pointer;
+  touch-action: manipulation;
+  padding: 6px 12px;
+  border: 1px solid var(--button-edge, var(--color-line));
+  border-radius: 4px;
+  background: var(--button-fill, var(--color-panel));
+  color: var(--button-text, var(--color-ink));
+  font-weight: 500; font-size: --step(-1); line-height: normal; font-family: var(--font-body);
+  /* A utility text-* on a button keeps this line height. */
+  --tw-leading: normal;
+  &:hover { border-color: var(--button-hover, var(--color-muted)); }
+  &:focus-visible { outline: 2px solid var(--color-cool); outline-offset: 2px; }
+  &:disabled { cursor: default; }
+  &[aria-pressed="true"], &.main, &.down {
+    --button-fill: var(--color-ink);
+    --button-text: var(--color-panel);
+    --button-edge: var(--color-ink);
+    --button-hover: var(--color-ink);
+  }
   @contents;
 }
 
 /* A small label in a frame: the badge LIVE of a field, the tag of a game,
    the rating of a level. */
-@mixin --badge(--fill: var(--color-panel), --text: var(--color-muted)) {
-  @apply rounded-[3px] border border-line bg-(--fill) px-2 py-0.5 font-data text-sm tracking-[0.06em] text-(--text) uppercase;
+@mixin --badge {
+  padding: 2px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 3px;
+  background: var(--color-panel);
+  color: var(--color-muted);
+  font-family: var(--font-data);
+  font-size: --step(-1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   @contents;
 }
 
 /* A frame with a ground: a field, a block of code, a text area. */
-@mixin --frame(--ground: var(--color-field)) {
-  @apply rounded-md border border-line bg-(--ground);
+@mixin --frame {
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-field);
   @contents;
 }
 
-/* A card: a part of a page in a border. --edge is the color of the
-   border. */
-@mixin --card(--edge: var(--color-line)) {
-  @apply rounded-md border border-(--edge) px-4 py-3;
+/* A card: a part of a page in a border. */
+@mixin --card {
+  padding: 12px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
   @contents;
 }
 
 /* The page: one column, with the navigation at the top and the footer at
    the bottom. */
 @mixin --page {
-  @apply mx-auto flex max-w-[1120px] flex-col gap-[22px] px-4 pt-5 pb-12;
-  & > nav {
-    @apply --nav;
-  }
-  & > footer {
-    @apply border-t border-line pt-3.5 text-md text-muted;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  & > nav { @apply --nav; }
+  & > footer { border-top: 1px solid var(--color-line); padding-top: 14px; color: var(--color-muted); }
   @contents;
 }
 
 /* The navigation: the name of the site, then the links. The link of the
    page that shows has the color of the ink. */
 @mixin --nav {
-  @apply flex flex-wrap items-baseline gap-x-[22px] gap-y-1.5 border-b border-line pb-3;
-  & a {
-    @apply font-medium text-muted no-underline hover:text-ink aria-[current=page]:text-ink;
-  }
-  & .name {
-    @apply mr-auto font-display text-lg font-semibold text-ink;
-  }
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 22px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-line);
+  & a { color: var(--color-muted); font-weight: 500; text-decoration: none; }
+  & a:hover, & a[aria-current="page"] { color: var(--color-ink); }
+  & .name { margin-right: auto; color: var(--color-ink); font-weight: 600; font-size: --step(1); line-height: 1.5; font-family: var(--font-display); }
   @contents;
 }
 
 /* The strip below a field: the readings of the scene (scene.js), and the
    controls of the page at the right. */
 @mixin --strip {
-  @apply flex min-h-11 flex-wrap items-start gap-x-7 gap-y-3.5;
-  & > .readings {
-    @apply flex flex-wrap gap-x-7 gap-y-3.5;
-  }
-  & > .controls {
-    @apply ml-auto flex flex-wrap gap-2;
-  }
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 28px;
+  min-height: 44px;
+  & > .readings { display: flex; flex-wrap: wrap; gap: 14px 28px; }
+  & > .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
   @contents;
 }
 
@@ -193,29 +252,26 @@
    arrow) and a box are the other marks. A page gives the color of each
    mark with a utility class (bg-gold). */
 @mixin --legend {
-  @apply flex flex-wrap gap-x-[18px] gap-y-1.5 text-md text-muted;
-  & > span {
-    @apply inline-flex items-center gap-1.5;
-  }
-  & i {
-    @apply inline-block size-[11px] rounded-full;
-  }
-  & i.dart {
-    @apply rounded-none [clip-path:polygon(0_0,100%_50%,0_100%)];
-  }
-  & i.box {
-    @apply h-2.5 w-3.5 rounded-none;
-  }
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--color-muted);
+  & > span { display: inline-flex; align-items: center; gap: 6px; }
+  & i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
+  & i.dart { border-radius: 0; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  & i.box { width: 14px; height: 10px; border-radius: 0; }
   @contents;
 }
 
 /* The notes at the end of a page of a game: what the game shows about the
    library. */
 @mixin --notes {
-  @apply grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-x-7 gap-y-[18px] border-t border-line pt-[18px];
-  & :is(p, li) {
-    @apply text-md text-muted;
-  }
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 18px 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-line);
+  & :is(p, li) { color: var(--color-muted); }
   @contents;
 }
 
@@ -224,17 +280,30 @@
    on one line. --choice (a custom property of the page) is the smallest
    width of a button. */
 @mixin --choices {
-  @apply flex flex-wrap items-stretch gap-2.5 phone:flex-nowrap phone:gap-1.5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
   & > button {
-    @apply flex min-w-[var(--choice,140px)] flex-col items-start gap-0.5 px-3.5 py-2.5 text-left whitespace-normal;
-    @apply max-[560px]:min-w-0 max-[560px]:flex-[1_1_40%];
-    @apply phone:min-w-0 phone:flex-1 phone:px-[9px] phone:py-[7px];
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: var(--choice, 140px);
+    padding: 10px 14px;
+    text-align: left;
+    white-space: normal;
   }
-  & b {
-    @apply font-display text-md font-semibold;
+  & b { font-weight: 600; font-size: --step(0); line-height: 1.55; font-family: var(--font-display); }
+  & span { font-size: --step(-1); font-weight: 400; opacity: 0.8; }
+  @media (max-width: 560px) {
+    & > button { flex: 1 1 40%; min-width: 0; }
   }
-  & span {
-    @apply text-sm font-normal opacity-80 phone:max-w-full phone:truncate phone:text-xs;
+  @variant phone {
+    flex-wrap: nowrap;
+    gap: 6px;
+    & > button { flex: 1; min-width: 0; padding: 7px 9px; }
+    & span { max-width: 100%; overflow: hidden; font-size: --step(-2); text-overflow: ellipsis; white-space: nowrap; }
   }
   @contents;
 }
@@ -243,64 +312,39 @@
    the README at /, and the pages of docs/. It applies to the plain
    elements under the class doc. */
 @mixin --prose {
-  @apply min-w-0 max-w-[820px] wrap-break-word;
-  & > * + * {
-    @apply mt-3.5;
-  }
-  & :is(p, li) {
-    @apply max-w-[74ch];
-  }
-  & .lead {
-    @apply text-lg text-muted;
-  }
-  & a {
-    @apply text-cool underline;
-  }
-  & h2 {
-    @apply mt-9 text-xl;
-  }
-  & h3 {
-    @apply mt-7 text-lg;
-  }
-  & h4 {
-    @apply mt-[22px] text-md font-bold;
-  }
-  & > :is(h1, h2, h3, h4) + * {
-    @apply mt-2.5;
-  }
-  & :is(h1, h2, h3, h4) {
-    @apply scroll-mt-3;
-  }
-  & :is(ul, ol) {
-    @apply mb-0 pl-[22px];
-  }
-  & ul {
-    @apply list-disc;
-  }
-  & ol {
-    @apply list-decimal;
-  }
-  & li ul {
-    @apply list-[circle];
-  }
-  & :is(li + li, li > :is(p, pre, ul, ol, div):not(:first-child)) {
-    @apply mt-2;
-  }
-  & .wide {
-    @apply overflow-x-auto;
-  }
-  & :is(th, td) {
-    @apply min-w-[6em];
-  }
-  & :is(th, td):first-child {
-    @apply min-w-0;
-  }
+  min-width: 0;
+  max-width: 820px;
+  overflow-wrap: break-word;
+  & > * + * { margin-top: 14px; }
+  & :is(p, li) { max-width: 74ch; }
+  & .lead { color: var(--color-muted); font-size: --step(1); line-height: 1.5; }
+  & h2 { margin-top: 36px; font-size: --step(2); line-height: 1.35; }
+  & h3 { margin-top: 28px; font-size: --step(1); line-height: 1.5; }
+  & h4 { margin-top: 22px; font-weight: 700; }
+  & > :is(h1, h2, h3, h4) + * { margin-top: 10px; }
+  & :is(h1, h2, h3, h4) { scroll-margin-top: 12px; }
+  & :is(ul, ol) { padding-left: 22px; }
+  & ul { list-style: disc; }
+  & ol { list-style: decimal; }
+  & li ul { list-style: circle; }
+  & :is(li + li, li > :is(p, pre, ul, ol, div):not(:first-child)) { margin-top: 8px; }
+  & .wide { overflow-x: auto; }
+  & :is(th, td) { min-width: 6em; }
+  & :is(th, td):first-child { min-width: 0; }
   @contents;
 }
 
-/* --- 4. The defaults of the elements ------------------------------------ */
+/* --- 4. The base -------------------------------------------------------- */
 
 @layer base {
+  /* A small reset: only what the pages need (the preflight of Tailwind CSS
+     also resets elements that the site does not have). */
+  *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+  [hidden] { display: none !important; }
+  ol, ul { list-style: none; }
+  svg, canvas { display: block; }
+  table { border-collapse: collapse; }
+
   @media (prefers-color-scheme: dark) {
     :root {
       --color-field: #0f1018; --color-panel: #161826; --color-ink: #e8e9f3; --color-muted: #9a9db5; --color-line: #2a2d42;
@@ -317,29 +361,29 @@
   @media (prefers-color-scheme: dark) { :root.flock-lab { --color-gold: #f2c14e; } }
 
   /* The pages and the HTML of the Markdown have the same elements. */
-  body { @apply bg-panel font-body text-md text-ink; }
-  a { @apply text-cool underline; }
-  h1 { @apply font-display text-3xl font-semibold tracking-[-0.01em] text-balance; }
-  h2 { @apply mb-1.5 font-display text-lg font-semibold; }
-  h3 { @apply mb-1 font-display text-md font-semibold; }
-  canvas { @apply block h-auto w-full; }
+  body { background: var(--color-panel); color: var(--color-ink); font-size: --step(0); line-height: 1.55; font-family: var(--font-body); }
+  a { color: var(--color-cool); text-decoration: underline; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 600; }
+  h1 { font-size: --step(4); line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+  h2 { margin-bottom: 6px; font-size: --step(1); line-height: 1.5; }
+  h3 { margin-bottom: 4px; font-size: --step(0); }
+  canvas { width: 100%; height: auto; }
   button, select { @apply --button; }
-  button.main, button.down { @apply --button(var(--color-ink), var(--color-panel), var(--color-ink), var(--color-ink)); }
   /* The code is one step smaller than the text around it. */
-  code, pre { @apply font-data [font-variant-ligatures:none]; font-size: --step(-1, 1em); }
-  code { @apply text-ink; }
-  pre { @apply --frame; @apply overflow-x-auto px-4 py-3.5 leading-normal; }
-  pre code { @apply text-inherit; font-size: inherit; }
-  table { @apply w-full text-md; }
-  :is(th, td) { @apply border-b border-line py-1.5 pr-3 pl-0 text-left align-top; }
-  th { @apply text-sm font-medium tracking-[0.07em] text-muted uppercase; }
+  code, pre { font-family: var(--font-data); font-size: --step(-1, 1em); font-variant-ligatures: none; }
+  code { color: var(--color-ink); }
+  pre { padding: 14px 16px; overflow-x: auto; line-height: 1.5; }
+  pre code { color: inherit; font-size: inherit; }
+  table { width: 100%; }
+  th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--color-line); text-align: left; vertical-align: top; }
+  th { color: var(--color-muted); font-size: --step(-1); font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; }
   textarea {
-    @apply --frame;
-    @apply min-h-[420px] w-full resize-y px-3.5 py-3 font-data text-sm leading-normal text-ink [tab-size:2];
+    width: 100%; min-height: 420px; padding: 12px 14px; resize: vertical; color: var(--color-ink);
+    font-size: --step(-1); line-height: 1.5; font-family: var(--font-data); tab-size: 2;
   }
 }
 
-/* --- 5. The classes of the components, and the other styles ------------ */
+/* --- 5. The components, and the other styles ---------------------------- */
 
 @layer components {
   .page { @apply --page; }
@@ -348,64 +392,63 @@
   .notes { @apply --notes; }
   .choices { @apply --choices; }
   .doc { @apply --prose; }
+  .field, .notice, pre, textarea, .docs .doc :not(pre) > code { @apply --frame; }
   /* On the pages of docs/, the code in a text has a frame. */
-  .docs .doc :not(pre) > code { @apply --frame; @apply rounded-[3px] px-[3px] py-0; }
-  .tag { @apply --badge(transparent); @apply ml-2 px-[7px] py-px align-[2px]; }
-  .rating { @apply --badge(transparent, inherit); @apply tracking-[0.07em]; }
+  .docs .doc :not(pre) > code { padding: 0 3px; border-radius: 3px; }
+  .source, .tag, .rating { @apply --badge; }
+  .tag { margin-left: 8px; padding: 1px 7px; background: none; vertical-align: 2px; }
+  .rating { background: none; color: inherit; letter-spacing: 0.07em; }
+  .card, .panel, .flock-lab .result { @apply --card; }
   /* The panel of a game: its message, and the buttons for the next step. */
-  .panel { @apply --card; @apply flex flex-wrap items-center gap-x-5 gap-y-3; }
-  .panel .message { @apply min-w-0 flex-[1_1_320px]; }
-  .message b { @apply font-display font-semibold; }
-  .card { @apply --card; }
+  .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  .panel .message { flex: 1 1 320px; min-width: 0; }
+  .message b { font-family: var(--font-display); font-weight: 600; }
 
   /* The field of a scene, and the parts that scene.js makes and changes:
      the source, the notice, the readings, the keys, and their places on
-     a phone (the classes phone, bar, turned, wide of the field). */
-  .field { @apply --frame; @apply relative overflow-hidden; }
-  .source { @apply --badge; @apply absolute top-2.5 left-2.5; }
+     a phone (the classes phone and bar of the field). */
+  .field { position: relative; overflow: hidden; }
+  .source { position: absolute; top: 10px; left: 10px; }
   /* A text on the field while the page has no scene: the page waits for a
      free scene, or has no connection. */
   .notice {
-    @apply --frame(var(--color-panel)) {
-      position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(84%, 420px);
-      padding: 10px 14px; text-align: center; font-size: var(--text-md); line-height: 1.45; color: var(--color-ink);
-    }
+    position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(84%, 420px);
+    padding: 10px 14px; background: var(--color-panel); text-align: center; line-height: 1.45;
   }
   .reading { display: flex; flex-direction: column; gap: 2px; }
-  .reading span { font-size: var(--text-sm); letter-spacing: 0.07em; text-transform: uppercase; color: var(--color-muted); }
-  .reading b { font-family: var(--font-data); font-weight: 400; font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
-  .keys { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--color-muted); font-size: var(--text-md); }
+  .reading span { color: var(--color-muted); font-size: --step(-1); letter-spacing: 0.07em; text-transform: uppercase; }
+  .reading b { font-weight: 400; font-size: --step(1); line-height: 1.55; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+  .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-muted); }
   .keys button { min-width: 64px; padding: 10px 12px; user-select: none; }
   /* The keys of a game: a pad of four arrows, and the keys of the actions. */
   .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 44px); gap: 6px; }
-  .pad [data-key="up"] { grid-column: 2; grid-row: 1; }
-  .pad [data-key="left"] { grid-column: 1; grid-row: 2; }
-  .pad [data-key="down"] { grid-column: 2; grid-row: 2; }
-  .pad [data-key="right"] { grid-column: 3; grid-row: 2; }
-  .pad button, button.key { padding: 0; min-width: 0; height: 44px; user-select: none; -webkit-user-select: none; }
+  .pad [data-key="up"] { grid-area: 1 / 2; }
+  .pad [data-key="left"] { grid-area: 2 / 1; }
+  .pad [data-key="down"] { grid-area: 2 / 2; }
+  .pad [data-key="right"] { grid-area: 2 / 3; }
+  .pad button, button.key { height: 44px; min-width: 0; padding: 0; user-select: none; -webkit-user-select: none; }
   button.key { width: 80px; }
-  .keys p { margin: 0; flex: 1 1 260px; min-width: 0; }
+  .keys p { flex: 1 1 260px; min-width: 0; }
   /* Keys with no pad (Rock Patrol): each key has the size of its text. */
   .keys.plain button.key { width: auto; height: auto; min-width: 64px; padding: 10px 12px; }
   /* A phone. The field uses all the width of the screen. In portrait the
      world is turned, so the canvas is tall: its height has a limit, and the
      field with its bars is on the screen at one time. */
-  .hud, .thumbs { display: none; }
-  .field.phone { margin-left: -16px; margin-right: -16px; border-radius: 0; border-left: 0; border-right: 0; }
-  .field.phone canvas { width: auto; height: auto; max-width: 100%; margin: 0 auto; }
+  .hud, .thumbs, .band { display: none; }
+  .field.phone { margin: 0 -16px; border-width: 1px 0; border-radius: 0; }
+  .field.phone canvas { width: auto; max-width: 100%; margin: 0 auto; }
   /* The readings, in a bar at the top of the field. */
   .field.phone .hud {
-    display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; min-height: 30px; padding: 5px 10px 4px 74px;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-height: 30px; padding: 5px 10px 4px 74px;
     background: var(--color-panel); border-bottom: 1px solid var(--color-line);
   }
-  .field.phone .hud .reading { flex-direction: row; gap: 5px; align-items: baseline; }
-  .field.phone .hud .reading span { font-size: var(--text-xs); }
-  .field.phone .hud .reading b { font-size: var(--text-sm); }
-  .field.phone .source { left: 8px; top: 5px; font-size: var(--text-xs); padding: 1px 6px; }
+  .field.phone .hud .reading { flex-direction: row; align-items: baseline; gap: 5px; }
+  .field.phone .hud .reading span { font-size: --step(-2); }
+  .field.phone .hud .reading b { font-size: --step(-1); }
+  .field.phone .source { left: 8px; top: 5px; padding: 1px 6px; font-size: --step(-2); }
   /* The message of the game, in a band below the readings. */
-  .band { display: none; }
   .field.phone .band {
-    display: block; position: absolute; z-index: 3; left: 0; right: 0; padding: 7px 12px; font-size: var(--text-md); line-height: 1.4;
+    display: block; position: absolute; z-index: 3; left: 0; right: 0; padding: 7px 12px; line-height: 1.4;
     background: --transparent(var(--color-panel), 90%); border-bottom: 1px solid var(--color-line); cursor: pointer;
   }
   .field.phone .band.end { border-bottom: 2px solid var(--color-ink); font-weight: 500; }
@@ -415,27 +458,27 @@
     gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); pointer-events: none;
   }
   /* On a tall screen, the keys are in a bar below the canvas. */
-  .field.phone.bar .thumbs { position: static; background: var(--color-panel); border-top: 1px solid var(--color-line); padding: 8px 12px; }
-  .field.phone.bar .thumb.right { flex-direction: row; flex-wrap: wrap-reverse; justify-content: flex-end; }
-  .thumb { display: flex; gap: 6px; align-items: flex-end; pointer-events: auto; }
+  .field.phone.bar .thumbs { position: static; padding: 8px 12px; background: var(--color-panel); border-top: 1px solid var(--color-line); }
+  .field.phone.bar .thumb.right { flex-flow: row wrap-reverse; justify-content: flex-end; }
+  .thumb { display: flex; align-items: flex-end; gap: 6px; pointer-events: auto; }
   .thumb.right { flex-direction: column-reverse; align-items: stretch; }
   .field.phone .thumbs:not(:has(button:not([hidden]))) { display: none; }
   .field.phone .pad { grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 48px); }
-  .field.phone .thumbs button { height: 48px; font-size: var(--text-sm); touch-action: none; -webkit-tap-highlight-color: transparent; }
+  .field.phone .thumbs button { height: 48px; font-size: --step(-1); touch-action: none; -webkit-tap-highlight-color: transparent; }
   .field.phone .thumbs button.key { width: auto; min-width: 72px; padding: 0 10px; }
   /* A key on the field shows what is below it. */
-  .field.phone:not(.bar) .thumbs button:not(.down):not(.main) {
+  .field.phone:not(.bar) .thumbs button:not(.down, .main) {
     background: --transparent(var(--color-panel), 30%); border-color: --transparent(var(--color-ink), 45%);
   }
 
   /* Two columns that become one on a phone (the playground, Flock Lab). */
-  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px 28px; align-items: start; }
-  .two > * { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; gap: 22px 28px; }
+  .two > * { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   /* On a phone, a page has one column, with the field first. The tools of
      a page (data-phone="tools") are just below the field. */
   @media (max-width: 700px) and (orientation: portrait), (max-height: 500px) and (orientation: landscape) {
     .page > .field ~ *, .two > * > *, [data-phone="open"] > * { order: 1; }
-    .page > .field ~ [data-phone="tools"], .two > * > .field, .two > * > [data-phone="tools"], [data-phone="open"] > [data-phone="tools"] { order: 0; }
+    .page > .field ~ [data-phone="tools"], .two > * > :is(.field, [data-phone="tools"]), [data-phone="open"] > [data-phone="tools"] { order: 0; }
     .two { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
     .two > *, [data-phone="open"] { display: contents; }
     [data-phone="tools"] { margin-top: -12px; }
@@ -459,8 +502,8 @@
   .page[data-words].settle .w { transition: transform 0.6s ease-out; }
   .page[data-words] .w.glide { transition: transform 0.4s ease-out; }
   /* The code wraps on a small screen: a phone shows all of the code. */
-  .page[data-words] pre { white-space: pre-wrap; overflow: visible; }
-  .page[data-words] .hawk { position: absolute; left: 0; top: 0; width: 64px; height: 64px; z-index: 2; pointer-events: none; }
+  .page[data-words] pre { overflow: visible; white-space: pre-wrap; }
+  .page[data-words] .hawk { position: absolute; left: 0; top: 0; z-index: 2; width: 64px; height: 64px; pointer-events: none; }
   /* A ring where a finger touches the page. */
   .page[data-words] .tap {
     position: absolute; width: 128px; height: 128px; margin: -64px 0 0 -64px; border: 2px solid var(--color-cool); border-radius: 50%;
@@ -485,7 +528,7 @@
      on the cells: it does not apply to a row of a table). */
   .page[data-words].live tr[data-aim] { cursor: crosshair; }
   .page[data-words].live tr[data-aim] > td { touch-action: pan-y; }
-  .page[data-words] .hint { color: var(--color-muted); font-size: var(--text-md); margin-top: 8px; }
+  .page[data-words] .hint { margin-top: 8px; color: var(--color-muted); }
   .page[data-words]:not(.live) .hint { visibility: hidden; }
 
   /* Flock Lab: the parts that its script makes (the levels, the bricks of
@@ -494,52 +537,53 @@
      utility class of Tailwind CSS. */
   .flock-lab {
     .levels button {
-      width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-      padding: 10px 12px; min-height: 76px; border-radius: 8px; white-space: normal;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 76px;
+      padding: 10px 12px; border-radius: 8px; text-align: left; white-space: normal;
     }
-    .levels .number { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; line-height: 1; }
-    .levels .title { font-size: var(--text-sm); color: var(--color-muted); }
-    .levels .stars { font-size: var(--text-md); letter-spacing: 0.08em; color: var(--color-gold); }
+    .levels .number { font-weight: 600; font-size: --step(2); line-height: 1; font-family: var(--font-display); }
+    .levels .title { color: var(--color-muted); font-size: --step(-1); }
+    .levels .stars { color: var(--color-gold); font-size: --step(0); letter-spacing: 0.08em; }
     .levels .stars.locked { color: var(--color-muted); letter-spacing: 0; }
     .levels button[aria-current="true"] { border-color: var(--color-ink); outline: 2px solid var(--color-ink); outline-offset: 0; }
     .levels button:disabled { opacity: 0.45; }
-    .program { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 88px;
-      border: 2px dashed var(--color-line); border-radius: 10px; }
-    .program.target { border-color: var(--color-ink); border-style: solid; }
-    .program .empty { color: var(--color-muted); padding: 18px 8px; text-align: center; }
-    .brick { --c: var(--color-group); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-      background: var(--color-panel); border: 2px solid var(--c); border-left-width: 10px; border-radius: 10px; padding: 8px 10px; }
+    .program, .when .inner { display: flex; flex-direction: column; border: 2px dashed var(--color-line); }
+    .program { gap: 8px; min-height: 88px; padding: 10px; border-radius: 10px; }
+    .program.target { border: 2px solid var(--color-ink); }
+    .program .empty { padding: 18px 8px; color: var(--color-muted); text-align: center; }
+    .brick, .palette button { --c: var(--color-group); }
     .brick.move, .palette button.move { --c: var(--color-move); }
-    .brick.group, .palette button.group { --c: var(--color-group); }
     .brick.safe, .palette button.safe { --c: var(--color-safe); }
     .brick.think, .palette button.think { --c: var(--color-think); }
-    .brick svg { width: 30px; height: 30px; flex: none; color: var(--c); }
-    .brick .label { font-family: var(--font-display); font-weight: 600; font-size: var(--text-md); margin-right: auto; min-width: 8ch; }
-    .brick .tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .power { display: flex; align-items: center; gap: 4px; }
+    .brick {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px;
+      background: var(--color-panel); border: 2px solid var(--c); border-left-width: 10px; border-radius: 10px;
+    }
+    .brick svg { flex: none; width: 30px; height: 30px; color: var(--c); }
+    .brick .label { min-width: 8ch; margin-right: auto; font-weight: 600; font-size: --step(0); line-height: 1.55; font-family: var(--font-display); }
+    .brick .tools, .power { display: flex; align-items: center; gap: 6px; }
+    .brick .tools { flex-wrap: wrap; }
+    .power { gap: 4px; }
     .power .dots { display: flex; gap: 3px; }
-    .power .dots i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); display: block; }
+    .power .dots i { display: block; width: 10px; height: 10px; border: 2px solid var(--c); border-radius: 50%; }
     .power .dots i.on { background: var(--c); }
-    .brick button { min-width: 36px; min-height: 36px; padding: 4px 8px; font-size: var(--text-md); line-height: 1; }
+    .brick button { min-width: 36px; min-height: 36px; padding: 4px 8px; font-size: --step(0); line-height: 1; }
     .brick button:disabled { opacity: 0.35; }
     .when { flex-direction: column; align-items: stretch; }
-    .when .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .when select { font-size: var(--text-md); min-height: 36px; }
-    .when .inner { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-height: 56px;
-      border: 2px dashed var(--color-line); border-radius: 8px; }
-    .when .inner.target { border-color: var(--color-think); border-style: solid; }
-    .when .inner .empty { color: var(--color-muted); font-size: var(--text-md); padding: 6px; }
+    .when .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .when select { min-height: 36px; font-size: --step(0); }
+    .when .inner { gap: 6px; min-height: 56px; padding: 8px; border-radius: 8px; }
+    .when .inner.target { border: 2px solid var(--color-think); }
+    .when .inner .empty { padding: 6px; color: var(--color-muted); }
     /* A block of the palette: a button with the color of its kind. */
     .palette button {
-      --c: var(--color-group);
-      @apply --button(var(--color-panel), var(--color-ink), var(--c), var(--c)) {
-        display: flex; align-items: center; gap: 8px; text-align: left; white-space: normal;
-        min-height: 52px; padding: 8px 10px; border-width: 2px; border-radius: 10px; font-size: var(--text-md); font-weight: 600;
-      }
+      --button-edge: var(--c);
+      --button-hover: var(--c);
+      display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 10px;
+      border-width: 2px; border-radius: 10px; font-size: --step(0); font-weight: 600; text-align: left; white-space: normal;
     }
-    .palette button svg { width: 26px; height: 26px; flex: none; color: var(--c); }
+    .palette button svg { flex: none; width: 26px; height: 26px; color: var(--c); }
     .palette button:disabled { opacity: 0.4; }
-    .result { @apply --card { border-width: 2px; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; } }
+    .result { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-width: 2px; border-radius: 10px; }
     .result.won { border-color: var(--color-move); }
     .result.failed { border-color: var(--color-safe); }
   }
