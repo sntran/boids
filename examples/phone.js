@@ -26,7 +26,8 @@
 // - on the home page, the words do not get the moments of their scene, a
 //   tap moves no word, the words do not come back to their places, a tap
 //   on a row of the table of the rules does not play the rule of the row,
-//   or the sections far from the screen have boids.
+//   the words of the row seek, flee do not come near a finger that moves
+//   on the row, or the sections far from the screen have boids.
 //
 // A page that did not load gets one more try: that is not an error of the
 // site. The exit status is 1 when a check fails.
@@ -152,8 +153,9 @@ function taps(key, box, kind) {
 // The home page: its words are the boids (words.js). The words get the
 // moments, a tap on a word scares the words near it, and they come back
 // to their places. A tap on a row of the table of the rules plays its
-// rule: the words of the row move, and come back to their places. The
-// result is the note of the page.
+// rule: the words of the row move, and come back to their places. A
+// finger that moves on the row seek, flee is the target of its words.
+// The result is the note of the page.
 async function words(page, count, sent, fails) {
   try {
     await page.waitForFunction(() => document.getElementById("source").textContent === "Live", null, { timeout: 30000 });
@@ -216,8 +218,31 @@ async function words(page, count, sent, fails) {
   if (!await until((one) => one.actors === 0 && one.moved === 0, 12000)) {
     fails.push(`the words of the row ${rule} do not come back to their places in 12 s`);
   }
+  // A finger moves along the row seek, flee, and stays: the words come to it.
+  const seek = page.locator("tr[data-aim]").first();
+  await seek.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await wait(1000);
+  const target = await seek.boundingBox();
+  const seekRow = await seek.getAttribute("data-row");
+  const toFinger = (x, y) => page.evaluate(([group, x, y]) => {
+    const spans = Array.from(document.querySelectorAll(`tr[data-row="${group}"] .w`));
+    return spans.reduce((sum, span) => { const b = span.getBoundingClientRect(); return sum + Math.hypot(b.left + b.width / 2 - x, b.top + b.height / 2 - y); }, 0) / spans.length;
+  }, [seekRow, x, y]);
+  const fy = target.y + target.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const fingerAt = (x) => cdp.send("Input.dispatchTouchEvent", { type: x === null ? "touchEnd" : "touchMove", touchPoints: x === null ? [] : [{ x, y: fy }] });
+  const x0 = target.x + target.width * 0.3, x1 = target.x + target.width * 0.7;
+  const far = await toFinger(x1, fy);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: fy }] });
+  for (let i = 1; i <= 15; i++) { await wait(100); await fingerAt(x0 + (x1 - x0) * i / 15); }
+  await wait(1500);
+  const near = await toFinger(x1, fy);
+  await fingerAt(null);
+  if (!(near < far / 2 && near < 40)) {
+    fails.push(`the words of the row seek, flee come from ${far.toFixed(0)} px to ${near.toFixed(0)} px of the finger`);
+  }
   return `${f.words} words in ${f.groups} groups, ${moments} moments in a second, ${scared} fly from a tap, ` +
-    `${moved} words of the row ${rule} play its rule, ` +
+    `${moved} words of the row ${rule} play its rule, the words of seek come from ${far.toFixed(0)} px to ${near.toFixed(0)} px of a finger, ` +
     `${top.filter((on) => on).length} sections of ${top.length} with boids at the top, ${bottom} at the end`;
 }
 
