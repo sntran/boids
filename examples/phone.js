@@ -2,6 +2,7 @@
 // portrait), with touch, in Chromium.
 //
 //     node phone.js [ADDRESS] [DIRECTORY]
+//     npm run phone -- [ADDRESS] [DIRECTORY]      (at the root of the repository)
 //
 // ADDRESS is the address of the site (http://localhost:4000 by default),
 // and DIRECTORY gets a picture of each page (phone/ next to this file by

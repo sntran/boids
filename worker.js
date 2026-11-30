@@ -1,5 +1,7 @@
-// The entry of the site on Cloudflare Workers: app.com (npm run build)
-// with the engine of the npm package beam.com.
+// The entry of the site of the examples (examples/) on Cloudflare Workers:
+// app.com (npm run build, at the root of the repository) with the engine
+// of the npm package beam.com. This file is for the site, and not a part
+// of the library: the Hex package does not have it.
 import app from './app.com' with { type: 'bytes' };
 import { serve } from 'beam.com';
 

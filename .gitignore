@@ -6,3 +6,9 @@
 /tmp/
 erl_crash.dump
 *.beam
+# The site of the examples: the native file of "npm run build", and the
+# npm packages (package.json).
+/app.com
+/node_modules/
+/package-lock.json
+/.wrangler/
