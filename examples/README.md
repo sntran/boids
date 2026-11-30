@@ -889,8 +889,9 @@ only with `--optimize` or `--minify`. So use `mix assets.build` or
 
 **The parts of `assets/css/site.css`:**
 
-1. **The tokens** (`@theme`): the colors, the fonts and the sizes of the
-   text. Each color has one place: its value in `@theme`, and its value
+1. **The tokens** (`@theme`, in `@layer theme`): the colors, the fonts,
+   the scale of the text, the spacing, a radius and the weights of the
+   fonts. Each color has one place: its value in `@theme`, and its value
    for the dark mode in `@layer base`. The canvas (`scene.js`,
    `words.js`) and the scripts of the games read the same variables
    (`--color-warm`). Flock Lab has a gold of its own (the class
@@ -898,9 +899,10 @@ only with `--optimize` or `--minify`. So use `mix assets.build` or
 2. **The functions.** `--step(n)` gives the size of a step of the scale
    of the text. `--transparent(color, part)` gives a color that is
    transparent in part (the band and the keys on a field, on a phone).
-3. **The components**: CSS mixins, with their parameters.
-4. **`@layer base`**: the defaults of the elements (the body, the
-   headings, the links, the buttons, the code, the tables).
+3. **The components**: CSS mixins.
+4. **`@layer base`**: a small reset, and the defaults of the elements
+   (the body, the headings, the links, the buttons, the code, the
+   tables).
 5. **`@layer components`**: the classes that apply the mixins, and the
    styles that no utility class gives: the field and the parts that
    `scene.js` makes, the classes that `words.js` adds, the order of the
@@ -910,7 +912,9 @@ only with `--optimize` or `--minify`. So use `mix assets.build` or
 modular scale, and only these: `--step(n)` is 15 px (the text of the
 body) times 1.2, n times. The ratio 1.2 gives the steps that are nearest
 to the sizes of the site before the scale, and it is good on a phone
-too (the title is 31 px). Each step has its line height.
+too (the title is 31 px). Each step has its line height. The optimizer
+gives each step as a number: the CSS has no variable for the sizes of
+the text.
 
 | Utility | Step | Size | Use |
 |---|---|---|---|
@@ -927,14 +931,15 @@ The code is one step smaller than the text around it:
 the scale.
 
 **The components** (mixins, and the classes or elements that apply
-them):
+them). One list of selectors applies each mixin, one time. The other
+rules have only the differences:
 
 | Mixin | Applied by | What it is |
 |---|---|---|
-| `--button(fill, text, edge, hover)` | `button`, `select`, `button.main`, the blocks of Flock Lab | a button, with its colors; hover, focus, pressed, disabled |
-| `--badge(fill, text)` | `.source`, `.tag`, `.rating` | a small label in a frame: LIVE, the tag of a game, the rating of a level |
-| `--frame(ground)` | `.field`, `pre`, `textarea`, `.notice` | a frame with a ground |
-| `--card(edge)` | `.card`, `.panel`, the result of Flock Lab | a part of a page in a border |
+| `--button` | `button`, `select` | a button: hover, focus, pressed, disabled. Its colors are custom properties (`--button-fill`, `--button-text`, `--button-edge`, `--button-hover`): `.main`, a pressed button and the blocks of Flock Lab change them |
+| `--badge` | `.source`, `.tag`, `.rating` | a small label in a frame: LIVE, the tag of a game, the rating of a level |
+| `--frame` | `.field`, `.notice`, `pre`, `textarea`, the code in a text of `/docs` | a frame with a ground |
+| `--card` | `.card`, `.panel`, the result of Flock Lab | a part of a page in a border |
 | `--page`, `--nav` | `.page` (and its `nav` and `footer`) | the column of a page, the navigation |
 | `--strip` | `.strip` (with `.readings` and `.controls`) | the strip below a field |
 | `--legend` | `.legend` | the colors of a field: a dot, a dart (`i.dart`) or a box (`i.box`) |
@@ -962,6 +967,34 @@ the reader asks for less motion.
   it the name of a utility class (`block`, `ring`, `hidden`): the
   utility class then applies too.
 
+**Keep the CSS small.** The CSS has only what the site uses. These rules
+keep it so, and `test/styles_test.exs` checks the last one:
+
+- Tailwind CSS reads only the files of `@source` (`source(none)`: not
+  the other files of the folder). A word of a text or of a script that is
+  also the name of a utility class (`ring`, `hidden`, `table`) goes in
+  `@source not inline(...)`.
+- The CSS has no preflight and no default theme of Tailwind CSS. The
+  reset in `@layer base` has only what the pages need. A new element
+  (`img`, `hr`, `input`) can need a line there.
+- A color that the canvas reads is in `@theme static`: the CSS has it
+  also when no class uses it. The other tokens are in `@theme`: the CSS
+  has each one only when the CSS uses it. The scale of the text, the
+  spacing, the radius and the weights of the fonts are in
+  `@theme inline`: a utility has the value, not a variable.
+- Apply a mixin one time, to one list of selectors. Put only the
+  differences in the other rules.
+- Write the size of a text in a rule of the CSS as `font-size: --step(n)`,
+  not in the shorthand `font`: the optimizer computes `pow()` only in a
+  declaration with no `var()`.
+- For a shadow, `tabular-nums` and a transition, use an arbitrary
+  property (`[box-shadow:0_0_8px_#ffe27a]`): these utility classes add
+  many custom properties `--tw-*` with their `@property` rules.
+- Each class of the built CSS is in a page, in the HTML that `lib/` or a
+  game makes, or in a script. Remove a rule that no page uses.
+- Measure: `mix assets.deploy`, then
+  `gzip -9c priv/assets/site.css | wc -c`.
+
 ## Tests
 
 ```sh
@@ -976,4 +1009,5 @@ scenes (`test/scenes_test.exs`), the demo of each row of the table of
 the rules, the pointer as their target, the hawk and the blocks, and
 the hawk that follows the cursor (`test/rules_test.exs`), and the CSS:
 no mixin and no function left after the optimizer, the steps of the
-scale of the text, and no `<style>` in a page (`test/styles_test.exs`).
+scale of the text, no class that no page uses, and no `<style>` in a
+page (`test/styles_test.exs`).
