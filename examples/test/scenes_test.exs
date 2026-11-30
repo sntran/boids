@@ -85,7 +85,7 @@ defmodule BoidsExamples.ScenesTest do
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       header = Scene.header(scene)
       assert header.box == [130, 80] and header.most == Words.most()
-      assert [%{name: "words"}, %{name: "hawk"}, %{name: "hand"}] = header.kinds
+      assert [%{name: "words"}, %{name: "hawk"}, %{name: "hand"}, %{name: "mark"}] = header.kinds
       assert is_binary(IO.iodata_to_binary(:json.encode(header)))
 
       rows = :boids.snapshot(space)

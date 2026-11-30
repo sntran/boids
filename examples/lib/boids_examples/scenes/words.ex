@@ -11,18 +11,21 @@ defmodule BoidsExamples.Scenes.Words do
   | `prose` (`p`, the footer) | A flock for each sentence. | `separation`, `alignment` and `cohesion` in a group |
   | `note` (an item of a list) | The first word of the note leads. Each other word has a relation to it, and keeps its place in the note near it: the note flies as a group. | a relation, a rule that is a function (`Word.near/3`) |
   | `code` (a line of `pre`) | A chain: the first token leads, and each token follows the token before it (the rule `leader`), as a train. It goes back to its line in the order of the line. | relations as a graph (`boids:relate/4`) |
+  | `rule` (a row of the table of the rules) | It does not fly. Its row acts out its rule, one row at a time (`BoidsExamples.Scenes.Rules`). | each rule of the library |
 
   The page measures the place of each word, and sends the places as the
   definition of the scene (the scene waits for it, as the playground):
 
       {"box": [140, 175], "words": [[12.5, 7.1, 13.4, 4.6, 0, "title", 0], ...],
-       "sections": [0, 1, 2], "view": [0, 100]}
+       "sections": [0, 1, 2], "view": [0, 100], "rules": [[7, ["separation"], [12, 16.5, 114.5, 20.9]], ...]}
 
   `box` is the page, and each word is `[X, Y, WIDTH, HEIGHT, GROUP, KIND,
   SECTION]`: the center of the word and its size, the number of its
   group (a sentence, a note, a line of code), its kind, and the number
   of its section (a part of the page that the page watches). The unit
-  is 8 pixels of the page, and y goes down, as on the page.
+  is 8 pixels of the page, and y goes down, as on the page. `rules` has
+  the group of each row of the table of the rules, with the names of the
+  rules in its first cell, and the rectangle of the row.
 
   - Only the sections that are on the screen, or near it, have boids:
     the page sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
@@ -40,14 +43,21 @@ defmodule BoidsExamples.Scenes.Words do
     (about 30 seconds). The words do not fear a hawk that rests.
   - `{"scare": [X, Y]}` puts a hand at the point for 1 second: the
     words near it fly, as from the hawk.
+  - A word of a row of the rules has no boid, but in the demo of its
+    row. The rows take turns while the table is on the screen, and
+    `{"demo": GROUP}` (a tap on a row) starts the demo of a row at once.
+    The demo counts in the limit of the boids: while the table is near
+    the screen, the sections get the boids of the largest row less.
   - `{"scene": null}` stops the scene, and starts no other one. The
     answer is a text in `error`.
 
   The page gets the index of each word as its size in the moments
-  (`c:BoidsExamples.Scene.look/2`). The definition `"hawk": false` gives
-  a page with no hawk (the tests use it).
+  (`c:BoidsExamples.Scene.look/2`), and what the demo of a row needs in
+  `x.demo` (`c:BoidsExamples.Scene.more/2`). The definition `"hawk":
+  false` gives a page with no hawk (the tests use it).
   """
   @behaviour BoidsExamples.Scene
+  alias BoidsExamples.Scenes.Rules
 
   # The most words of a page, the longest side of a page, the most
   # sections and groups of a page, and the most boids of words at one
@@ -58,7 +68,7 @@ defmodule BoidsExamples.Scenes.Words do
   @most_sections 1000
   @most_groups 10_000
   @most_boids 240
-  @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "code" => :code}
+  @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "code" => :code, "rule" => :rule}
 
   @doc "The most boids of words at one time."
   def most, do: @most_boids
@@ -479,6 +489,9 @@ defmodule BoidsExamples.Scenes.Words do
     hawk = Map.get(definition, "hawk", true)
     check(is_boolean(hawk), "The key hawk is true or false.")
     {sections, view} = view(definition, height)
+    rows = Rules.rows(words, rules(definition, width, height), {width, height})
+    # The words of the text, and not the words of the table of the rules.
+    text = for word <- words, word.kind != :rule, do: word
 
     {:ok, world} =
       :boids.start_world(bounds: {{0, 0}, {width, height}}, defaults: %{tick: BoidsExamples.Scene.tick()})
@@ -489,14 +502,21 @@ defmodule BoidsExamples.Scenes.Words do
       space: space,
       box: {width, height},
       words: List.to_tuple(words),
-      sections: Enum.group_by(words, & &1.section, & &1.index),
-      spans: spans(words)
+      sections: Enum.group_by(text, & &1.section, & &1.index),
+      spans: spans(text),
+      rows: rows,
+      table: MapSet.new(for(%{kind: :rule, section: section} <- words, do: section)),
+      reserve: Enum.max(for(%{words: members} <- rows, do: length(members)), fn -> 0 end)
     }
 
     if hawk do
       rects = for %{id: id, place: {x, y}, size: {w, h}} <- words, do: {id, {x, y, w, h}}
       # The first hunt starts 2 seconds after the start of the page.
       {:ok, _} = :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.4})
+    end
+
+    if rows != [] do
+      {:ok, _} = :gen_boid.start(space, Rules.Turns, %{space: space, rows: rows, view: view})
     end
 
     show(scene, sections, view)
@@ -537,6 +557,37 @@ defmodule BoidsExamples.Scenes.Words do
 
   defp check(true, _text), do: :ok
   defp check(false, text), do: throw({:bad, text})
+
+  # The rows of the table of the rules: [GROUP, [NAME], [X0, Y0, X1, Y1]]
+  # for each row.
+  defp rules(definition, width, height) do
+    rules = Map.get(definition, "rules", [])
+    most = Rules.most_rows()
+    check(is_list(rules) and length(rules) <= most, "The rules are a list of #{most} rows at most.")
+
+    for row <- rules do
+      case row do
+        [group, names, [x0, y0, x1, y1] = rect] when is_integer(group) and is_list(names) ->
+          check(group >= 0 and group < @most_groups, "A group is a number from 0 to #{@most_groups - 1}.")
+
+          check(
+            length(names) <= 4 and Enum.all?(names, &(is_binary(&1) and byte_size(&1) <= 40)),
+            "A row of the rules has 4 names at most, each a text of 40 bytes at most."
+          )
+
+          check(
+            Enum.all?(rect, &is_number/1) and x0 >= 0 and y0 >= 0 and x0 < x1 and y0 < y1 and x1 <= width and
+              y1 <= height,
+            "The rectangle of a row is in the box."
+          )
+
+          row
+
+        _ ->
+          throw({:bad, "A row of the rules is [GROUP, [NAME], [X0, Y0, X1, Y1]]."})
+      end
+    end
+  end
 
   # The sections and the view of a definition or of a message.
   defp view(message, height) do
@@ -602,7 +653,10 @@ defmodule BoidsExamples.Scenes.Words do
   # the sections after the most boids stay still. So a long section near
   # the top of the screen does not take the boids of the text on the
   # screen.
-  defp show(%{space: space, words: words, sections: all, spans: spans}, wanted, {from, to}) do
+  defp show(%{space: space, words: words, sections: all, spans: spans} = scene, wanted, {from, to}) do
+    # The words of a demo of a row count in the limit too.
+    most = if Enum.any?(wanted, &MapSet.member?(scene.table, &1)), do: @most_boids - scene.reserve, else: @most_boids
+
     {keep, _count} =
       wanted
       |> Enum.uniq()
@@ -613,7 +667,7 @@ defmodule BoidsExamples.Scenes.Words do
       end)
       |> Enum.reduce_while({[], 0}, fn section, {keep, count} ->
         size = length(all[section])
-        if count + size <= @most_boids, do: {:cont, {[section | keep], count + size}}, else: {:halt, {keep, count}}
+        if count + size <= most, do: {:cont, {[section | keep], count + size}}, else: {:halt, {keep, count}}
       end)
 
     running = for {section, [first | _]} <- all, match?({:ok, _}, :boids.lookup(space, {:word, first})), do: section
@@ -636,18 +690,33 @@ defmodule BoidsExamples.Scenes.Words do
     [
       %{name: "words", shape: "word", color: "ink", size: 1},
       %{name: "hawk", shape: "bird", color: "warm", size: 2.8},
-      %{name: "hand", shape: "dot", color: "cool", size: 1}
+      %{name: "hand", shape: "dot", color: "cool", size: 1},
+      %{name: "mark", shape: "dot", color: "warm", size: 1}
     ]
   end
 
-  # A word gives its index as its size. The hawk gives 1 when it hunts.
+  # A word gives its index as its size, also in the demo of its row. The
+  # hawk gives 1 when it hunts.
   @impl true
   def look(_scene, %{id: {:word, index}, vel: vel}), do: {0, BoidsExamples.Scene.angle(vel), index}
+  def look(_scene, %{id: {:demo, index}, vel: vel}), do: {0, BoidsExamples.Scene.angle(vel), index}
+  def look(_scene, %{id: :mark, vel: vel}), do: {3, BoidsExamples.Scene.angle(vel), 0}
   def look(_scene, %{group: :hawks, data: {mode, heading}}), do: {1, heading, if(mode == :hunts, do: 1, else: 0)}
   def look(_scene, _row), do: {2, 0, 0}
 
   @impl true
   def header(_scene), do: %{most: @most_boids}
+
+  # The demo of a row: what the page draws (the data of Rules.Turns).
+  @impl true
+  def more(%{rows: []}, _number), do: %{}
+
+  def more(%{space: space}, _number) do
+    case :boids.lookup(space, :demo) do
+      {:ok, %{data: data}} -> %{x: %{demo: data}}
+      :error -> %{}
+    end
+  end
 
   @impl true
   def input(%{space: space, box: {width, height}}, %{"scare" => [x, y]}) when is_number(x) and is_number(y) do
@@ -668,14 +737,21 @@ defmodule BoidsExamples.Scenes.Words do
   def input(%{space: space, box: {_width, height}} = scene, %{"sections" => _} = message) do
     {sections, {top, bottom}} = view(message, height)
     show(scene, sections, {top, bottom})
-
-    case :boids.whereis(space, :hawk) do
-      pid when is_pid(pid) -> :gen_boid.cast(pid, {:view, top, bottom})
-      _ -> :ok
-    end
+    for id <- [:hawk, :demo], do: tell(space, id, {:view, top, bottom})
+    :ok
   catch
     {:bad, _text} -> :ok
   end
 
+  # A tap on a row of the table of the rules.
+  def input(%{space: space}, %{"demo" => group}) when is_integer(group), do: tell(space, :demo, {:play, group})
+
   def input(_scene, _message), do: :ok
+
+  defp tell(space, id, message) do
+    case :boids.whereis(space, id) do
+      pid when is_pid(pid) -> :gen_boid.cast(pid, message)
+      _ -> :ok
+    end
+  end
 end
