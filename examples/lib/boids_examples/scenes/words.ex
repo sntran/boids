@@ -1,0 +1,651 @@
+defmodule BoidsExamples.Scenes.Words do
+  @moduledoc """
+  The scene of the home page: all the text of the page, but the
+  navigation, is boids, and a hawk hunts them. Each kind of text has its
+  behavior, and shows another part of the library.
+
+  | Kind | When the danger comes near | What it shows |
+  |---|---|---|
+  | `title` (`h1`, `h2`) | Heavy: slow, it flies only when the danger is very near, and it goes back first. | `max_speed`, the weight of a rule |
+  | `prose` (`p`, the footer) | A flock for each sentence. | `separation`, `alignment` and `cohesion` in a group |
+  | `note` (`h3` and its text) | The first word of the title leads. Each other word has a relation to it, and keeps its place in the note near it: the note flies as a group. | a relation, a rule that is a function (`Word.near/3`) |
+  | `code` (a line of `pre`) | A chain: the first token leads, and each token follows the token before it (the rule `leader`), as a train. It goes back to its line in the order of the line. | relations as a graph (`boids:relate/4`) |
+
+  The page measures the place of each word, and sends the places as the
+  definition of the scene (the scene waits for it, as the playground):
+
+      {"box": [140, 175], "words": [[12.5, 7.1, 13.4, 4.6, 0, "title", 0], ...],
+       "sections": [0, 1, 2], "view": [0, 100]}
+
+  `box` is the page, and each word is `[X, Y, WIDTH, HEIGHT, GROUP, KIND,
+  SECTION]`: the center of the word and its size, the number of its
+  group (a sentence, a note, a line of code), its kind, and the number
+  of its section (a part of the page that the page watches). The unit
+  is 8 pixels of the page, and y goes down, as on the page.
+
+  - Only the sections that are on the screen, or near it, have boids:
+    the page sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
+    change. The scene starts the boids of a section that comes, and
+    stops the boids of a section that goes. It has `most/0` boids of
+    words at most: the sections after that number stay still. A word
+    with no boid shows at its place.
+  - A word at its place has one rule, `arrive` to its place
+    (`Word.back/3`), and it sees no neighbor: a step costs little. It
+    reads the rows of the hawk and of the hand (or the row of its
+    leader) to know when to fly.
+  - The hawk hunts the words in the view while it has energy (about
+    5 seconds), then it rests at a place with no words in the view
+    (about 20 seconds). The words do not fear a hawk that rests.
+  - `{"scare": [X, Y]}` puts a hand at the point for 1 second: the
+    words near it fly, as from the hawk.
+  - `{"scene": null}` stops the scene, and starts no other one. The
+    answer is a text in `error`.
+
+  The page gets the index of each word as its size in the moments
+  (`c:BoidsExamples.Scene.look/2`). The definition `"hawk": false` gives
+  a page with no hawk (the tests use it).
+  """
+  @behaviour BoidsExamples.Scene
+
+  # The most words of a page, and the most boids of words at one time.
+  @most_words 600
+  @most_boids 240
+  @kinds %{"title" => :title, "prose" => :prose, "note" => :note, "code" => :code}
+
+  @doc "The most boids of words at one time."
+  def most, do: @most_boids
+
+  defmodule Word do
+    @moduledoc """
+    A word or a token of the page. It stays at its place. A title, a
+    word of prose, and the leader of a note or of a line of code fly from
+    the hawk and from a hand. A follower flies while its leader is not
+    at its place.
+    """
+    @behaviour :gen_boid
+
+    # For each kind: the distance at which the danger makes it fly, its
+    # speed, its force and the weight of evade when it flies, the seconds
+    # with no danger before it goes back, and its speed on the way back.
+    @kinds %{
+      title: %{radius: 5.0, speed: 6.0, force: 15.0, evade: 1.5, calm: 0.3, back: 8.0},
+      prose: %{radius: 9.0, speed: 13.0, force: 30.0, evade: 3.0, calm: 0.8, back: 12.0},
+      note: %{radius: 9.0, speed: 10.0, force: 30.0, evade: 3.0, calm: 1.0, back: 12.0},
+      code: %{radius: 8.0, speed: 9.0, force: 20.0, evade: 3.0, calm: 1.0, back: 12.0}
+    }
+    # The distance of the hand at which a word flies.
+    @hand 8.0
+    # A word nearer to its place than this is at home: its follower goes
+    # back. So the tokens of a line go back one after the other, in the
+    # order of the line.
+    @home 6.0
+
+    @impl true
+    def init(%{id: id, place: place, kind: kind, group: group} = args) do
+      state = %{
+        place: place,
+        kind: kind,
+        group: group,
+        leader: args[:leader],
+        gap: args[:gap],
+        offset: args[:offset],
+        area: args[:area],
+        mode: :home,
+        calm: 0.0
+      }
+
+      {:ok,
+       Map.merge(%{id: id, pos: place, combine: :priority, hibernate: false, data: :home, state: state}, home(state))}
+    end
+
+    # The options of a word at its place, or on its way back there.
+    defp home(%{kind: kind, group: group}) do
+      %{
+        group: group,
+        perception: 0.0,
+        max_speed: @kinds[kind].back,
+        min_speed: 0.0,
+        max_force: 40.0,
+        rules: [{&__MODULE__.back/3, 1.0}]
+      }
+    end
+
+    # The options of a word that flies. A token of code follows the token
+    # before it (the rule leader). A word of a note keeps its place near
+    # the title, so the note flies as a group (Word.near/3). A leader
+    # evades the danger and wanders. A title or a word of prose flocks with
+    # the words of its group that fly too.
+    defp flies(%{leader: leader, kind: :code, gap: gap, group: group}) when leader != nil do
+      %{
+        group: {:flies, group},
+        perception: 2.0,
+        max_speed: 16.0,
+        min_speed: 0.0,
+        max_force: 60.0,
+        rules: [
+          {:contain, 4.0, %{margin: 2.0}},
+          {:leader, 6.0, %{target: {:related, :follows}, distance: gap, slow_radius: 3.0}},
+          {:separation, 1.5, %{radius: 1.0}}
+        ]
+      }
+    end
+
+    defp flies(%{leader: leader, group: group}) when leader != nil do
+      %{
+        group: {:flies, group},
+        perception: 0.0,
+        max_speed: 14.0,
+        min_speed: 0.0,
+        max_force: 40.0,
+        rules: [{:contain, 4.0, %{margin: 2.0}}, {&__MODULE__.near/3, 1.0}]
+      }
+    end
+
+    defp flies(%{kind: kind, place: place, group: group}) do
+      %{radius: radius, speed: speed, force: force, evade: evade} = @kinds[kind]
+
+      # The head of a line of code keeps a speed, so that its tokens make a
+      # train behind it.
+      flock =
+        case kind do
+          :code -> [{:cruise, 1.0, %{speed: 7.0}}, {:wander, 0.8}]
+          :note -> [{:wander, 0.6}]
+          _ -> [{:separation, 2.0, %{radius: 4.0}}, {:alignment, 1.0}, {:cohesion, 1.0}]
+        end
+
+      %{
+        group: {:flies, group},
+        perception: radius + 1,
+        max_speed: speed,
+        min_speed: 2.0,
+        max_force: force,
+        rules:
+          [
+            {:contain, 4.0, %{margin: 2.0}},
+            {:evade, evade, %{target: {:group, :hawks}, radius: radius}},
+            {{:evade, :hand}, evade, %{target: {:group, :hands}, radius: @hand}}
+          ] ++ flock ++ [{:arrive, 0.4, %{target: place, slow_radius: 4.0}}]
+      }
+    end
+
+    @doc """
+    The rule of a word on its way back: the force of `arrive` to its
+    place, with a weight that gives 0.8 of the wanted velocity in one
+    step, for each length of step. So the word stops at its place, and
+    does not go past it, also when a step comes late.
+    """
+    def back(%{state: %{place: place}} = boid, _neighbors, %{dt: dt}) do
+      :boids_vec.scale(:boids_steer.arrive(boid, place, 6.0), 0.8 / max(dt, 0.001))
+    end
+
+    @doc """
+    The rule of a word of a note in flight: `arrive` to the point near
+    its leader (the boid of its relation `follows`) where the word is in
+    the note. The weight gives half of the wanted velocity in one step:
+    the words follow the title with a short delay.
+    """
+    def near(%{id: id, state: %{place: place, offset: offset}} = boid, _neighbors, %{dt: dt} = seen) do
+      with [leader] <- seen.related.(id, :follows), {:ok, %{pos: at}} <- seen.lookup.(leader) do
+        target = :boids_vec.add(at, offset)
+        :boids_vec.scale(:boids_steer.arrive(boid, target, 3.0), 0.5 / max(dt, 0.001))
+      else
+        _ -> :boids_vec.scale(:boids_steer.arrive(boid, place, 6.0), 0.5 / max(dt, 0.001))
+      end
+    end
+
+    # Decide: a follower flies while its leader is not at its place. Another
+    # word flies when the danger comes near, and goes back when the danger
+    # is gone for a short time.
+    @impl true
+    def handle_decide(%{lookup: lookup}, %{state: %{leader: leader, mode: mode} = state} = boid)
+        when leader != nil do
+      want =
+        case lookup.(leader) do
+          {:ok, %{data: data}} when data != :home -> :flies
+          _ -> :home
+        end
+
+      cond do
+        want == mode -> {:ok, boid}
+        want == :flies -> {:ok, change(boid, :flies, flies(state))}
+        true -> {:ok, change(boid, :home, home(state))}
+      end
+    end
+
+    def handle_decide(%{lookup: lookup, dt: dt}, %{pos: pos, state: %{mode: mode, calm: calm} = state} = boid) do
+      gone = calm + dt >= @kinds[state.kind].calm
+
+      case {mode, danger(lookup, pos, state)} do
+        {:home, :near} -> {:ok, change(boid, :flies, flies(state))}
+        {:home, _} -> {:ok, boid}
+        {:flies, :none} when gone -> {:ok, change(boid, :home, home(state))}
+        {:flies, :none} -> {:ok, %{boid | state: %{state | calm: calm + dt}}}
+        {:flies, _} -> {:ok, %{boid | state: %{state | calm: 0.0}}}
+      end
+    end
+
+    # The data of a word tells its followers where it is: at its place
+    # (home), on its way back, or in flight.
+    @impl true
+    def handle_act(%{pos: pos, state: %{mode: mode, place: place}} = boid) do
+      data =
+        cond do
+          mode == :flies -> :flies
+          :boids_vec.dist(pos, place) <= @home -> :home
+          true -> :back
+        end
+
+      {:ok, %{boid | data: data}}
+    end
+
+    defp change(%{state: state} = boid, mode, options) do
+      %{:boids_boid.update(boid, options) | state: %{state | mode: mode, calm: 0.0}}
+    end
+
+    # The danger for a word: :near (in its radius), :around (a little
+    # farther), or :none. The word reads the rows of the hawk and of the
+    # hand, with no search of its neighbors. A leader also measures from
+    # the place of its group (its area): its followers are there.
+    defp danger(lookup, pos, %{kind: kind, area: area}) do
+      far =
+        min(
+          case lookup.(:hawk) do
+            {:ok, %{pos: at, data: {:hunts, _heading}}} -> distance(pos, area, at) - @kinds[kind].radius
+            _ -> 1.0e9
+          end,
+          case lookup.(:hand) do
+            {:ok, %{pos: at}} -> distance(pos, area, at) - @hand
+            _ -> 1.0e9
+          end
+        )
+
+      cond do
+        far < 0 -> :near
+        far < 3 -> :around
+        true -> :none
+      end
+    end
+
+    defp distance(pos, nil, at), do: :boids_vec.dist(pos, at)
+
+    defp distance(pos, {x0, y0, x1, y1}, {x, y} = at) do
+      dx = max(max(x0 - x, x - x1), 0.0)
+      dy = max(max(y0 - y, y - y1), 0.0)
+      min(:boids_vec.dist(pos, at), :math.sqrt(dx * dx + dy * dy))
+    end
+  end
+
+  defmodule Hawk do
+    @moduledoc """
+    The hawk hunts the words in the view while it has energy: it pursues
+    a word, and then another. With no energy, it rests at a place with
+    no words in the view. The page tells the view (`{:view, Top, Bottom}`).
+    """
+    @behaviour :gen_boid
+
+    # The energy that a second of a hunt uses (a hunt of 5 s), and that a
+    # second of rest gives (a rest of 20 s).
+    @use 2.0
+    @gain 0.5
+
+    @impl true
+    def init(%{words: words, box: box, view: view, energy: energy}) do
+      state = %{mode: :rests, energy: energy, words: words, box: box, view: view, rest: nil, prey: nil, chase: 0.0}
+      rest = rest(state)
+      {width, _height} = box
+      {_x, y} = rest
+      # At rest, the hawk looks at the text.
+      heading = BoidsExamples.Scene.angle(:boids_vec.sub({width / 2, y + 1}, rest))
+
+      {:ok,
+       %{
+         id: :hawk,
+         pos: rest,
+         group: :hawks,
+         perception: 0.0,
+         combine: :priority,
+         rules: rest_rules(rest),
+         max_speed: 8.0,
+         max_force: 25.0,
+         data: {:rests, heading},
+         state: %{state | rest: rest}
+       }}
+    end
+
+    defp rest_rules(rest), do: [{:arrive, 1.0, %{target: rest, slow_radius: 6.0}}]
+
+    defp hunt_rules(prey, %{box: {width, _height}, view: {top, bottom}}) do
+      [
+        {:contain, 3.0, %{margin: 4.0, bounds: {{0, top}, {width, bottom}}}},
+        {:pursue, 1.0, %{target: {:boid, prey}}}
+      ]
+    end
+
+    # Decide: hunt with energy, rest with no energy. A hunt uses energy
+    # only near the words: the flight from the place of the rest is free.
+    # In a hunt, the hawk pursues another word when it is near its word,
+    # or after 2 s.
+    @impl true
+    def handle_decide(%{lookup: lookup, dt: dt}, %{state: %{mode: mode, energy: energy} = state} = boid) do
+      energy =
+        cond do
+          mode == :rests -> min(energy + @gain * dt, 10.0)
+          near?(lookup, boid, 20) -> max(energy - @use * dt, 0.0)
+          true -> energy
+        end
+
+      boid = %{boid | state: %{state | energy: energy, chase: state.chase + dt}}
+
+      cond do
+        mode == :hunts and energy <= 0.0 -> {:ok, to(boid, :rests, rest_rules(state.rest), 8.0)}
+        mode == :rests and energy >= 10.0 -> {:ok, hunt(boid, lookup)}
+        mode == :hunts and (boid.state.chase > 2.0 or near?(lookup, boid, 2.5)) -> {:ok, hunt(boid, lookup)}
+        true -> {:ok, boid}
+      end
+    end
+
+    # The page shows another part of the page: the hawk stays in it.
+    @impl true
+    def handle_cast({:view, top, bottom}, %{state: %{view: {old, _}} = state} = boid) when abs(top - old) < 2 do
+      {:noreply, %{boid | state: %{state | view: {top, bottom}}}}
+    end
+
+    def handle_cast({:view, top, bottom}, %{state: state} = boid) do
+      state = %{state | view: {top, bottom}}
+      state = %{state | rest: rest(state)}
+
+      case state.mode do
+        :rests -> {:noreply, %{:boids_boid.update(boid, %{rules: rest_rules(state.rest)}) | state: state}}
+        :hunts -> {:noreply, %{:boids_boid.update(boid, %{rules: hunt_rules(state.prey, state)}) | state: state}}
+      end
+    end
+
+    # The data of the hawk tells its mode and its heading to the words and
+    # to the page. A hawk that stands keeps its heading.
+    @impl true
+    def handle_act(%{vel: vel, data: {_mode, heading}, state: %{mode: mode}} = boid) do
+      heading = if :boids_vec.norm(vel) > 0.5, do: BoidsExamples.Scene.angle(vel), else: heading
+      {:ok, %{boid | data: {mode, heading}}}
+    end
+
+    # True when the word that the hawk pursues is near, or gone.
+    defp near?(lookup, %{pos: pos, state: %{prey: prey}}, distance) do
+      case lookup.(prey) do
+        {:ok, %{pos: at}} -> :boids_vec.dist(pos, at) < distance
+        :error -> true
+      end
+    end
+
+    # A new word to pursue: a word with a boid in the view, at a short
+    # distance if there is one. With no such word, the hawk rests.
+    defp hunt(%{pos: pos, state: %{words: words, view: {top, bottom}} = state} = boid, lookup) do
+      seen =
+        for {id, {_x, y, _w, _h}} <- words, y >= top and y <= bottom, {:ok, %{pos: at}} <- [lookup.(id)], do: {id, at}
+
+      near =
+        for {id, at} <- seen, :boids_vec.dist(pos, at) >= 10 and :boids_vec.dist(pos, at) <= 45, do: {id, at}
+
+      case {near, seen} do
+        {[], []} ->
+          to(boid, :rests, rest_rules(state.rest), 8.0)
+
+        _ ->
+          {prey, _at} = Enum.random(if near == [], do: seen, else: near)
+          boid = to(boid, :hunts, hunt_rules(prey, state), 15.0)
+          %{boid | state: %{boid.state | prey: prey, chase: 0.0}}
+      end
+    end
+
+    defp to(%{state: state} = boid, mode, rules, speed) do
+      %{:boids_boid.update(boid, %{rules: rules, max_speed: speed}) | state: %{state | mode: mode}}
+    end
+
+    # The place of the rest: the point near a side of the view that is
+    # farthest from the words.
+    defp rest(%{words: words, box: {width, _height}, view: {top, bottom}}) do
+      inset = 3.0
+      xs = Enum.map(0..20, &(inset + (width - 2 * inset) * &1 / 20))
+      ys = Enum.map(0..20, &(top + inset + max(bottom - top - 2 * inset, 0) * &1 / 20))
+
+      sides =
+        for(x <- xs, y <- [top + inset, bottom - inset], do: {x, y}) ++
+          for(y <- ys, x <- [inset, width - inset], do: {x, y})
+
+      near = for {_id, {_x, y, _w, h} = word} <- words, y + h >= top - 10 and y - h <= bottom + 10, do: word
+
+      if near == [],
+        do: hd(sides),
+        else: Enum.max_by(sides, fn point -> Enum.min(for word <- near, do: clear(point, word)) end)
+    end
+
+    # The distance from a point to the rectangle of a word.
+    defp clear({px, py}, {x, y, w, h}) do
+      dx = max(abs(px - x) - w / 2, 0.0)
+      dy = max(abs(py - y) - h / 2, 0.0)
+      :math.sqrt(dx * dx + dy * dy)
+    end
+  end
+
+  defmodule Hand do
+    @moduledoc "The hand of the visitor: it stays at a point for 1 second. A new touch moves it."
+    @behaviour :gen_boid
+
+    @hold 1.0
+
+    @impl true
+    def init(point) do
+      {:ok, %{id: :hand, pos: point, group: :hands, perception: 0.0, max_speed: 0.0, rules: [], state: 0.0}}
+    end
+
+    @impl true
+    def handle_decide(%{dt: dt}, %{state: time} = boid) do
+      if time + dt >= @hold, do: {:stop, :normal, boid}, else: {:ok, %{boid | state: time + dt}}
+    end
+
+    @impl true
+    def handle_cast({:move, point}, boid), do: {:noreply, %{:boids_boid.update(boid, %{pos: point}) | state: 0.0}}
+  end
+
+  @impl true
+  def waits, do: true
+
+  @impl true
+  def start(definition) do
+    {:ok, build(definition)}
+  catch
+    {:bad, text} -> {:error, text}
+  end
+
+  defp build(%{"box" => box, "words" => words} = definition) when is_list(words) do
+    {width, height} = box(box)
+    count = length(words)
+    check(count >= 1, "The page has no word.")
+    check(count <= @most_words, "A page has #{@most_words} words at most, and this one has #{count}.")
+    words = words |> Enum.map(&word(&1, width, height)) |> plan()
+    hawk = Map.get(definition, "hawk", true)
+    check(is_boolean(hawk), "The key hawk is true or false.")
+    {sections, view} = view(definition, height)
+
+    {:ok, world} =
+      :boids.start_world(bounds: {{0, 0}, {width, height}}, defaults: %{tick: BoidsExamples.Scene.tick()})
+
+    space = :boids.space(world)
+
+    scene = %{
+      space: space,
+      box: {width, height},
+      words: List.to_tuple(words),
+      sections: Enum.group_by(words, & &1.section, & &1.index)
+    }
+
+    if hawk do
+      rects = for %{id: id, place: {x, y}, size: {w, h}} <- words, do: {id, {x, y, w, h}}
+      # The first hunt starts 2 seconds after the start of the page.
+      {:ok, _} = :gen_boid.start(space, Hawk, %{words: rects, box: {width, height}, view: view, energy: 9.0})
+    end
+
+    show(scene, sections)
+    scene
+  end
+
+  defp build(:null), do: throw({:bad, "No scene: the page stopped it."})
+  defp build(_definition), do: throw({:bad, "The page is {\"box\": [WIDTH, HEIGHT], \"words\": [WORD]}."})
+
+  defp box([width, height]) when is_number(width) and is_number(height) do
+    check(
+      width >= 10 and width <= 1000 and height >= 10 and height <= 1000,
+      "The sides of the page are from 10 to 1000."
+    )
+
+    {width, height}
+  end
+
+  defp box(_other), do: throw({:bad, "The box is [WIDTH, HEIGHT]."})
+
+  defp word([x, y, w, h, group, kind, section], width, height)
+       when is_number(x) and is_number(y) and is_number(w) and is_number(h) and is_integer(group) and
+              is_integer(section) do
+    check(x >= 0 and x <= width and y >= 0 and y <= height, "The center of each word is in the box.")
+
+    check(
+      w > 0 and w <= width and h > 0 and h <= height,
+      "The size of each word is more than 0, and less than the box."
+    )
+
+    check(group >= 0 and group < 1000, "A group is a number from 0 to 999.")
+    check(section >= 0 and section < 200, "A section is a number from 0 to 199.")
+    check(Map.has_key?(@kinds, kind), "A kind is one of: #{Enum.join(Map.keys(@kinds), ", ")}.")
+    %{place: {x, y}, size: {w, h}, group: group, kind: @kinds[kind], section: section}
+  end
+
+  defp word(_other, _width, _height), do: throw({:bad, "A word is [X, Y, WIDTH, HEIGHT, GROUP, KIND, SECTION]."})
+
+  defp check(true, _text), do: :ok
+  defp check(false, text), do: throw({:bad, text})
+
+  # The sections and the view of a definition or of a message.
+  defp view(message, height) do
+    sections = Map.get(message, "sections", [])
+    check(is_list(sections) and Enum.all?(sections, &is_integer/1), "The sections are a list of numbers.")
+
+    case Map.get(message, "view", [0, height]) do
+      [top, bottom] when is_number(top) and is_number(bottom) and top < bottom -> {sections, {top, bottom}}
+      _ -> throw({:bad, "The view is [TOP, BOTTOM]."})
+    end
+  end
+
+  # The relations of the words. In a note, each word follows the first
+  # word of its group (the first word of the title). In a line of code,
+  # each token follows the token before it. The first word of a group
+  # leads, and it knows the area of its group.
+  defp plan(words) do
+    words
+    |> Enum.with_index(fn word, index -> Map.merge(word, %{index: index, id: {:word, index}}) end)
+    |> Enum.chunk_by(&{&1.group, &1.section})
+    |> Enum.flat_map(fn [first | _] = members ->
+      if first.kind in [:note, :code] do
+        [Map.put(first, :area, area(members)) | follow(members, first)]
+      else
+        members
+      end
+    end)
+  end
+
+  defp follow(members, first) do
+    for {word, before} <- Enum.zip(tl(members), members) do
+      if first.kind == :code do
+        {width, _} = word.size
+        {other, _} = before.size
+        Map.merge(word, %{leader: before.id, gap: (width + other) / 2 + 0.6})
+      else
+        Map.merge(word, %{leader: first.id, offset: :boids_vec.sub(word.place, first.place)})
+      end
+    end
+  end
+
+  defp area(members) do
+    {xs, ys} =
+      Enum.reduce(members, {[], []}, fn %{place: {x, y}, size: {w, h}}, {xs, ys} ->
+        {[x - w / 2, x + w / 2 | xs], [y - h / 2, y + h / 2 | ys]}
+      end)
+
+    {Enum.min(xs), Enum.min(ys), Enum.max(xs), Enum.max(ys)}
+  end
+
+  # The boids of the sections: the scene starts the words of a section
+  # that comes, and stops the words of a section that goes. The sections
+  # after the most boids stay still.
+  defp show(%{space: space, words: words, sections: all}, wanted) do
+    {keep, _count} =
+      wanted
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.filter(&Map.has_key?(all, &1))
+      |> Enum.reduce_while({[], 0}, fn section, {keep, count} ->
+        size = length(all[section])
+        if count + size <= @most_boids, do: {:cont, {[section | keep], count + size}}, else: {:halt, {keep, count}}
+      end)
+
+    running = for {section, [first | _]} <- all, match?({:ok, _}, :boids.lookup(space, {:word, first})), do: section
+
+    for section <- running -- keep, index <- all[section], do: :boids.remove(space, {:word, index})
+
+    for section <- keep -- running do
+      members = for index <- all[section], do: elem(words, index)
+      for word <- members, do: {:ok, _} = :gen_boid.start(space, Word, word)
+      for %{leader: leader, id: id} <- members, do: :ok = :boids.relate(space, id, :follows, leader)
+    end
+
+    :ok
+  end
+
+  # --- The scene ---------------------------------------------------------
+
+  @impl true
+  def kinds(_scene) do
+    [
+      %{name: "words", shape: "word", color: "ink", size: 1},
+      %{name: "hawk", shape: "bird", color: "warm", size: 2.8},
+      %{name: "hand", shape: "dot", color: "cool", size: 1}
+    ]
+  end
+
+  # A word gives its index as its size. The hawk gives 1 when it hunts.
+  @impl true
+  def look(_scene, %{id: {:word, index}, vel: vel}), do: {0, BoidsExamples.Scene.angle(vel), index}
+  def look(_scene, %{group: :hawks, data: {mode, heading}}), do: {1, heading, if(mode == :hunts, do: 1, else: 0)}
+  def look(_scene, _row), do: {2, 0, 0}
+
+  @impl true
+  def header(_scene), do: %{most: @most_boids}
+
+  @impl true
+  def input(%{space: space, box: {width, height}}, %{"scare" => [x, y]}) when is_number(x) and is_number(y) do
+    point = {min(max(x, 0), width), min(max(y, 0), height)}
+
+    case :gen_boid.start(space, Hand, point) do
+      {:ok, _pid} ->
+        :ok
+
+      {:error, {:exists, :hand}} ->
+        case :boids.whereis(space, :hand) do
+          pid when is_pid(pid) -> :gen_boid.cast(pid, {:move, point})
+          _ -> :ok
+        end
+    end
+  end
+
+  def input(%{space: space, box: {_width, height}} = scene, %{"sections" => _} = message) do
+    {sections, {top, bottom}} = view(message, height)
+    show(scene, sections)
+
+    case :boids.whereis(space, :hawk) do
+      pid when is_pid(pid) -> :gen_boid.cast(pid, {:view, top, bottom})
+      _ -> :ok
+    end
+  catch
+    {:bad, _text} -> :ok
+  end
+
+  def input(_scene, _message), do: :ok
+end
