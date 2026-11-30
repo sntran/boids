@@ -47,7 +47,17 @@ defmodule BoidsExamples.Scene do
   """
   @callback waits() :: boolean()
 
-  @optional_callbacks waits: 0, more: 2, input: 2, direct: 1, header: 1
+  @doc """
+  False for a scene that does not wait in the line of the visitors
+  (`BoidsExamples.Line`). When all the scenes are in use, or a visitor
+  waits, it does not start: `start/2` gives `{:error, TEXT}` at once, and
+  its page asks again later. Its page reads well with no scene (the home
+  page), so it does not take a free scene before a visitor of a game.
+  The default is true.
+  """
+  @callback line() :: boolean()
+
+  @optional_callbacks waits: 0, line: 0, more: 2, input: 2, direct: 1, header: 1
 
   @doc "True for a scene that waits for a definition of the page (see `c:waits/0`)."
   def waits?(module) do
@@ -71,7 +81,7 @@ defmodule BoidsExamples.Scene do
   kept for the process: it calls this function again.
   """
   def start(module, arg) do
-    case BoidsExamples.Line.enter() do
+    case enter(module) do
       :ok ->
         case module.start(arg) do
           {:ok, scene} ->
@@ -86,7 +96,18 @@ defmodule BoidsExamples.Scene do
 
       {:wait, _text} = wait ->
         wait
+
+      :busy ->
+        {:error, BoidsExamples.Line.busy()}
     end
+  end
+
+  # A place in the line (Line.enter/0), or a free place only (Line.take/0)
+  # for a scene that does not wait in the line (c:line/0).
+  defp enter(module) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :line, 0) and module.line() == false,
+      do: BoidsExamples.Line.take(),
+      else: BoidsExamples.Line.enter()
   end
 
   # The guard of a scene has its place. It stops the world when the

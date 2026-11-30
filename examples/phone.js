@@ -19,7 +19,10 @@
 // - an arrow of the keys does not move the animal the way of the arrow
 //   on the screen (Quiet Herd and Night Fold);
 // - a tap does not give the point of the world under the finger (Hive
-//   Guard and Firefly Field).
+//   Guard and Firefly Field);
+// - on the home page, the words do not get the moments of their scene, a
+//   tap moves no word, the words do not come back to their places, or the
+//   sections far from the screen have boids.
 //
 // A page that did not load gets one more try: that is not an error of the
 // site. The exit status is 1 when a check fails.
@@ -142,6 +145,59 @@ function taps(key, box, kind) {
   };
 }
 
+// The home page: its words are the boids (words.js). The words get the
+// moments, a tap on a word scares the words near it, and they come back
+// to their places. The result is the note of the page.
+async function words(page, count, sent, fails) {
+  try {
+    await page.waitForFunction(() => document.getElementById("source").textContent === "Live", null, { timeout: 30000 });
+  } catch (e) {
+    fails.push("the words have no scene");
+    return "";
+  }
+  const facts = () => page.evaluate(() => window.Boids.words.facts());
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const until = async (test, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(100)) { if (test(await facts())) { return true; } }
+    return false;
+  };
+  const before = count();
+  await wait(1000);
+  const moments = count() - before;
+  if (moments < 5) { fails.push(`the words get ${moments} moments in a second`); }
+  const f = await facts();
+  if (f.words < 1 || f.words !== await page.evaluate(() => document.querySelectorAll("[data-words] .w").length)) { fails.push(`${f.words} words`); }
+  // The hawk hunts some seconds after the start, then it rests for longer:
+  // the tap comes in the rest, when all the words are at their places.
+  if (!await until((one) => one.hunts, 15000) || !await until((one) => !one.hunts && one.away === 0, 40000)) {
+    fails.push("the hawk does not hunt and rest, or the words are not all at their places");
+  }
+  const word = await page.locator(".lead .w").nth(10).boundingBox();
+  const field = await page.locator("[data-words]").boundingBox();
+  const at = sent.length;
+  await page.touchscreen.tap(word.x + word.width / 2, word.y + word.height / 2);
+  await wait(600);
+  const scared = (await facts()).away;
+  if (scared === 0) { fails.push("a tap on a word moves no word"); }
+  const frame = sent.slice(at).find((text) => text.includes('"scare"'));
+  const point = frame ? JSON.parse(frame).scare : null;
+  const want = [(word.x + word.width / 2 - field.x) / 8, (word.y + word.height / 2 - field.y) / 8];
+  if (!point || Math.abs(point[0] - want[0]) > 0.5 || Math.abs(point[1] - want[1]) > 0.5) {
+    fails.push(`a tap sends ${frame}, not the point ${want.map((v) => v.toFixed(1))}`);
+  }
+  if (await sideways()) { fails.push("sideways scroll while the words fly"); }
+  if (!await until((one) => one.away === 0, 15000)) { fails.push("the words do not come back to their places in 15 s"); }
+  // Only the sections on the screen, or near it, have boids: at the end of
+  // the page, the footer and not the headline.
+  const top = (await facts()).moving;
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const end = await until((one) => one.moving[0] === false && one.moving[one.moving.length - 1] === true, 5000);
+  if (!top[0] || !end) { fails.push("the sections with boids do not follow the screen"); }
+  const bottom = (await facts()).moving.filter((on) => on).length;
+  return `${f.words} words in ${f.groups} groups, ${moments} moments in a second, ${scared} fly from a tap, ` +
+    `${top.filter((on) => on).length} sections of ${top.length} with boids at the top, ${bottom} at the end`;
+}
+
 const plays = {
   "/showcases/quiet-herd": moves("fox"),
   "/showcases/night-fold": moves("dog"),
@@ -162,7 +218,11 @@ async function check(browser, route, name) {
   page.on("console", (message) => {
     if (message.type() === "error" && String(message.location().url || base).startsWith(base)) { errors.push(message.text()); }
   });
-  page.on("websocket", (socket) => socket.on("framesent", (frame) => sent.push(String(frame.payload))));
+  let moments = 0;
+  page.on("websocket", (socket) => {
+    socket.on("framesent", (frame) => sent.push(String(frame.payload)));
+    socket.on("framereceived", (frame) => { if (String(frame.payload).startsWith('{"m":')) { moments++; } });
+  });
 
   try {
     const response = await page.goto(base + route, { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -196,6 +256,12 @@ async function check(browser, route, name) {
     if (f.far > 0.25) { fails.push(`a point of the screen is ${f.far.toFixed(2)} units from its point of the world`); }
     await page.screenshot({ path: path.join(out, `${name}.png`) });
     if (plays[route]) { await plays[route](page, sent, fails, f.view.turn); }
+  } else if (loaded && await page.evaluate(() => !!document.querySelector("[data-words]"))) {
+    note = await words(page, () => moments, sent, fails);
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await wait(1000);
+    await page.screenshot({ path: path.join(out, `${name}.png`) });
   } else if (loaded) {
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }
     await page.screenshot({ path: path.join(out, `${name}.png`) });

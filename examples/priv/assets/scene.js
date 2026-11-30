@@ -58,6 +58,14 @@
 //
 // On a phone in landscape (a screen of 500 px high or less), the field
 // fills the height of the screen, with the keys at its two sides.
+//
+// A page that shows the boids itself (the home page: its words are the
+// boids) gives no canvas, and the option `show(boids, scale, now, links)`.
+// At each frame of the screen, `show` gets the boids between the last two
+// moments: for each one `angle`, `kind`, `size`, `number`, and `x` and
+// `y` in pixels: `X * scale` and `(HEIGHT - Y) * scale` for the point X, Y
+// of the world in a box of the height HEIGHT. `links` are the relations,
+// as pairs of numbers.
 (function () {
   "use strict";
 
@@ -76,7 +84,8 @@
   };
 
   function scene(options) {
-    var canvas = options.canvas;
+    // With the option `show`, the canvas and its field are not in the page.
+    var canvas = options.canvas || document.createElement("div").appendChild(document.createElement("canvas"));
     var ctx = canvas.getContext("2d");
     var field = canvas.closest(".field") || canvas.parentNode;
     // The world in pixels: 1600 for its width. All the drawings use these
@@ -815,6 +824,7 @@
         list.push(boid);
       }
       shown = list;
+      if (options.show) { options.show(list, scale, now, links); return; }
 
       // The view: the world as it is, turned, or a part of it.
       camera(list, now);

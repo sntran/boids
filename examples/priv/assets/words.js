@@ -1,0 +1,394 @@
+// The home page: all its text, but the navigation, is the boids of the
+// scene "words" (lib/boids_examples/scenes/words.ex), and a hawk hunts
+// them.
+//
+// - Each part of the page with `data-flock` is a section, with a kind:
+//   "title" (a group), "prose" (a group for each sentence), "note" (a
+//   group: the title leads, the words follow) or "code" (a group for
+//   each line: a chain). The page puts each word or token in a span
+//   (class "w"), so the text stays text, with its font and its color.
+// - After the fonts, the page measures the place of each word, and sends
+//   the places as the definition of the scene. One unit of the world is
+//   8 pixels of the page, and y goes down, as on the page. On a resize
+//   that changes the places, the page sends them again (a new scene).
+// - Only the sections on the screen, or near it, have boids: the page
+//   sends {"sections": [N], "view": [TOP, BOTTOM]} when they change.
+// - scene.js gives the boids between two moments at each frame of the
+//   screen (the option `show`), and the page moves each span with a CSS
+//   transform. A word that flies tilts with its direction (20 degrees at
+//   most). A word at its place, or with no boid, shows exactly at its
+//   place. The relations show only in how the words fly: no line joins
+//   two words, so the text that flies stays easy to read.
+// - A click or a tap on the text, not on a link or a button, sends
+//   {"scare": [X, Y]}: the words near that point fly.
+// - With no scene, the words are at their places: the page is a normal
+//   page. When all the scenes of the site are in use, the page does not
+//   wait in the line of the server: it asks again each 30 seconds, while
+//   it wants a scene. The button "Still text" stops the scene, and the page keeps
+//   that choice; with no choice, a reader who asks for reduced motion
+//   gets still text.
+(function () {
+  "use strict";
+
+  var UNIT = 8;               // pixels of the page for one unit of the world
+  var SNAP = 2;               // pixels: a word nearer to its place shows at its place
+  var TILT = 20;              // degrees, at most
+  var field = document.querySelector("[data-words]");
+  if (!field || !window.Boids) { return; }
+  var source = document.getElementById("source");
+  var button = document.getElementById("still");
+  var hawk = field.querySelector("canvas.hawk");
+  var blocks = Array.prototype.slice.call(field.querySelectorAll("[data-flock]"));
+  var words = [];             // {span, group, kind, section, x, y, w, h, shown, away}: the place in units
+  var box = null;             // [width, height] in units
+  var definition = null;      // the words and the box, as JSON
+  var scene = null;
+  var running = false;        // the page wants the moments of a scene
+  var waiting = false;        // a new definition went to the server, and its scene did not start yet
+  var visible = {};           // the sections on the screen or near it
+  var still = false;
+  var height = 0;             // the height of the box of the scene that runs
+  var stop = null;
+  var frame = 0;
+  var hunts = false;          // the hawk hunts
+  var retry = null;           // the next ask, when the site had no free scene
+
+  // --- The words ---------------------------------------------------------
+
+  function word(text, part) {
+    var span = document.createElement("span");
+    span.className = "w";
+    span.textContent = text;
+    words.push({ span: span, group: part.group, kind: part.kind, section: part.section });
+    part.used = true;
+    return span;
+  }
+
+  // Put each word of an element in a span. An element with no space in it
+  // (a code, a link of one word) is one word, with the signs that touch
+  // it (a comma). A sentence of prose and a line of code end a group.
+  function split(element, part) {
+    Array.prototype.slice.call(element.childNodes).forEach(function (node) {
+      if (node.nodeType === 1 && /\s/.test(node.textContent.trim())) {
+        split(node, part);
+      } else if (node.nodeType === 1) {
+        var span = word("", part);
+        element.replaceChild(span, node);
+        span.appendChild(node);
+      } else if (node.nodeType === 3) {
+        var parts = document.createDocumentFragment();
+        node.textContent.split(/(\s+)/).forEach(function (text, index) {
+          var last = words[words.length - 1];
+          if (text === "") { return; }
+          if (/^\s+$/.test(text)) {
+            if (part.kind === "code" && part.used && text.indexOf("\n") >= 0) { part.group++; part.used = false; }
+            parts.appendChild(document.createTextNode(text));
+          } else if (index === 0 && last && last.span === node.previousSibling) {
+            last.span.appendChild(document.createTextNode(text));
+          } else {
+            parts.appendChild(word(text, part));
+            if (part.kind === "prose" && /[.!?]$/.test(text)) { part.group++; part.used = false; }
+          }
+        });
+        element.replaceChild(parts, node);
+      }
+    });
+  }
+
+  var groups = 0;
+  blocks.forEach(function (block, section) {
+    var part = { kind: block.getAttribute("data-flock"), section: section, group: groups, used: false };
+    split(block, part);
+    groups = part.used ? part.group + 1 : part.group;
+  });
+
+  // The place of each word, in units of the world: its center and its size.
+  function measure() {
+    var round = function (n) { return Math.round(n / UNIT * 100) / 100; };
+    box = [round(field.clientWidth), round(field.clientHeight)];
+    words.forEach(function (one) {
+      var left = 0, top = 0;
+      for (var e = one.span; e && e !== field; e = e.offsetParent) { left += e.offsetLeft; top += e.offsetTop; }
+      one.x = round(left + one.span.offsetWidth / 2);
+      one.y = round(top + one.span.offsetHeight / 2);
+      one.w = Math.max(round(one.span.offsetWidth), 0.1);
+      one.h = Math.max(round(one.span.offsetHeight), 0.1);
+    });
+    var next = JSON.stringify({
+      box: box,
+      words: words.map(function (one) { return [one.x, one.y, one.w, one.h, one.group, one.kind, one.section]; })
+    });
+    var changed = next !== definition;
+    definition = next;
+    return changed;
+  }
+
+  function place(one, transform) {
+    if (one.shown !== transform) { one.span.style.transform = transform; one.shown = transform; }
+    one.away = transform !== "";
+  }
+
+  // All the words go to their places, in a short time.
+  function settle() {
+    field.classList.add("settle");
+    words.forEach(function (one) { place(one, ""); });
+    hawk.hidden = true;
+    setTimeout(function () { field.classList.remove("settle"); }, 700);
+  }
+
+  // --- The moments of the scene ----------------------------------------
+
+  // A direction as a tilt of a text: from -90 to 90 degrees, so that a
+  // word is never upside down.
+  function tilt(angle) {
+    var degrees = angle * 180 / Math.PI;
+    while (degrees > 90) { degrees -= 180; }
+    while (degrees < -90) { degrees += 180; }
+    return Math.max(-TILT, Math.min(TILT, degrees));
+  }
+
+  function show(list, scale, now) {
+    if (!running || waiting) { return; }
+    frame++;
+    list.forEach(function (boid) {
+      var x = boid.x / scale, y = height - boid.y / scale;
+      if (boid.kind.name === "words") {
+        var one = words[boid.size];
+        if (!one) { return; }
+        one.frame = frame;
+        // The word stays in the page.
+        x = Math.max(one.w / 2, Math.min(box[0] - one.w / 2, x));
+        y = Math.max(one.h / 2, Math.min(box[1] - one.h / 2, y));
+        var dx = (x - one.x) * UNIT, dy = (y - one.y) * UNIT;
+        var far = Math.sqrt(dx * dx + dy * dy);
+        if (far < SNAP) { place(one, ""); return; }
+        // Near its place, the word becomes level.
+        var turn = tilt(boid.angle) * Math.min(1, far / (3 * UNIT));
+        place(one, "translate(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px) rotate(" + turn.toFixed(1) + "deg)");
+      } else if (boid.kind.name === "hawk") {
+        hunts = boid.size === 1;
+        drawHawk(x * UNIT, y * UNIT, boid.angle, hunts, now);
+      }
+    });
+    // A word with no boid (its section stopped) is at its place.
+    words.forEach(function (one) { if (one.frame !== frame && one.away) { place(one, ""); } });
+  }
+
+  // The hawk: a bird with the color warm of the site, in a small canvas
+  // that moves over the text.
+  var ink = hawk.getContext("2d");
+  function drawHawk(x, y, angle, hunts, now) {
+    var style = getComputedStyle(document.documentElement);
+    var color = function (name) { return style.getPropertyValue(name).trim(); };
+    var half = hawk.offsetWidth / 2 || 32;
+    var s = 44 * hawk.width / 128;
+    hawk.hidden = false;
+    hawk.style.transform = "translate(" + (x - half).toFixed(1) + "px, " + (y - half).toFixed(1) + "px)";
+    ink.setTransform(1, 0, 0, 1, 0, 0);
+    ink.clearRect(0, 0, hawk.width, hawk.height);
+    ink.translate(hawk.width / 2, hawk.height / 2);
+    ink.rotate(angle);
+    // The wings beat fast in a hunt, and slowly at rest.
+    var flap = hunts ? 0.55 + 0.45 * Math.sin(now * 0.02) : 0.8 + 0.08 * Math.sin(now * 0.004);
+    ink.fillStyle = color("--warm");
+    ink.globalAlpha = 0.9;
+    [-1, 1].forEach(function (side) {
+      ink.beginPath();
+      ink.moveTo(s * 0.25, 0);
+      ink.quadraticCurveTo(-s * 0.05, side * s * 1.1 * flap, -s * 0.45, side * s * 0.95 * flap);
+      ink.quadraticCurveTo(-s * 0.2, side * s * 0.25, -s * 0.15, 0);
+      ink.fill();
+    });
+    ink.globalAlpha = 1;
+    ink.beginPath();
+    ink.ellipse(0, 0, s * 0.62, s * 0.2, 0, 0, 2 * Math.PI);
+    ink.fill();
+    ink.lineWidth = 1.5;
+    ink.strokeStyle = color("--edge");
+    ink.stroke();
+    ink.beginPath();
+    ink.moveTo(-s * 0.5, 0); ink.lineTo(-s * 0.95, s * 0.22); ink.lineTo(-s * 0.85, 0); ink.lineTo(-s * 0.95, -s * 0.22);
+    ink.closePath();
+    ink.fill();
+    ink.beginPath();
+    ink.moveTo(s * 0.6, -s * 0.07); ink.lineTo(s * 0.85, 0); ink.lineTo(s * 0.6, s * 0.07);
+    ink.fillStyle = color("--gold");
+    ink.fill();
+  }
+
+  // --- The sections on the screen --------------------------------------
+
+  // The sections on the screen or near it, and the part of the page on
+  // the screen, in units.
+  function view() {
+    var top = -field.getBoundingClientRect().top;
+    var units = function (n) { return Math.round(Math.max(0, Math.min(box[1], n / UNIT)) * 10) / 10; };
+    var from = units(top);
+    return {
+      sections: Object.keys(visible).map(Number).sort(function (a, b) { return a - b; }),
+      view: [from, Math.max(units(top + window.innerHeight), from + 1)]
+    };
+  }
+
+  var told = null;
+  var later = null;
+  // Tell the scene the sections and the view, at most each 250 ms.
+  function tell() {
+    if (later || !running || !box) { return; }
+    later = setTimeout(function () {
+      later = null;
+      if (!running) { return; }
+      var now = view();
+      var same = told && told.sections.join() === now.sections.join() && Math.abs(told.view[0] - now.view[0]) < 4;
+      if (!same && scene.send(now)) { told = now; }
+    }, 250);
+  }
+
+  // --- The scene ---------------------------------------------------------
+
+  function note(text) { source.textContent = text; }
+
+  // The definition of a new scene: the words, and the sections and the
+  // view of now.
+  function ask() {
+    var now = view();
+    var message = JSON.parse(definition);
+    message.sections = now.sections;
+    message.view = now.view;
+    if (scene.send({ scene: message })) { told = now; }
+  }
+
+  function begin() {
+    running = true;
+    if (!scene) {
+      scene = Boids.scene({
+        name: "words",
+        show: show,
+        source: source,
+        // A new connection gets the definition again.
+        onOpen: function () { if (running) { ask(); } },
+        onStart: function (header) { height = header.box[1]; waiting = false; },
+        onError: function (text) {
+          source.title = text;
+          if (!running) { note("Still"); return; }
+          // No free scene: the words stay at their places, and the page
+          // asks again later. It does not wait in the line of the server.
+          clearTimeout(retry);
+          retry = setTimeout(function () { if (running) { ask(); } }, 30000);
+        }
+      });
+    } else {
+      ask();
+    }
+  }
+
+  // The server stops the scene, and starts no other one.
+  function end() {
+    running = false;
+    clearTimeout(retry);
+    if (scene) { scene.send({ scene: null }); }
+    note("Still");
+    settle();
+  }
+
+  // The page wants a scene while a section is on the screen, and the
+  // reader did not ask for still text.
+  function update() {
+    var want = definition !== null && Object.keys(visible).length > 0 && !still;
+    clearTimeout(stop);
+    if (want && !running) { begin(); } else if (want) { tell(); }
+    // A page that has no section on the screen for a short time keeps its scene.
+    if (!want && running) { stop = setTimeout(end, still ? 0 : 1500); }
+  }
+
+  function remember(on) {
+    try { localStorage.setItem("boids-still", on ? "1" : "0"); } catch (e) { /* No storage: the choice is for this page only. */ }
+  }
+
+  function saved() {
+    try { return localStorage.getItem("boids-still"); } catch (e) { return null; }
+  }
+
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  still = saved() === null ? calm : saved() === "1";
+  button.setAttribute("aria-pressed", still ? "true" : "false");
+  button.parentNode.hidden = false;
+  button.addEventListener("click", function () {
+    still = !still;
+    button.setAttribute("aria-pressed", still ? "true" : "false");
+    remember(still);
+    update();
+  });
+
+  // A click or a tap on the text scares the words near it. A link, a
+  // button, the navigation or a selection of text is not a scare. The
+  // page does not stop the scroll of a touch.
+  field.addEventListener("click", function (event) {
+    if (!running || event.target.closest("a, button, input, textarea, select, nav")) { return; }
+    var selection = window.getSelection && window.getSelection();
+    if (selection && !selection.isCollapsed) { return; }
+    var rect = field.getBoundingClientRect();
+    var x = event.clientX - rect.left, y = event.clientY - rect.top;
+    if (scene.send({ scare: [Math.round(x / UNIT * 10) / 10, Math.round(y / UNIT * 10) / 10] })) {
+      var ring = document.createElement("span");
+      ring.className = "ring";
+      ring.style.left = x + "px";
+      ring.style.top = y + "px";
+      field.appendChild(ring);
+      setTimeout(function () { field.removeChild(ring); }, 1000);
+    }
+  });
+
+  // A section near the screen (a quarter of the screen above or below it)
+  // has boids.
+  if (window.IntersectionObserver) {
+    var watch = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var section = blocks.indexOf(entry.target);
+        if (entry.isIntersecting) { visible[section] = true; } else { delete visible[section]; }
+      });
+      update();
+    }, { rootMargin: "25% 0px" });
+    blocks.forEach(function (block) { watch.observe(block); });
+  } else {
+    blocks.forEach(function (block, section) { visible[section] = true; });
+  }
+  window.addEventListener("scroll", tell, { passive: true });
+
+  var again = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(again);
+    again = setTimeout(function () {
+      if (measure() && running) {
+        // The moments of the scene before are for the places before.
+        waiting = true;
+        words.forEach(function (one) { place(one, ""); });
+        ask();
+      }
+    }, 300);
+  });
+
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () {
+    measure();
+    update();
+  });
+
+  // The facts of the page, for the check of the site on a phone.
+  Boids.words = {
+    facts: function () {
+      return {
+        running: running,
+        words: words.length,
+        groups: groups,
+        sections: blocks.length,
+        boids: words.filter(function (one) { return one.frame === frame; }).length,
+        // The sections with boids.
+        moving: blocks.map(function (block, section) {
+          return words.some(function (one) { return one.section === section && one.frame === frame; });
+        }),
+        away: words.filter(function (one) { return one.away; }).length,
+        hunts: hunts
+      };
+    }
+  };
+})();

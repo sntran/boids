@@ -293,7 +293,9 @@ loads as before.
 - The processes of a world and of a boid have a label.
 - Games made with the library, in `examples/`: each game is a folder
   with its module, its page and its tests, and a site shows them in
-  `/showcases`, with a home page and a playground. The site runs on a
+  `/showcases`, with a home page and a playground. All the text of the
+  home page is boids: a hawk and a touch scatter the words, a line of
+  code flies as a chain, and the text forms again. The site runs on a
   computer and on Cloudflare Workers. The tests of the examples start
   each game with the library of the same commit.
   - Rock Patrol: a ship in a field of rocks, and drones that hunt it and shoot at it.

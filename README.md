@@ -101,7 +101,7 @@ gives the process of an id.
 
 The directory [`examples`](https://github.com/sntran/boids/tree/main/examples)
 has games made with the library, and a site that shows them: a home page
-with a flock, 14 games in `/showcases`, and a playground. The site runs
+whose text is boids, 14 games in `/showcases`, and a playground. The site runs
 at <https://boids.mkfifo.workers.dev>.
 
 ```sh

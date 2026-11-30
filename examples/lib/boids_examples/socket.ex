@@ -29,7 +29,7 @@ defmodule BoidsExamples.Socket do
   # The scenes that are not games. A game is found by its slug
   # (BoidsExamples.Game.find/1).
   @scenes %{
-    "flock" => BoidsExamples.Scenes.Flock,
+    "words" => BoidsExamples.Scenes.Words,
     "playground" => BoidsExamples.Scenes.Playground
   }
 
