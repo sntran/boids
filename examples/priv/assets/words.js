@@ -22,7 +22,9 @@
 // - A click or a tap on the text, not on a link or a button, sends
 //   {"scare": [X, Y]}: the words near that point fly.
 // - With no scene, the words are at their places: the page is a normal
-//   page. The button "Still text" stops the scene, and the page keeps
+//   page. When all the scenes of the site are in use, the page does not
+//   wait in the line of the server: it asks again each 30 seconds, while
+//   it wants a scene. The button "Still text" stops the scene, and the page keeps
 //   that choice; with no choice, a reader who asks for reduced motion
 //   gets still text.
 (function () {
@@ -49,6 +51,7 @@
   var stop = null;
   var frame = 0;
   var hunts = false;          // the hawk hunts
+  var retry = null;           // the next ask, when the site had no free scene
 
   // --- The words ---------------------------------------------------------
 
@@ -267,7 +270,11 @@
         onStart: function (header) { height = header.box[1]; waiting = false; },
         onError: function (text) {
           source.title = text;
-          if (!running) { note("Still"); }
+          if (!running) { note("Still"); return; }
+          // No free scene: the words stay at their places, and the page
+          // asks again later. It does not wait in the line of the server.
+          clearTimeout(retry);
+          retry = setTimeout(function () { if (running) { ask(); } }, 30000);
         }
       });
     } else {
@@ -278,6 +285,7 @@
   // The server stops the scene, and starts no other one.
   function end() {
     running = false;
+    clearTimeout(retry);
     if (scene) { scene.send({ scene: null }); }
     note("Still");
     settle();

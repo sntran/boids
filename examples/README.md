@@ -315,6 +315,12 @@ place only while its visitor sees the page:
   and the other pages get their new numbers. A page that waits and is
   hidden leaves the line. When it shows again, it goes to the end of the
   line.
+- **The home page does not wait in the line.** Its text reads well with
+  no scene, so it takes a scene only when one is free and no visitor
+  waits (`take/0` of the line, and `line/0` of its scene). Else it gets
+  "All 4 scenes are in use." at once, its words stay at their places,
+  and it asks again each 30 seconds. So a visitor of a game never waits
+  for the home page.
 - A new definition of the playground or of Flock Lab keeps the place of
   the scene before it, also when other pages wait.
 - A page that cannot connect tries again 3 times, then each 10 seconds
@@ -383,7 +389,9 @@ word goes back to its exact place, and the page is a normal page again.
   browser. To stop its scene, the page sends `{"scene": null}`: the
   server stops the scene, and starts no other one. The scene counts in
   `BOIDS_SCENES`, as the scene of a game, and it stops when no section
-  is on the screen.
+  is on the screen. It does not wait in the line of the visitors: when
+  all the scenes are in use, or a visitor waits, the page asks again
+  each 30 seconds (see "The limit of the scenes").
 - **A word at its place costs little.** It sees no neighbor
   (`perception` 0), and it has one rule: `arrive` to its place, with a
   weight that gives 0.8 of the wanted velocity in one step, for each

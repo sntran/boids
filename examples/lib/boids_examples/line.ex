@@ -10,6 +10,10 @@ defmodule BoidsExamples.Line do
   `{BoidsExamples.Line, {:wait, TEXT}}` each time its number in the line
   changes.
 
+  A page that reads well with no scene (the home page) does not wait in
+  the line: it takes a place only when one is free and no visitor waits
+  (`take/0`), and it asks again later.
+
   A place belongs to a process: the visitor while its scene starts, then
   the guard of the scene (`BoidsExamples.Scene.start/2`). The place is
   free when that process gives it back (`leave/0`) or stops. The counter
@@ -30,6 +34,15 @@ defmodule BoidsExamples.Line do
   def enter, do: GenServer.call(__MODULE__, :enter)
 
   @doc """
+  A place for the process that calls, only when a place is free and no
+  visitor waits: `:ok`, or `:busy`. The process does not go in the line.
+  A page that reads well with no scene (the home page) takes a place in
+  this way, so that it never gets a free scene before a visitor that
+  waits for a game.
+  """
+  def take, do: GenServer.call(__MODULE__, :take)
+
+  @doc """
   Give the place of the process `from` to the process `to`: from a visitor
   to the guard of its new scene, or from the guard of a scene to its
   visitor, for a new scene of the same visitor.
@@ -38,6 +51,9 @@ defmodule BoidsExamples.Line do
 
   @doc "Give back the place of the process that calls, if it has one."
   def leave, do: GenServer.call(__MODULE__, :leave)
+
+  @doc "The text for a visitor that does not wait in the line, when it gets no place (`take/0`)."
+  def busy, do: "All #{limit()} scenes are in use."
 
   @doc "The text for a visitor with this number in the line."
   def text(number) do
@@ -65,6 +81,19 @@ defmodule BoidsExamples.Line do
       true ->
         line = line ++ [{pid, Process.monitor(pid)}]
         {:reply, {:wait, text(length(line))}, %{state | line: line}}
+    end
+  end
+
+  def handle_call(:take, {pid, _tag}, %{places: places, line: line} = state) do
+    cond do
+      Map.has_key?(places, pid) ->
+        {:reply, :ok, state}
+
+      line == [] and map_size(places) < limit() ->
+        {:reply, :ok, count(%{state | places: Map.put(places, pid, Process.monitor(pid))})}
+
+      true ->
+        {:reply, :busy, state}
     end
   end
 

@@ -501,6 +501,41 @@ defmodule BoidsExamples.ScenesTest do
     end
   end
 
+  describe "the home page and the limit of the scenes" do
+    test "the home page does not wait in the line, and never takes a free scene before a game" do
+      count = :persistent_term.get(BoidsExamples.Scene)
+      limit = String.to_integer(System.get_env("BOIDS_SCENES", "8"))
+      [one, two | _] = for _ <- 1..limit, do: playground()
+
+      # All the scenes are in use: the home page gets a text at once, and
+      # is not in the line.
+      home = page("/ws/words")
+      send(home, {:send, %{scene: home_page()}})
+      assert_receive {:page, ^home, %{"error" => text}}, 2000
+      assert text == "All #{limit} scenes are in use."
+      game = page("/ws/playground")
+      send(game, {:send, %{scene: %{"kinds" => [@hawks]}}})
+      assert_receive {:page, ^game, %{"wait" => text}}, 2000
+      assert text =~ "You are number 1 in the line."
+
+      # A scene stops: the game gets it.
+      send(one, {:send, %{bye: true}})
+      assert_receive {:page, ^game, %{"start" => _}}, 1000
+      assert :counters.get(count, 1) == limit
+
+      # A free scene and no visitor in the line: the home page gets it when
+      # it asks again.
+      send(two, {:send, %{bye: true}})
+      assert_receive {:closed, ^two}, 1000
+      assert :counters.get(count, 1) == limit - 1
+      send(home, {:send, %{scene: home_page()}})
+      assert_receive {:page, ^home, %{"start" => _}}, 2000
+      assert :counters.get(count, 1) == limit
+      assert Enum.any?(1..20, fn _ -> moments(home) > 0 or (Process.sleep(100) && false) end)
+      refute_received {:page, ^home, %{"wait" => _}}
+    end
+  end
+
   # A page of the playground with a scene of one boid.
   defp playground do
     page = page("/ws/playground")

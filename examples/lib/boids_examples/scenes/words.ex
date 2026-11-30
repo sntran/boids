@@ -449,6 +449,12 @@ defmodule BoidsExamples.Scenes.Words do
   @impl true
   def waits, do: true
 
+  # The home page reads well with no scene: it does not wait in the line
+  # of the visitors, and it never takes a free scene before a visitor of
+  # a game (BoidsExamples.Line.take/0).
+  @impl true
+  def line, do: false
+
   @impl true
   def start(definition) do
     {:ok, build(definition)}
