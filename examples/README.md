@@ -198,6 +198,7 @@ A page tells `Boids.scene` what it needs:
 | `scene.toWorld(event)` | The point of the world under a click or a touch. |
 | `scene.direction("left")` | The direction of the world for a direction of the screen. |
 | `beneath`, `above` | Drawings of the page under and over the boids, in pixels of the world. Their last argument is the view: `view.upright(x, y, draw)` draws at a point with no turn. |
+| `shapes: {name: draw}` | Shapes of the page. The scene draws a boid of a kind with such a shape with `draw(ctx, boid, size, c, now, view)`: the canvas is at the point of the boid and not turned, `boid.angle` is its direction, `boid.size` its size in the moment, and `size` the size of its kind in pixels. |
 | `turn: "down"`, `turn: false` | The +x of the world is down on the screen, or no turn. |
 | `crop: {shape, follow}` | No turn: the field shows all the height of the world and a part of its width, and follows the boids of these kinds. |
 
