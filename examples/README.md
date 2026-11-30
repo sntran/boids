@@ -75,10 +75,12 @@ With Mix:
 ```sh
 cd examples
 mix deps.get
+mix assets.build
 mix run --no-halt
 ```
 
 Then open `http://localhost:4000`. `PORT` gives another port.
+`mix assets.build` makes the CSS of the site (see [The styles](#the-styles)).
 
 In the runtime of Cloudflare Workers (`workerd`), with the BEAM in
 WebAssembly, at the root of the repository:
@@ -208,7 +210,9 @@ Make a folder `my_game` here, with three files:
    in the list.
 2. `my_game.html`: its page. The page connects to the socket `/ws/SLUG`
    with `Boids.scene` of `/assets/scene.js`. `use BoidsExamples.Game`
-   puts the page in the module.
+   puts the page in the module. The page uses the classes of the
+   components and utility classes, with no `<style>` (see
+   [The styles](#the-styles)).
 3. `my_game_test.exs`: its tests.
 
 The site finds the new game with no other change: the list of the
@@ -342,7 +346,7 @@ At the root of the repository:
 ```sh
 npm install
 npx playwright install chromium
-(cd examples && mix run --no-halt) &
+(cd examples && mix assets.build && mix run --no-halt) &
 npm run phone -- http://localhost:4000
 ```
 
@@ -850,6 +854,114 @@ boids at one time kept 10 moments in a second, and the VM used 42 MB.
 These numbers are not from Cloudflare: measure there before you raise
 the limits.
 
+## The styles
+
+The CSS of the site is `priv/assets/site.css`. Tailwind CSS 4 makes it
+from [`assets/css/site.css`](assets/css/site.css), with
+[tailwind.com](https://github.com/sntran/tailwind.com) (the dependency
+`tailwind` in `mix.exs`, and the profile `site` in
+[`config/config.exs`](config/config.exs)). The CSS is not in git: make
+it before you start the site.
+
+```sh
+mix assets.build    # with --optimize: for the tests, the phone check and a computer
+mix assets.deploy   # with --minify: for a release
+```
+
+`mix test` runs `mix assets.build` first. The build of beam.com
+(`npm run build`, and `beam.com --page` for GitHub Pages) runs
+`mix assets.deploy` after `mix compile`, so `app.com` has the CSS.
+
+**A NIF or a file.** tailwind.com is a NIF when the `beam.com` of the
+build has it (a build of BEAM.com with `nifs+=tailwind`). Else
+`mix assets.build` downloads the file `tailwind.com` (about 23 MB) of the
+release v0.6.0 of tailwind.com into `_build/ENV/lib/tailwind/priv`, one
+time for each Mix environment. beam.com 0.1.0-rc.8 (the version in
+`package.json`) has no NIF of tailwind.com, so its build downloads the
+file.
+
+**The optimizer.** `assets/css/site.css` uses new CSS: `@function`,
+`@mixin` with `@apply --name`, `sibling-index()` and `pow()`. The
+optimizer of tailwind.com lowers them for the browsers of today, but
+only with `--optimize` or `--minify`. So use `mix assets.build` or
+`mix assets.deploy`. With `mix tailwind site --watch` and no
+`--optimize`, the CSS keeps `@mixin`, and a browser does not apply it.
+
+**The parts of `assets/css/site.css`:**
+
+1. **The tokens** (`@theme`): the colors, the fonts and the sizes of the
+   text. Each color has one place: its value in `@theme`, and its value
+   for the dark mode in `@layer base`. The canvas (`scene.js`,
+   `words.js`) and the scripts of the games read the same variables
+   (`--color-warm`). Flock Lab has a gold of its own (the class
+   `flock-lab` of its `<html>`).
+2. **The functions.** `--step(n)` gives the size of a step of the scale
+   of the text. `--transparent(color, part)` gives a color that is
+   transparent in part (the band and the keys on a field, on a phone).
+3. **The components**: CSS mixins, with their parameters.
+4. **`@layer base`**: the defaults of the elements (the body, the
+   headings, the links, the buttons, the code, the tables).
+5. **`@layer components`**: the classes that apply the mixins, and the
+   styles that no utility class gives: the field and the parts that
+   `scene.js` makes, the classes that `words.js` adds, the order of the
+   parts on a phone, and the parts that the script of Flock Lab makes.
+
+**The scale of the text.** The sizes of the text are the steps of a
+modular scale, and only these: `--step(n)` is 15 px (the text of the
+body) times 1.2, n times. The ratio 1.2 gives the steps that are nearest
+to the sizes of the site before the scale, and it is good on a phone
+too (the title is 31 px). Each step has its line height.
+
+| Utility | Step | Size | Use |
+|---|---|---|---|
+| `text-xs` | −2 | 10.4 px | the readings in the bar of a phone |
+| `text-sm` | −1 | 12.5 px | the labels, the buttons, the badges |
+| `text-md` | 0 | 15 px | the text of the body, the notes, the legends |
+| `text-lg` | 1 | 18 px | the lead of a page, the headings `h2`, the values of the readings |
+| `text-xl` | 2 | 21.6 px | the headings `h2` of the documentation |
+| `text-2xl` | 3 | 25.9 px | the stars of Duckling Line |
+| `text-3xl` | 4 | 31.1 px | the title `h1` |
+
+The code is one step smaller than the text around it:
+`--step(-1, 1em)`. A text that a game draws on its canvas does not use
+the scale.
+
+**The components** (mixins, and the classes or elements that apply
+them):
+
+| Mixin | Applied by | What it is |
+|---|---|---|
+| `--button(fill, text, edge, hover)` | `button`, `select`, `button.main`, the blocks of Flock Lab | a button, with its colors; hover, focus, pressed, disabled |
+| `--badge(fill, text)` | `.source`, `.tag`, `.rating` | a small label in a frame: LIVE, the tag of a game, the rating of a level |
+| `--frame(ground)` | `.field`, `pre`, `textarea`, `.notice` | a frame with a ground |
+| `--card(edge)` | `.card`, `.panel`, the result of Flock Lab | a part of a page in a border |
+| `--page`, `--nav` | `.page` (and its `nav` and `footer`) | the column of a page, the navigation |
+| `--strip` | `.strip` (with `.readings` and `.controls`) | the strip below a field |
+| `--legend` | `.legend` | the colors of a field: a dot, a dart (`i.dart`) or a box (`i.box`) |
+| `--notes` | `.notes` | the notes at the end of a page of a game |
+| `--choices` | `.choices` | buttons with a name and a text (Ant Trail, Hive Guard) |
+| `--prose` | `.doc` | the typography of the HTML of the Markdown |
+
+The list of the games (`/examples`) uses `sibling-index()`: each game
+comes into the page 40 ms after the game above it, with no motion when
+the reader asks for less motion.
+
+**Add a style:**
+
+- In a page, use the classes of the components, and utility classes for
+  the layout of the page: `class="panel data-[state=done]:border-gold"`.
+  A page has no `<style>` and no attribute `style` (a test checks this).
+- A color: add it to `@theme`, and its dark value to `@layer base`. Then
+  use `bg-NAME` and `text-NAME`, and `var(--color-NAME)` in a script.
+- A size of a text: use a step (`text-sm` to `text-3xl`), not a size of
+  your own.
+- A part that repeats on many pages: a mixin in "The components", and a
+  class that applies it in `@layer components`.
+- A class that a script adds: a variant on the parent in the page
+  (`[&>.on]:text-gold`), or a rule in `@layer components`. Do not give
+  it the name of a utility class (`block`, `ring`, `hidden`): the
+  utility class then applies too.
+
 ## Tests
 
 ```sh
@@ -862,4 +974,6 @@ navigation of each page, the pages of the documentation and each of
 their links (`test/docs_test.exs`), the base path of each page, the
 scenes (`test/scenes_test.exs`), the demo of each row of the table of
 the rules, the pointer as their target, the hawk and the blocks, and
-the hawk that follows the cursor (`test/rules_test.exs`).
+the hawk that follows the cursor (`test/rules_test.exs`), and the CSS:
+no mixin and no function left after the optimizer, the steps of the
+scale of the text, and no `<style>` in a page (`test/styles_test.exs`).
