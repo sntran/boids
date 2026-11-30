@@ -304,11 +304,13 @@ loads as before.
   `docs/NAME.md`: the app makes them HTML when it compiles (Earmark,
   only at the compile time). All the text of the home page, but its
   tables, is boids: a hawk and a touch scatter the words, a line of
-  code flies as a chain, and the text forms again. The old addresses
-  (`/showcases`, `/playground`) go to the new ones. The site runs on a
-  computer and on Cloudflare Workers, and both deploys build from the
-  root of the repository. The tests of the examples start each game
-  with the library of the same commit.
+  code flies as a chain, and the text forms again. Each row of the
+  table of the rules acts out its rule with that rule of the library:
+  the rows on the screen take turns, and a tap plays a row. The old
+  addresses (`/showcases`, `/playground`) go to the new ones. The site
+  runs on a computer and on Cloudflare Workers, and both deploys build
+  from the root of the repository. The tests of the examples start each
+  game with the library of the same commit.
   - Rock Patrol: a ship in a field of rocks, and drones that hunt it and shoot at it.
     Each hit damages the ship, and the last hit blows it up into pieces that are boids.
   - Long Flight: the rules of a flock are the cards of the person.
