@@ -503,9 +503,9 @@ Each row of the table of the rules acts out its rule (see
   and a table reads well with no motion. The table of the rules is
   `rules`: its rows act out their rules. The control "Still text" is
   after the first paragraph of the README.
-- **The size of the README.** The README has 1,025 words in 41 sections
-  (92 groups); 139 of the words are in the 16 rows of the table of the
-  rules. Its definition is 38,255 bytes on a computer (32,691 with no
+- **The size of the README.** The README has 1,024 words in 41 sections
+  (92 groups); 138 of the words are in the 16 rows of the table of the
+  rules. Its definition is 38,218 bytes on a computer (32,691 with no
   table), more than the largest message of a socket before (32 KB). So
   the socket of the scene `words` takes a message of 256 KB at most (32
   KB for the other scenes). The scene takes 3,000 words at most, a page

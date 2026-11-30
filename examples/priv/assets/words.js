@@ -74,11 +74,16 @@
 
   // Put each word of an element in a span. An element with no space in it
   // (a code, a link of one word) is one word, with the signs that touch
-  // it (a comma). A sentence of prose and a line of code end a group.
+  // it (a parenthesis before it, a comma after it), so that a line does
+  // not break between them. A sentence of prose and a line of code end a
+  // group.
   function split(element, part) {
     Array.prototype.slice.call(element.childNodes).forEach(function (node) {
+      var last = words[words.length - 1];
       if (node.nodeType === 1 && /\s/.test(node.textContent.trim())) {
         split(node, part);
+      } else if (node.nodeType === 1 && last && last.span === node.previousSibling) {
+        last.span.appendChild(node);
       } else if (node.nodeType === 1) {
         var span = word("", part);
         element.replaceChild(span, node);
