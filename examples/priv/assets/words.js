@@ -21,6 +21,13 @@
 //   two words, so the text that flies stays easy to read.
 // - A click or a tap on the text, not on a link or a button, sends
 //   {"scare": [X, Y]}: the words near that point fly.
+// - The table of the rules (data-flock="rules") stays still, but each of
+//   its rows acts out its rule: the words of the row are boids for some
+//   seconds (lib/boids_examples/scenes/rules.ex). The rows on the screen
+//   take turns, and a tap on a row sends {"demo": GROUP}: its demo starts
+//   at once. The page draws what a rule needs (`x.demo` of the moments)
+//   with thin lines under the words: the target, the obstacle, the path,
+//   the box, the walls and the goal. A label under the table tells it.
 // - With no scene, the words are at their places: the page is a normal
 //   page. When all the scenes of the site are in use, the page does not
 //   wait in the line of the server: it asks again each 30 seconds, while
@@ -40,6 +47,7 @@
   var hawk = field.querySelector("canvas.hawk");
   var blocks = Array.prototype.slice.call(field.querySelectorAll("[data-flock]"));
   var words = [];             // {span, group, kind, section, x, y, w, h, shown, away}: the place in units
+  var rows = [];              // the rows of the table of the rules: {group, names, tr, rect}
   var box = null;             // [width, height] in units
   var definition = null;      // the words and the box, as JSON
   var scene = null;
@@ -97,7 +105,27 @@
 
   var groups = 0;
   blocks.forEach(function (block, section) {
-    var part = { kind: block.getAttribute("data-flock"), section: section, group: groups, used: false };
+    var kind = block.getAttribute("data-flock");
+    if (kind === "rules") {
+      // Each row of the table of the rules is a group, with the names of
+      // the rules in its first cell.
+      Array.prototype.forEach.call(block.querySelectorAll("tbody tr"), function (tr) {
+        var part = { kind: "rule", section: section, group: groups, used: false };
+        Array.prototype.forEach.call(tr.cells, function (cell) { split(cell, part); });
+        if (!part.used) { return; }
+        var names = Array.prototype.map.call(tr.cells[0].querySelectorAll("code"), function (code) { return code.textContent.trim(); });
+        tr.setAttribute("data-row", groups);
+        rows.push({ group: groups, names: names, tr: tr });
+        groups++;
+      });
+      // The label under the table shows while the page has a scene.
+      var hint = document.createElement("p");
+      hint.className = "hint";
+      hint.textContent = "Tap a row to see its rule.";
+      block.parentNode.insertBefore(hint, block.nextSibling);
+      return;
+    }
+    var part = { kind: kind, section: section, group: groups, used: false };
     split(block, part);
     groups = part.used ? part.group + 1 : part.group;
   });
@@ -114,9 +142,16 @@
       one.w = Math.max(round(one.span.offsetWidth), 0.1);
       one.h = Math.max(round(one.span.offsetHeight), 0.1);
     });
+    // The rectangle of each row of the table of the rules.
+    var origin = field.getBoundingClientRect();
+    rows.forEach(function (row) {
+      var r = row.tr.getBoundingClientRect();
+      row.rect = [round(r.left - origin.left), round(r.top - origin.top), round(r.right - origin.left), round(r.bottom - origin.top)];
+    });
     var next = JSON.stringify({
       box: box,
-      words: words.map(function (one) { return [one.x, one.y, one.w, one.h, one.group, one.kind, one.section]; })
+      words: words.map(function (one) { return [one.x, one.y, one.w, one.h, one.group, one.kind, one.section]; }),
+      rules: rows.map(function (row) { return [row.group, row.names, row.rect]; })
     });
     var changed = next !== definition;
     definition = next;
@@ -133,7 +168,16 @@
     field.classList.add("settle");
     words.forEach(function (one) { place(one, ""); });
     hawk.hidden = true;
+    demo(null);
     setTimeout(function () { field.classList.remove("settle"); }, 700);
+  }
+
+  // A word of a row whose demo stopped before its end goes to its place in
+  // a short time.
+  function glide(one) {
+    one.span.classList.add("glide");
+    place(one, "");
+    setTimeout(function () { one.span.classList.remove("glide"); }, 450);
   }
 
   // --- The moments of the scene ----------------------------------------
@@ -168,10 +212,68 @@
       } else if (boid.kind.name === "hawk") {
         hunts = boid.size === 1;
         drawHawk(x * UNIT, y * UNIT, boid.angle, hunts, now);
+      } else if (boid.kind.name === "mark") {
+        marked = frame;
+        mark.setAttribute("cx", x.toFixed(2));
+        mark.setAttribute("cy", y.toFixed(2));
       }
     });
-    // A word with no boid (its section stopped) is at its place.
-    words.forEach(function (one) { if (one.frame !== frame && one.away) { place(one, ""); } });
+    mark.style.display = marked === frame ? "" : "none";
+    // A word with no boid (its section stopped, or the demo of its row) is
+    // at its place.
+    words.forEach(function (one) {
+      if (one.frame !== frame && one.away) { if (one.kind === "rule") { glide(one); } else { place(one, ""); } }
+    });
+  }
+
+  // --- The demo of a row of the table of the rules -----------------------
+
+  var SVG = "http://www.w3.org/2000/svg";
+  function shape(name, attributes, parent) {
+    var element = document.createElementNS(SVG, name);
+    Object.keys(attributes).forEach(function (key) { element.setAttribute(key, attributes[key]); });
+    (parent || stage).appendChild(element);
+    return element;
+  }
+  // The drawings of a demo, in units of the world, under the words.
+  var stage = document.createElementNS(SVG, "svg");
+  stage.setAttribute("class", "stage");
+  stage.setAttribute("aria-hidden", "true");
+  stage.style.display = "none";
+  field.appendChild(stage);
+  var props = shape("g", {});
+  var mark = shape("circle", { "class": "mark", r: 0.55 });
+  var marked = -1;
+  var playing = null;         // the demo of the moments: {row, rule, stage, ...}
+  var drawn = "";             // the drawings of that demo, as JSON
+
+  function demo(now) {
+    var key = now ? JSON.stringify(now) : "";
+    playing = now;
+    if (key === drawn) { return; }
+    drawn = key;
+    while (props.firstChild) { props.removeChild(props.firstChild); }
+    if (!now || !now.stage) { stage.style.display = "none"; return; }
+    var s = now.stage;
+    stage.setAttribute("viewBox", [s[0], s[1], s[2] - s[0], s[3] - s[1]].join(" "));
+    stage.style.left = (s[0] * UNIT) + "px";
+    stage.style.top = (s[1] * UNIT) + "px";
+    stage.style.width = ((s[2] - s[0]) * UNIT) + "px";
+    stage.style.height = ((s[3] - s[1]) * UNIT) + "px";
+    stage.style.display = "";
+    var rect = function (r, name) { shape("rect", { "class": name, x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1] }, props); };
+    var ring = function (p) {
+      shape("circle", { "class": "target", cx: p[0], cy: p[1], r: 1.1 }, props);
+      shape("circle", { "class": "point", cx: p[0], cy: p[1], r: 0.3 }, props);
+    };
+    // The stage: the part of the page where the words of the row move.
+    rect(s, "ground");
+    if (now.box) { rect(now.box, "box"); }
+    (now.walls || []).forEach(function (wall) { rect(wall, "wall"); });
+    if (now.path) { shape("polygon", { "class": "path", points: now.path.map(function (p) { return p.join(","); }).join(" ") }, props); }
+    if (now.obstacle) { shape("circle", { "class": "obstacle", cx: now.obstacle[0], cy: now.obstacle[1], r: now.obstacle[2] }, props); }
+    if (now.target) { ring(now.target); }
+    if (now.goal) { ring(now.goal); }
   }
 
   // The hawk: a bird with the color warm of the site, in a small canvas
@@ -260,6 +362,7 @@
 
   function begin() {
     running = true;
+    field.classList.add("live");
     if (!scene) {
       scene = Boids.scene({
         name: "words",
@@ -268,6 +371,7 @@
         // A new connection gets the definition again.
         onOpen: function () { if (running) { ask(); } },
         onStart: function (header) { height = header.box[1]; waiting = false; },
+        onMore: function (more) { if (running && !waiting) { demo(more.demo || null); } },
         onError: function (text) {
           source.title = text;
           if (!running) { note("Still"); return; }
@@ -285,6 +389,7 @@
   // The server stops the scene, and starts no other one.
   function end() {
     running = false;
+    field.classList.remove("live");
     clearTimeout(retry);
     if (scene) { scene.send({ scene: null }); }
     note("Still");
@@ -327,6 +432,9 @@
     if (!running || event.target.closest("a, button, input, textarea, select, nav")) { return; }
     var selection = window.getSelection && window.getSelection();
     if (selection && !selection.isCollapsed) { return; }
+    // A row of the table of the rules acts out its rule.
+    var row = event.target.closest("tr[data-row]");
+    if (row) { scene.send({ demo: Number(row.getAttribute("data-row")) }); return; }
     var rect = field.getBoundingClientRect();
     var x = event.clientX - rect.left, y = event.clientY - rect.top;
     if (scene.send({ scare: [Math.round(x / UNIT * 10) / 10, Math.round(y / UNIT * 10) / 10] })) {
@@ -386,8 +494,15 @@
         moving: blocks.map(function (block, section) {
           return words.some(function (one) { return one.section === section && one.frame === frame; });
         }),
-        away: words.filter(function (one) { return one.away; }).length,
-        hunts: hunts
+        // The words of the text that are not at their places.
+        away: words.filter(function (one) { return one.away && one.kind !== "rule"; }).length,
+        hunts: hunts,
+        rows: rows.length,
+        // The demo of a row: its group and its rule, the words of the table
+        // with a boid, and those that are not at their places.
+        demo: playing ? { row: playing.row, rule: playing.rule } : null,
+        actors: words.filter(function (one) { return one.kind === "rule" && one.frame === frame; }).length,
+        moved: words.filter(function (one) { return one.kind === "rule" && one.away; }).length
       };
     }
   };

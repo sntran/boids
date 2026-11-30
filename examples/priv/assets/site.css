@@ -134,6 +134,24 @@ button.down { background: var(--ink); color: var(--panel); border-color: var(--i
   pointer-events: none; animation: ring 1s ease-out forwards;
 }
 @keyframes ring { from { transform: scale(0.15); opacity: 0.9; } to { transform: scale(1); opacity: 0; } }
+/* The table of the rules: each row acts out its rule (words.js). The
+   drawings of a demo are thin lines under the words, in units of the
+   world. A word whose demo stopped goes to its place in a short time. */
+.page[data-words] { isolation: isolate; }
+.page[data-words] .stage { position: absolute; z-index: -1; overflow: visible; pointer-events: none; }
+.stage * { vector-effect: non-scaling-stroke; stroke-width: 1.5px; }
+.stage .ground { fill: var(--field); stroke: none; }
+.stage .box { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+.stage .wall { fill: var(--rock); stroke: var(--rock); }
+.stage .path { fill: none; stroke: var(--cool); stroke-dasharray: 6 5; opacity: 0.7; }
+.stage .obstacle { fill: color-mix(in srgb, var(--rock) 45%, transparent); stroke: var(--rock); }
+.stage .target { fill: none; stroke: var(--cool); }
+.stage .point { fill: var(--cool); stroke: none; }
+.stage .mark { fill: var(--warm); stroke: none; }
+.page[data-words] .w.glide { transition: transform 0.4s ease-out; }
+.page[data-words].live tr[data-row] { cursor: pointer; }
+.page[data-words] .hint { color: var(--muted); font-size: 0.85rem; margin-top: 8px; }
+.page[data-words]:not(.live) .hint { visibility: hidden; }
 .motion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 /* The documentation (BoidsExamples.Docs): the README at /, and the pages
    of docs/ with their list beside them (below them on a small screen). */

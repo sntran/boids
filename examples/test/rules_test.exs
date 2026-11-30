@@ -176,6 +176,15 @@ defmodule BoidsExamples.RulesTest do
       assert length(scene.rows) == 16
       assert scene.reserve <= Rules.most_words()
     end
+
+    test "the home page has the table of the rules, with no part that scrolls" do
+      home = BoidsExamples.Docs.html(:home)
+      assert [table] = Regex.run(~r/<table data-flock="rules">.*?<\/table>/s, home)
+      refute home =~ ~s(<div class="wide"><table data-flock="rules">)
+      assert length(Regex.scan(~r/<tr>/, table)) == length(@table) + 1
+      # The cells of the table have no kind of their own.
+      refute table =~ ~r/<t[dh][^>]* data-flock/
+    end
   end
 
   describe "each rule" do

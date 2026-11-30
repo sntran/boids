@@ -97,6 +97,19 @@ defmodule BoidsExamples.DocsTest do
       assert length(Regex.scan(~r/data-flock/, flock)) == 6
       refute html(markdown).html =~ "data-flock"
     end
+
+    test "with flock, the table of the section of the rules has the kind rules, and is not in a part that scrolls" do
+      markdown =
+        "# T\n\n## The rules\n\n| Rule | The boid... |\n|---|---|\n| `seek` | moves |\n\n## Install\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+
+      flock = html(markdown, flock: true).html
+      assert flock =~ ~s(<h2 id="the-rules" data-flock="title">The rules</h2><table data-flock="rules"><thead>)
+      assert flock =~ ~s(<td><code class="inline">seek</code></td>)
+      # The table of another section stays still, in a part that scrolls.
+      assert flock =~ ~s(<div class="wide"><table><thead><tr><th>a</th>)
+      # Not on the other pages.
+      assert html(markdown).html =~ ~s(<h2 id="the-rules">The rules</h2><div class="wide"><table>)
+    end
   end
 
   describe "the pages" do

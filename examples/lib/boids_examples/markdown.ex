@@ -26,6 +26,9 @@ defmodule BoidsExamples.Markdown do
     heading is a `title`, a paragraph is `prose`, a block of code is
     `code`, and an item of a list with no block in it is a `note` (its
     first word leads). A table stays still: its words are not boids.
+    The table of the section "The rules" is `rules`: each of its rows
+    acts out its rule (`BoidsExamples.Scenes.Rules`). It is not in a part
+    that scrolls, so its words can move out of the row.
   """
 
   @github "https://github.com/sntran/boids"
@@ -34,6 +37,8 @@ defmodule BoidsExamples.Markdown do
   @files [@github <> "/blob/main/", @github <> "/tree/main/"]
   @void ~w(br hr img)
   @headings ~w(h1 h2 h3 h4 h5 h6)
+  # The id of the heading of the section with the table of the rules.
+  @rules "the-rules"
 
   @typedoc """
   A page: its title (the text of its first heading), its summary (the
@@ -155,7 +160,7 @@ defmodule BoidsExamples.Markdown do
     html =
       cond do
         tag in @void -> open
-        tag == "table" -> [~s(<div class="wide">), open, inner, "</table></div>"]
+        tag == "table" and kind == nil -> [~s(<div class="wide">), open, inner, "</table></div>"]
         true -> [open, inner, "</", tag, ">"]
       end
 
@@ -198,6 +203,9 @@ defmodule BoidsExamples.Markdown do
   defp kind(tag, _children, state) when tag in @headings, do: {"title", state}
   defp kind("p", _children, state), do: {"prose", state}
   defp kind("pre", _children, state), do: {"code", state}
+
+  # A table of the section of the rules: its rows act out the rules.
+  defp kind("table", _children, %{order: [@rules | _]} = state), do: {"rules", state}
 
   defp kind("li", children, state) do
     if Enum.any?(children, &block?/1), do: {nil, state}, else: {"note", state}
