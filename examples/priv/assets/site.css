@@ -120,6 +120,24 @@ button.down { background: var(--ink); color: var(--panel); border-color: var(--i
 .field.phone .thumbs button.key { width: auto; min-width: 72px; padding: 0 10px; }
 /* A key on the field shows what is below it. */
 .field.phone:not(.bar) .thumbs button:not(.down):not(.main) { background: color-mix(in srgb, var(--panel) 30%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }
+/* The home page (words.js): all its text, but the navigation, is boids.
+   A word moves with a transform, and no word goes out of the page. */
+.page[data-words] { position: relative; overflow: clip; }
+.page[data-words] .w { display: inline-block; }
+.page[data-words] a > .w { text-decoration: underline; }
+.page[data-words].settle .w { transition: transform 0.6s ease-out; }
+/* The code wraps on a small screen: its tokens fly out of the block. */
+.page[data-words] pre { white-space: pre-wrap; overflow: visible; }
+.page[data-words] .links { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.page[data-words] .links line { stroke: var(--cool); stroke-width: 1; opacity: 0.35; }
+.page[data-words] .hawk { position: absolute; left: 0; top: 0; width: 64px; height: 64px; z-index: 2; pointer-events: none; }
+.page[data-words] .ring {
+  position: absolute; width: 128px; height: 128px; margin: -64px 0 0 -64px; border: 2px solid var(--cool); border-radius: 50%;
+  pointer-events: none; animation: ring 1s ease-out forwards;
+}
+@keyframes ring { from { transform: scale(0.15); opacity: 0.9; } to { transform: scale(1); opacity: 0; } }
+.motion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.motion .source { position: static; }
 .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px 28px; border-top: 1px solid var(--line); padding-top: 18px; }
 .notes p, .notes li { color: var(--muted); font-size: 0.92rem; }
 code, pre { font-family: var(--data); font-size: 0.85em; }

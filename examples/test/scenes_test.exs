@@ -10,7 +10,7 @@ defmodule BoidsExamples.ScenesTest do
   end
 
   # Start a scene in a process of its own. The scene stops with that process.
-  defp scene(module, definition \\ nil) do
+  defp scene(module, definition) do
     test = self()
 
     pid =
@@ -34,22 +34,6 @@ defmodule BoidsExamples.ScenesTest do
       assert is_binary(IO.iodata_to_binary(:json.encode(moment)))
       moment
     end
-  end
-
-  test "the flock of the home page has birds and a hawk" do
-    {_pid, {:ok, scene}} = scene(BoidsExamples.Scenes.Flock)
-    header = Scene.header(scene)
-    assert header.box == [160, 60]
-    assert length(header.rocks) == 2
-    assert [%{name: "birds"}, %{name: "hawk"}] = header.kinds
-    assert is_binary(IO.iodata_to_binary(:json.encode(header)))
-
-    moments = moments(scene, 25)
-    assert length(hd(moments).b) == 61 * 6
-    assert [["The hawk", mode], ["Its energy", energy]] = List.last(moments).r
-    assert mode in ["hunts", "rests"] and is_float(energy)
-    # The boids move.
-    assert hd(moments).b != List.last(moments).b
   end
 
   describe "the words of the home page" do
