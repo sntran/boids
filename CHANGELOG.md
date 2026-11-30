@@ -303,10 +303,12 @@ loads as before.
   of the site is the README, and `/docs/NAME` is the page
   `docs/NAME.md`: the app makes them HTML when it compiles (Earmark,
   only at the compile time). All the text of the home page, but its
-  tables, is boids: a hawk and a touch scatter the words, a line of
-  code flies as a chain, and the text forms again. Each row of the
-  table of the rules acts out its rule with that rule of the library:
-  the rows on the screen take turns, and a tap plays a row. The old
+  tables and its blocks of code, is boids: a hawk and a touch scatter
+  the words, and the text forms again. The hawk follows the cursor, and
+  flies around the blocks of code and the table of the rules. Each row
+  of the table of the rules acts out its rule with that rule of the
+  library: the rows on the screen take turns, a tap plays a row, and
+  the pointer is the target of the rows with a target. The old
   addresses (`/showcases`, `/playground`) go to the new ones. The site
   runs on a computer and on Cloudflare Workers, and both deploys build
   from the root of the repository. The tests of the examples start each

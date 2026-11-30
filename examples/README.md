@@ -49,7 +49,7 @@ follow each other.
 
 | Address | Page |
 |---|---|
-| `/` | The README of the library. All its text is boids: a hawk and a touch scatter the words, and the sentences form again. Each row of the table of the rules acts out its rule (see [The home page](#the-home-page)). |
+| `/` | The README of the library. All its text, but the tables and the code, is boids: a hawk and a touch scatter the words, and the sentences form again. Each row of the table of the rules acts out its rule (see [The home page](#the-home-page)). |
 | `/docs` | The list of the pages of the documentation: the files of [`docs/`](../docs). |
 | `/docs/NAME` | The page `docs/NAME.md` (see [The documentation on the site](#the-documentation-on-the-site)). |
 | `/examples` | The list of the games, with what each one shows of the library, and a link to the playground. |
@@ -329,8 +329,10 @@ game. It fails when:
 - on the home page: the words do not get the moments, a tap on a word
   moves no word, the words do not come back to their places, the
   sections with boids do not follow the screen, a tap on a row of the
-  table of the rules plays no demo, or the words of that row do not
-  come back to their places.
+  table of the rules plays no demo, the words of that row do not come
+  back to their places, or the words of the row `seek, flee` do not
+  come near a finger that moves on the row (to half of their distance,
+  and less than 40 pixels).
 
 A page that did not load gets one more try. An error of a font of
 another host is not an error of the site.
@@ -487,35 +489,38 @@ files.
 
 The home page is the README of the repository
 ([`index.html`](priv/index.html) is its template). All its text, but the
-navigation and the tables, is boids: each word of the text and each
-token of the code is a boid of the scene `words`
+navigation, the tables and the blocks of code, is boids: each word of
+the text is a boid of the scene `words`
 ([`words.ex`](lib/boids_examples/scenes/words.ex)). A hawk hunts the
 words, and a click or a tap scares them. When the danger goes, each
 word goes back to its exact place, and the page is a normal page again.
-Each row of the table of the rules acts out its rule (see
-[The table of the rules](#the-table-of-the-rules)).
+The hawk follows the cursor, and flies around the blocks of code and
+the table of the rules. Each row of the table of the rules acts out its
+rule (see [The table of the rules](#the-table-of-the-rules)).
 
 - **The parts of the README.** A heading is a `title`, a paragraph is
-  `prose`, a block of code is `code`, and an item of a list is a `note`
-  (its first word leads; an item with a block of code in it is not a
-  note, and its paragraph and its code are). A table stays still: in a
-  part that scrolls on a phone, a word that flies goes out of its view,
-  and a table reads well with no motion. The table of the rules is
-  `rules`: its rows act out their rules. The control "Still text" is
-  after the first paragraph of the README.
-- **The size of the README.** The README has 1,024 words in 41 sections
-  (92 groups); 138 of the words are in the 16 rows of the table of the
-  rules. Its definition is 38,218 bytes on a computer (32,691 with no
-  table), more than the largest message of a socket before (32 KB). So
-  the socket of the scene `words` takes a message of 256 KB at most (32
-  KB for the other scenes). The scene takes 3,000 words at most, a page
-  of 5,000 units at most (a phone: 659 units), 1,000 sections, 10,000
-  groups and 100 rows of the rules.
+  `prose`, and an item of a list is a `note` (its first word leads; an
+  item with a block of code in it is not a note, and its paragraph is
+  prose). A table and a block of code stay still: in a part that
+  scrolls on a phone, a word that flies goes out of its view, a table
+  reads well with no motion, and the long lines of a block of code made
+  the motion look odd. The table of the rules is `rules`: its rows act
+  out their rules. The control "Still text" is after the first
+  paragraph of the README.
+- **The size of the README.** The README has 791 words in 36 sections
+  (61 groups); 138 of the words are in the 16 rows of the table of the
+  rules. Its definition is 29,644 bytes on a computer (with the
+  rectangles of 6 blocks; 23,964 with no table and no blocks). With the
+  words of its code, it was more than the largest message of a socket
+  before (32 KB), so the socket of the scene `words` takes a message of
+  256 KB at most (32 KB for the other scenes). The scene takes 3,000
+  words at most, a page of 5,000 units at most (a phone: 662 units),
+  1,000 sections, 10,000 groups, 100 rows of the rules and 200 blocks.
 
 - **The text stays text.** [`words.js`](priv/assets/words.js) puts each
   word in a `<span>` when the page starts: a screen reader, a search
   engine and a copy get the text, and the HTML file has the plain text.
-  A token of code keeps its font and its color, and a title its size.
+  A code in a sentence keeps its font and its color, and a title its size.
   The page moves each span with a CSS transform, from the moments of the
   scene and the interpolation of `scene.js` (the option `show` of
   `Boids.scene`, with no canvas). A word that flies tilts with its
@@ -527,8 +532,8 @@ Each row of the table of the rules acts out its rule (see
   A resize that changes the places sends them again, and starts a new
   scene.
 - **Only the part on the screen moves.** Each part of the page with
-  `data-flock` is a section: a title, a paragraph, a note, a block of
-  code, the footer. The page watches the sections (an
+  `data-flock` is a section: a title, a paragraph, a note, the table of
+  the rules, the footer. The page watches the sections (an
   `IntersectionObserver`, with a quarter of the screen above and below
   it), and sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
   change. The scene starts the boids of a section that comes, and stops
@@ -547,11 +552,37 @@ Each row of the table of the rules acts out its rule (see
   105 seconds at the top of the page with no touch, 95 % of the words
   were at their places on average, and all the words 55 % of the time
   (on a computer and on a phone).
-- **A touch.** A click or a tap on the text, not on a link, a button or
+- **The blocks.** The hawk does not fly in a block of code or in the
+  table of the rules ([`blocks.ex`](lib/boids_examples/scenes/blocks.ex)).
+  The definition has the rectangle of each one (`"blocks": [[X0, Y0,
+  X1, Y1]]`), and the scene adds a margin of 3 units. A grid of the page
+  (cells of 2 units) has the blocks blocked, and the hawk has
+  `walkable`: no force can move it into a block, as the library tells
+  for the walls of a world. The rule `walls` turns it away 4 units
+  before a block, as `contain` turns it away from the side of the view.
+  The hawk takes only a word and a place of rest that it can reach. A
+  block with 10 units of room or more at a side (on a computer, the
+  text column leaves about 35 units at its right) has a way around it:
+  the hawk flies to the corner of the block (or along that room, when
+  it is already in it), and to its target on the other side. On a
+  phone, the blocks are the width of the page: the hawk stays on its
+  side of a block, and when the view is all on the other side, the hawk,
+  then out of the view, goes to that side at once.
+- **The cursor.** When the mouse moves on the page, out of the blocks,
+  the page sends `{"cursor": [X, Y]}` at most once for each moment. The
+  cursor wakes the hawk: it follows the cursor with the rule `arrive`
+  (at 24 units a second, around the blocks), and the words near it fly,
+  as from a hawk that hunts. After 3 seconds with no move, the hawk
+  flies on its own again (autopilot). In a block, or out of the window,
+  the page sends `{"cursor": null}`: the autopilot comes at once. A
+  cursor in a block, or on the other side of a block with no way around
+  it, changes nothing.- **A touch.** A click or a tap on the text, not on a link, a button or
   the navigation, sends `{"scare": [X, Y]}`. The scene puts a boid of
   the group `hands` at the point for 1 second, and the words at 8 units
-  (64 pixels) or less fly, as from the hawk. The page does not stop the
-  scroll of a touch.
+  (64 pixels) or less fly, as from the hawk. The hawk also flies to the
+  point, as to a cursor: a phone has no cursor, and a finger that moves
+  scrolls the page, so a tap is its cursor. The page does not stop the
+  scroll of a touch. A tap on a block of code scares no word.
 - **No scene.** With no connection, all the scenes in use, or
   `prefers-reduced-motion`, the words stay at their places, and no row
   of the table of the rules plays. The button
@@ -578,7 +609,6 @@ shows another part of the library:
 | `title` (a heading) | Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
 | `prose` (`p`, the footer; an inline code or a link is with its sentence) | A flock for each sentence: a word that flies keeps a distance from all the words, and flocks with the words of its sentence that fly. | `separation`, `alignment` and `cohesion` in a group |
 | `note` (an item of a list) | The first word of the note leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
-| `code` (each line of a `pre`) | A chain: the first token leads, and each token has the relation `follows` to the token before it (the rule `leader`), as a train. A token goes back when the token before it is near its place, so the line forms again in its order. | relations as a graph (`boids:relate/4`) |
 
 The relations show only in how the words fly. A line between two words
 of a relation made the motion look odd, so the page shows no line, and
@@ -594,8 +624,18 @@ The decisions:
   words that nobody can read (the pictures of the first version showed
   it). With its place near the title, a word of the note stays readable.
 - The code wraps on the home page (`white-space: pre-wrap`), and its
-  block has no scroll: so its tokens can fly out of the block, and a
-  phone shows all of the code.
+  block has no scroll: a phone shows all of the code.
+- The blocks of code have no boids. Their tokens flew as chains (the
+  rule `leader`), and the long lines of the README made long chains that
+  looked odd. So the sections of code do not count in the limit of 240
+  boids, and the hawk flies around the blocks.
+- The hawk follows the cursor with `arrive`, and not with `pursue`: it
+  stops at a cursor that stops, and the cursor needs no velocity.
+- The way around a block is a column in the room at its side, and not a
+  field of directions (`boids_field`): a field for each new point of the
+  cursor costs too much for the VM of the site. On a phone there is no
+  such room, so the hawk stays on its side of a block, and goes to the
+  other side only while nobody sees it.
 
 The work of the scene, for 10 seconds with a hunt of the hawk, against
 the scenes of the site before it (`BOIDS_TICK=100`, one scheduler,
@@ -637,8 +677,37 @@ their places, and the table is a normal table again.
   pause of 1.5 seconds. The first demo starts 1 second after the table
   comes on the screen, and a demo whose row goes out of the screen
   stops. With "Still text", `prefers-reduced-motion` or a hidden page,
-  the page has no scene, so no row plays. The label under the table
-  ("Tap a row to see its rule.") shows while the page has a scene.
+  the page has no scene, so no row plays, and the pointer does nothing.
+  The label under the table ("Tap a row to see its rule. Point at a row
+  with a target: the pointer is the target.") shows while the page has
+  a scene.
+- **The pointer is the target** of the rows whose rule has a target:
+  `seek`, `flee`; `arrive`; `pursue`, `evade`; and `avoid` (the header
+  of the scene has their groups in `aims`). On a computer, the mouse on
+  such a row is the target: the words seek it, arrive at it, pursue it
+  (to where it will be), or move along the row and go around it (the
+  obstacle is at the mouse). A click does the second rule from its
+  point: the words flee or evade, for 2 seconds; then they come to the
+  mouse again. On a phone, a finger on the row does the same, and the
+  finger that goes up does the second rule. A short tap keeps its point
+  as the target for 1.5 seconds first, so a tap plays the demo of the
+  row with the point of the tap as the target. While the pointer is on
+  a row, that row plays and the turns wait; 1 second after the pointer
+  leaves the row, the words go back, and the turns continue. The page
+  draws the target at the pointer (a ring), or the obstacle of `avoid`.
+- **The message `aim`.** The page sends `{"aim": [GROUP, X, Y]}` at most
+  once for each moment of the scene, while the pointer moves on the
+  row, and again each second while it stays (with no point for 3
+  seconds, the server ends the demo). A click, or a finger that goes up,
+  sends `"away": true` with the point; the pointer that leaves the row
+  sends `{"aim": null}`. The server checks each message: numbers, a
+  group of a row with a target, and a point in the box, which it puts in
+  the stage of the row. A bad message changes nothing. The target is a
+  boid at the point (`Rules.Aim`): the server measures the velocity of
+  the pointer from its points and from the times when they come (a
+  mean of the last ones, 30 units a second at most), so `pursue` and
+  `evade` go to where the pointer will be. For `avoid`, the obstacle of
+  the world moves to the point.
 - **The words of a row.** The page puts each word of a row in a span, as
   the other words, with the kind `rule`. The definition has the key
   `rules`: for each row, its group, the names of the rules in its first
@@ -681,9 +750,32 @@ their places, and the table is a normal table again.
 | `walls` | The words move in a grid of the stage, with walls at its sides and in its middle, and turn away from the walls. | No word goes into a wall, or nearer than 0.1 unit to it. |
 | a function of yours | A function of the site (`Rules.wave/3`) makes a wave of the words. | Each word goes up and down by more than 3 units, and all the words are on one wave of the function. |
 
+With the pointer:
+
+| Row | The test measures |
+|---|---|
+| `seek`, `flee` | With an aim far from the center of the row, the distance of the words to the aim becomes less than 0.4 times; after `away`, more than 2 times. |
+| `arrive` | Each word ends at less than 1 unit from the aim, at less than 1.5 units a second. |
+| `pursue`, `evade` | With an aim that moves (6 units a second), the target has about that velocity, and the words are nearer to the aim than 0.6 times their distance to its old place; after `away`, the distance grows 1.5 times. |
+| `avoid` | No word comes nearer than 1.5 units (the radius of the obstacle) to the aim, and the words move along the row. |
+
+Other tests: a new aim moves the target and the obstacle, and a point
+out of the stage goes to its side; `{"aim": null}` ends the demo after
+1 second, and the words go back; a bad aim (not numbers, a row with no
+target, a group that is not a row, a point out of the box, an `away`
+that is not true or false) changes nothing; the turns wait while a row
+has an aim, and continue after. On a computer, a check in Chromium put
+the mouse on each of the four rows for 3.5 seconds: the mean distance
+of the words to the mouse went from 163 to 6 pixels (`seek`), 190 to 2
+(`arrive`), and 111 to 3 (`pursue`, with a mouse that moved); a click
+then took it to 132 (`flee`) and 117 (`evade`); with `avoid`, the
+center of each word stayed 24 pixels or more from the mouse (the
+obstacle is 12 pixels).
+
 [`test/rules_test.exs`](test/rules_test.exs) has these tests, with the
 words of the table of the README on a computer, and the tests of the
-turns, of a tap, of the way back, of the limit, and of a phone.
+turns, of a tap, of the way back, of the limit, of a phone, of the
+pointer, of the hawk and the blocks, and of the cursor.
 
 The decisions:
 
@@ -713,12 +805,22 @@ The decisions:
   and need the time to come behind it.
 - One demo at a time: a tap stops the demo before it. Its words go to
   their places in 0.4 second (a CSS transition).
+- The server measures the velocity of the pointer, from its points: a
+  page sends no velocity that the server must check, and the mean of the
+  last points makes the times of the network smooth.
+- A short tap keeps its point as the target for 1.5 seconds before the
+  second rule: else a tap on `seek, flee` would only make the words
+  flee.
+- The other rows do not use the pointer: their rules have no target.
+  The goal of `flow` and the leader of `leader` could follow the pointer
+  too; that is not done.
 
 The work of the scene for 10 seconds on a computer at the top of the
 page (1280 by 800 pixels: the table of the rules is on the screen),
-measured as above: 208 words and the hawk do 9.3 million reductions
-(56 KB/s of moments); with the turns of the rows (a row of 7 or 8
-words), 10.7 million (58 KB/s), 15 % more.
+measured as above: 208 words and the hawk (with the grid of the
+blocks) do 9.3 million reductions (56 KB/s of moments); with the turns
+of the rows (a row of 7 or 8 words), 11.0 million (58 KB/s), 18 %
+more.
 
 ## The playground
 
@@ -758,5 +860,6 @@ mix test
 The tests of the site check the addresses and the old addresses, the
 navigation of each page, the pages of the documentation and each of
 their links (`test/docs_test.exs`), the base path of each page, the
-scenes (`test/scenes_test.exs`), and the demo of each row of the table
-of the rules (`test/rules_test.exs`).
+scenes (`test/scenes_test.exs`), the demo of each row of the table of
+the rules, the pointer as their target, the hawk and the blocks, and
+the hawk that follows the cursor (`test/rules_test.exs`).

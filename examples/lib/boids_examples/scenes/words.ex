@@ -16,7 +16,8 @@ defmodule BoidsExamples.Scenes.Words do
   definition of the scene (the scene waits for it, as the playground):
 
       {"box": [140, 175], "words": [[12.5, 7.1, 13.4, 4.6, 0, "title", 0], ...],
-       "sections": [0, 1, 2], "view": [0, 100], "rules": [[7, ["separation"], [12, 16.5, 114.5, 20.9]], ...]}
+       "sections": [0, 1, 2], "view": [0, 100], "rules": [[7, ["separation"], [12, 16.5, 114.5, 20.9]], ...],
+       "blocks": [[2, 84.6, 104.5, 161.3], ...]}
 
   `box` is the page, and each word is `[X, Y, WIDTH, HEIGHT, GROUP, KIND,
   SECTION]`: the center of the word and its size, the number of its
@@ -24,7 +25,9 @@ defmodule BoidsExamples.Scenes.Words do
   of its section (a part of the page that the page watches). The unit
   is 8 pixels of the page, and y goes down, as on the page. `rules` has
   the group of each row of the table of the rules, with the names of the
-  rules in its first cell, and the rectangle of the row.
+  rules in its first cell, and the rectangle of the row. `blocks` has
+  the rectangle of each block of code and of the table of the rules: the
+  hawk does not fly there (`Hawk`, `BoidsExamples.Scenes.Blocks`).
 
   - Only the sections that are on the screen, or near it, have boids:
     the page sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
@@ -41,7 +44,13 @@ defmodule BoidsExamples.Scenes.Words do
     5 seconds), then it rests at a place with no words in the view
     (about 30 seconds). The words do not fear a hawk that rests.
   - `{"scare": [X, Y]}` puts a hand at the point for 1 second: the
-    words near it fly, as from the hawk.
+    words near it fly, as from the hawk. The hawk flies to the point, as
+    to a cursor (a phone has no cursor).
+  - `{"cursor": [X, Y]}` (the mouse that moves on the page, out of the
+    blocks) wakes the hawk: it follows the cursor, and the words near it
+    fly. After 3 seconds with no cursor, or with `{"cursor": null}`, the
+    hawk flies on its own again. A point that is not two numbers in the
+    box changes nothing.
   - A word of a row of the rules has no boid, but in the demo of its
     row. The rows take turns while the table is on the screen, and
     `{"demo": GROUP}` (a tap on a row) starts the demo of a row at once.
