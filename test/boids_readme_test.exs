@@ -318,6 +318,33 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  test "ways on hexagons" do
+    map =
+      :boids_grid.from_rows(
+        [~c"............", ~c"............", ~c"#####.######", ~c"............", ~c"............"],
+        %{shape: {:hex, :pointy, :odd}}
+      )
+
+    {:ok, world} =
+      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{walkable: {:named, :land}}})
+
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, map)
+    :ok = :boids.set_field(world, :exit, :boids_field.new(map, [{10, 4}]))
+
+    {:ok, people} =
+      :boids.populate(world, 10, %{
+        area: {{0.0, 0.0}, {12.0, 1.5}},
+        rules: [{:flow, 1.0, %{field: {:named, :exit}}}, {:separation, 1.5, %{radius: 0.7}}]
+      })
+
+    place = fn id -> elem(:boids.lookup(world, id), 1).pos end
+    goal = :boids_grid.center(map, {10, 4})
+    # The people go over the bridge to the goal, and never into the river.
+    assert eventually(fn -> Enum.all?(people, &(:boids_vec.dist(place.(&1), goal) < 3.0)) end, 500)
+    assert Enum.all?(people, &:boids_grid.walkable(map, place.(&1)))
+  end
+
   test "two streams in a narrow way" do
     way =
       :boids_grid.from_rows(

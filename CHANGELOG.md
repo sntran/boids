@@ -63,9 +63,35 @@ loads as before.
   speed do not change. On the map of hexagons of issue 19, 4.3 to 5.0 %
   of the positions of 350 boids with `walkable` are in a hexagon of
   water with squares of 0.25 of the width of a hexagon, and none with
-  the grid of hexagons (`docs/fields.md`). `boids_field:new/3` with a grid of
-  hexagons gives the error `badarg`: a field on hexagons is a later
-  change.
+  the grid of hexagons (`docs/fields.md`).
+- A field of directions on a grid of hexagons: `boids_field:new/3` with
+  a grid of hexagons has a solver of its own, a march on the triangles
+  between the centers of three neighbors (the method of Kimmel and
+  Sethian, with the unfolded triangles beside the walls), with the
+  integers, the buckets, the exact start, the margin and the limit of
+  the fields on squares. The values are the same in each order of the
+  march: the value of a triangle is the floor of the value of its
+  equation, with an exact integer square root. `exact` and `margin` are
+  in rings of hexagons. `direction/2` is the mean of the 3 hexagons whose
+  centers make the triangle around a position (barycentric), and near a
+  wall it goes to the center of the next cell of the way: the steepest
+  way down, to a neighbor or to the cell across a corner, so a way along
+  a wall goes straight. `distance/2`, `path/2`, `has_way/2`,
+  `size/1`, `cell_size/1`, `origin/1` and `goals/1` take the two shapes,
+  and so do the rule `flow`, `boids:set_field/3`, a world on several
+  nodes, and the save and the load. A field on hexagons is a record of
+  its own: a field on squares, its saves and its time do not change. In
+  open land, the cost is the straight distance to 0.8 %, and beside a
+  wall at each angle to 0.93 %. On random walls, the cost of
+  `distance/2` is 1.5 % more than the cost of the shortest way on
+  average, and `path/2` is 2.1 % longer. A way loses up to about a width
+  at a corner of a wall, as on squares, so "at most 5 %" is for each way
+  5 % of its length and 1 width more. On 1,600 maps, each cost was in
+  that bound, and 3 of 15,017 ways were not, by 1.23 widths at most. On
+  the map of issue 19, a field takes 3.0 ms on hexagons, and 46 ms on
+  the squares of 0.25 of the width of a hexagon. `examples/hexes.exs`
+  has the scene of issue 19 with fields: 350 boids, and no position in a
+  hexagon of water (`docs/fields.md`).
 - The ways of a world: a field of directions with a name is a fact of
   the world (`boids:set_field/3`, `boids:remove_field/2`,
   `boids:field/2`), and the rule `flow` reads it: `{flow, Weight, #{field
