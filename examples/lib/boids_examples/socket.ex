@@ -15,6 +15,12 @@ defmodule BoidsExamples.Socket do
     that wait (`BoidsExamples.Line`), and gets a new `{"wait": TEXT}`
     when its number changes. When a scene stops, the first socket of the
     line starts its scene at once, and sends `{"start": HEADER}`.
+  - The page sends `{"bye": true}` when the visitor leaves the page or
+    hides it. The server then stops the scene at once, so that the limit
+    counts it no more, and closes the socket.
+  - The page sends `{"ping": 1}` each 10 seconds. The server closes a
+    socket that sends nothing for 27 to 30 seconds (a page that is
+    frozen or gone), and its scene stops.
   - A new definition (`{"scene": DEFINITION}`) keeps the place of the
     scene before it, also when other visitors wait.
   """
@@ -30,7 +36,9 @@ defmodule BoidsExamples.Socket do
   @impl true
   def init(request, _options) do
     name = :cowboy_req.binding(:scene, request)
-    {:cowboy_websocket, request, name, %{idle_timeout: 120_000, max_frame_size: 32_768}}
+    # The page sends a ping each 10 seconds. Cowboy checks the idle time in
+    # 10 steps, so a socket closes 27 to 30 seconds after its last message.
+    {:cowboy_websocket, request, name, %{idle_timeout: 27_000, max_frame_size: 32_768}}
   end
 
   @impl true
@@ -50,6 +58,10 @@ defmodule BoidsExamples.Socket do
   @impl true
   def websocket_handle({:text, text}, %{module: module, scene: scene} = state) do
     case decode(text) do
+      %{"bye" => true} ->
+        if scene, do: BoidsExamples.Scene.stop(scene)
+        {[{:close, 1000, "bye"}], %{state | scene: nil}}
+
       %{"scene" => definition} ->
         if BoidsExamples.Scene.waits?(module), do: start(state, definition), else: {[], state}
 
