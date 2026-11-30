@@ -1,5 +1,5 @@
 defmodule BoidsExamples.GamesTest do
-  # Each game of the showcases: its description, its page, and a run of
+  # Each game of the examples: its description, its page, and a run of
   # some seconds. A new game gets these tests with no change here. A change
   # of the library that breaks a game fails here.
   use ExUnit.Case, async: false
@@ -8,7 +8,7 @@ defmodule BoidsExamples.GamesTest do
 
   @games Game.all()
 
-  test "the showcases have the games, each with a slug, a title and a place of its own" do
+  test "the examples have the games, each with a slug, a title and a place of its own" do
     assert length(@games) >= 5
     infos = Enum.map(@games, & &1.info())
     assert infos |> Enum.map(& &1.slug) |> Enum.uniq() |> length() == length(infos)
@@ -27,20 +27,45 @@ defmodule BoidsExamples.GamesTest do
     end
 
     assert Game.find("no-such-game") == nil
+    # /examples/playground is the playground, and not a game.
+    refute Enum.any?(infos, &(&1.slug == "playground"))
   end
 
-  test "the list of the showcases has each game, and each game has its page" do
+  test "the list of the examples has each game and the playground, and each game has its page" do
     index = Showcase.index()
     refute index =~ "<!-- games -->"
+    assert index =~ ~s(href="/examples/playground")
 
     for game <- @games do
       %{slug: slug, title: title} = game.info()
-      assert index =~ ~s(href="/showcases/#{slug}")
+      assert index =~ ~s(href="/examples/#{slug}")
       assert index =~ title
       page = game.page()
-      assert page =~ ~s(aria-current="page">Showcases)
+      assert page =~ ~s(href="/examples" aria-current="page">Examples</a>)
       # The page connects to the socket of its game.
       assert page =~ ~s(name: "#{slug}")
+    end
+  end
+
+  # The navigation of each page: boids (the home page), Docs, Examples,
+  # Playground and GitHub, with the part of the site of the page.
+  test "each page has the navigation of the site" do
+    priv = :code.priv_dir(:boids_examples)
+
+    pages =
+      [
+        {BoidsExamples.Docs.html(:home), "/"},
+        {BoidsExamples.Docs.html(:index), "/docs"},
+        {BoidsExamples.Docs.html("world"), "/docs"},
+        {Showcase.index(), "/examples"},
+        {File.read!(Path.join(priv, "playground.html")), "/examples/playground"}
+      ] ++ for(game <- @games, do: {game.page(), "/examples"})
+
+    for {page, current} <- pages do
+      [nav] = Regex.run(~r/<nav>.*?<\/nav>/s, page)
+      links = for [_, href] <- Regex.scan(~r/href="([^"]+)"/, nav), do: href
+      assert links == ["/", "/docs", "/examples", "/examples/playground", "https://github.com/sntran/boids"], nav
+      assert [[_, ^current]] = Regex.scan(~r/<a (?:class="name" )?href="([^"]+)" aria-current="page">/, nav), nav
     end
   end
 
@@ -110,13 +135,20 @@ defmodule BoidsExamples.GamesTest do
     end
   end
 
-  test "the server gives the list, the page of each game, and moves the old addresses" do
-    assert {200, _, body} = get("/showcases")
+  test "the server gives the list, the page of each game and the playground, and moves the old addresses" do
+    assert {200, _, body} = get("/examples")
     for game <- @games, do: assert(body =~ game.info().title)
-    for game <- @games, do: assert({200, _, _} = get("/showcases/#{game.info().slug}"))
-    assert {404, _, _} = get("/showcases/no-such-game")
-    assert {301, %{"location" => "/showcases/rock-patrol"}, _} = get("/game")
-    assert {301, %{"location" => "/showcases/long-flight"}, _} = get("/flight")
+    for game <- @games, do: assert({200, _, _} = get("/examples/#{game.info().slug}"))
+    assert {200, _, playground} = get("/examples/playground")
+    assert playground =~ "<h1>Playground</h1>"
+    assert {404, _, _} = get("/examples/no-such-game")
+
+    # The addresses of the versions of the site before.
+    assert {301, %{"location" => "/examples"}, _} = get("/showcases")
+    assert {301, %{"location" => "/examples/rock-patrol"}, _} = get("/showcases/rock-patrol")
+    assert {301, %{"location" => "/examples/playground"}, _} = get("/playground")
+    assert {301, %{"location" => "/examples/rock-patrol"}, _} = get("/game")
+    assert {301, %{"location" => "/examples/long-flight"}, _} = get("/flight")
   end
 
   for game <- Game.all() do

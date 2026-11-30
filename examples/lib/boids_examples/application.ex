@@ -1,7 +1,7 @@
 defmodule BoidsExamples.Application do
   @moduledoc """
   The site of boids: the README and the pages of `docs/`
-  (`BoidsExamples.Docs`), the showcases (`BoidsExamples.Showcase`), the
+  (`BoidsExamples.Docs`), the examples (`BoidsExamples.Showcase`), the
   playground, and one WebSocket for each scene that a visitor sees. The
   server listens on `PORT` (default 4000).
   """
@@ -20,12 +20,16 @@ defmodule BoidsExamples.Application do
            {"/", BoidsExamples.Docs, :home},
            {"/docs", BoidsExamples.Docs, :index},
            {"/docs/:page", BoidsExamples.Docs, :page},
-           {"/showcases", BoidsExamples.Showcase, :index},
-           {"/showcases/:game", BoidsExamples.Showcase, []},
-           # The addresses of the first version of the site.
-           {"/game", BoidsExamples.Showcase, {:moved, "/showcases/rock-patrol"}},
-           {"/flight", BoidsExamples.Showcase, {:moved, "/showcases/long-flight"}},
-           {"/playground", BoidsExamples.Page, "playground.html"},
+           # The examples: the list of the games, the playground, and a game.
+           {"/examples", BoidsExamples.Showcase, :index},
+           {"/examples/playground", BoidsExamples.Page, "playground.html"},
+           {"/examples/:game", BoidsExamples.Showcase, []},
+           # The addresses of the versions of the site before.
+           {"/showcases", BoidsExamples.Showcase, {:moved, "/examples"}},
+           {"/showcases/:game", BoidsExamples.Showcase, {:moved, "/examples/:game"}},
+           {"/playground", BoidsExamples.Showcase, {:moved, "/examples/playground"}},
+           {"/game", BoidsExamples.Showcase, {:moved, "/examples/rock-patrol"}},
+           {"/flight", BoidsExamples.Showcase, {:moved, "/examples/long-flight"}},
            {"/assets/[...]", :cowboy_static, {:priv_dir, :boids_examples, "assets"}},
            {"/ws/:scene", BoidsExamples.Socket, []}
          ]}

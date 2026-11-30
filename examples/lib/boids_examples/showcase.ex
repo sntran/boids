@@ -1,14 +1,16 @@
 defmodule BoidsExamples.Showcase do
   @moduledoc """
-  The pages of the showcases. `/showcases` is the list of the games
-  (`BoidsExamples.Game.all/0`), and `/showcases/SLUG` is the page of a
-  game (`page/0` of its module). An old address of a game moves to its
-  new address.
+  The pages of the examples. `/examples` is the list of the games
+  (`BoidsExamples.Game.all/0`), with a link to the playground, and
+  `/examples/SLUG` is the page of a game (`page/0` of its module). An old
+  address moves to its new address (301): `/showcases/SLUG` to
+  `/examples/SLUG`.
   """
   @behaviour :cowboy_handler
 
   @impl true
   def init(request, {:moved, to}) do
+    to = String.replace(to, ":game", :cowboy_req.binding(:game, request, ""))
     {:ok, :cowboy_req.reply(301, %{"location" => BoidsExamples.Page.base() <> to}, request), nil}
   end
 
@@ -30,7 +32,7 @@ defmodule BoidsExamples.Showcase do
 
   @doc "The page of the list of the games."
   def index do
-    template = File.read!(Path.join([:code.priv_dir(:boids_examples), "showcases", "index.html"]))
+    template = File.read!(Path.join(:code.priv_dir(:boids_examples), "examples.html"))
     String.replace(template, "<!-- games -->", Enum.map_join(BoidsExamples.Game.all(), "\n", &item(&1.info())))
   end
 
@@ -39,11 +41,11 @@ defmodule BoidsExamples.Showcase do
         <li>
           <svg viewBox="0 0 56 56" aria-hidden="true">#{icon}</svg>
           <div>
-            <h2><a href="/showcases/#{slug}">#{escape(title)}</a><span class="tag">#{escape(tag)}</span></h2>
+            <h2><a href="/examples/#{slug}">#{escape(title)}</a><span class="tag">#{escape(tag)}</span></h2>
             <p class="pitch">#{escape(pitch)}</p>
             <p class="shows">Shows: #{escape(shows)}</p>
           </div>
-          <a class="play" href="/showcases/#{slug}">Play</a>
+          <a class="play" href="/examples/#{slug}">Play</a>
         </li>\
     """
   end

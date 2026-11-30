@@ -6,7 +6,7 @@ defmodule BoidsExamples.Page do
   GitHub Pages), the app runs in a frame at a base path, for example
   `/boids/app`. The service worker of that site gives the app each path
   without the prefix, and the VM has the prefix in `BEAM_BASE_PATH`. So
-  the addresses that a page writes (`/assets/scene.js`, `/showcases`)
+  the addresses that a page writes (`/assets/scene.js`, `/examples`)
   need the prefix: `html/2` puts it before each address that starts with
   one `/`, in an `href`, a `src` or an `action`. With no base path (on a
   computer, on Cloudflare Workers), a page does not change.

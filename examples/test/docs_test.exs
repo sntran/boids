@@ -158,7 +158,7 @@ defmodule BoidsExamples.DocsTest do
             assert id == nil or id in pages[name].ids, "#{from}: #{href}"
 
           %{scheme: nil, path: path} ->
-            assert path in ~w(/docs /examples /showcases /playground /assets/site.css),
+            assert path in ~w(/docs /examples /examples/playground /assets/site.css),
                    "#{from}: #{href}"
 
           %{host: "github.com", path: "/sntran/boids/" <> rest} ->

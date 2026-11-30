@@ -4,11 +4,13 @@
 //     node phone.js [ADDRESS] [DIRECTORY]
 //
 // ADDRESS is the address of the site (http://localhost:4000 by default),
-// and DIRECTORY gets a picture of each page (phone/ by default). The pages
-// are the home page, the playground, the list of the showcases, and each
-// game in the list. The check fails when:
+// and DIRECTORY gets a picture of each page (phone/ next to this file by
+// default). The pages are the home page (the README), the list of the
+// documentation and each page in it, the list of the examples, the
+// playground, and each game in the list. The check fails when:
 //
 // - a page has an error, or a sideways scroll;
+// - a page of the documentation has no title;
 // - a field does not get the moments of its scene;
 // - a field, its bar of readings, its keys or the tools of its page are
 //   not on the screen at one time;
@@ -32,7 +34,7 @@ const path = require("path");
 const { chromium } = require("playwright");
 
 const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
-const out = process.argv[3] || "phone";
+const out = process.argv[3] || path.join(__dirname, "phone");
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 // The pixels of the screen for one unit of the world, at least, in a game.
 const nearer = 3.5;
@@ -199,10 +201,10 @@ async function words(page, count, sent, fails) {
 }
 
 const plays = {
-  "/showcases/quiet-herd": moves("fox"),
-  "/showcases/night-fold": moves("dog"),
-  "/showcases/hive-guard": taps("place", [160, 90], "scouts"),
-  "/showcases/firefly-field": taps("lantern", [160, 90])
+  "/examples/quiet-herd": moves("fox"),
+  "/examples/night-fold": moves("dog"),
+  "/examples/hive-guard": taps("place", [160, 90], "scouts"),
+  "/examples/firefly-field": taps("lantern", [160, 90])
 };
 
 async function check(browser, route, name) {
@@ -244,7 +246,7 @@ async function check(browser, route, name) {
     await page.evaluate(() => document.querySelector(".field").scrollIntoView({ block: "start" }));
     await wait(2000);
     const f = await page.evaluate(facts);
-    const game = route.startsWith("/showcases/");
+    const game = route.startsWith("/examples/") && route !== "/examples/playground";
     note = `turn ${f.view.turn}${f.view.crop ? ", a part of the world" : ""}, ${f.view.unit.toFixed(2)} px for one unit, ${f.keys} keys`;
     if (!f.view.phone) { fails.push("no phone layout"); }
     if (f.sideways) { fails.push("sideways scroll"); }
@@ -264,6 +266,11 @@ async function check(browser, route, name) {
     await page.screenshot({ path: path.join(out, `${name}.png`) });
   } else if (loaded) {
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }
+    if (route.startsWith("/docs")) {
+      const title = await page.evaluate(() => (document.querySelector(".doc h1") || {}).textContent || "");
+      if (!title) { fails.push("no title"); }
+      note = title;
+    }
     await page.screenshot({ path: path.join(out, `${name}.png`) });
   }
 
@@ -277,15 +284,22 @@ async function check(browser, route, name) {
   fs.mkdirSync(out, { recursive: true });
   await ready();
   const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-  // The games: the links of the list of the showcases.
-  const list = await browser.newPage();
-  await list.goto(base + "/showcases", { waitUntil: "domcontentloaded" });
-  const games = await list.evaluate(() =>
-    Array.from(new Set(Array.prototype.map.call(document.querySelectorAll('a[href^="/showcases/"]'), (a) => a.getAttribute("href")))));
-  await list.close();
+  // The pages of the documentation and the games: the links of their lists.
+  const links = async (route, prefix) => {
+    const list = await browser.newPage();
+    await list.goto(base + route, { waitUntil: "domcontentloaded" });
+    const found = await list.evaluate((start) => Array.from(new Set(Array.prototype.map.call(
+      document.querySelectorAll(`main a, .doc a, ul a`), (a) => a.getAttribute("href")).filter((href) => href.startsWith(start)))), prefix);
+    await list.close();
+    return found;
+  };
+  const docs = await links("/docs", "/docs/");
+  const games = (await links("/examples", "/examples/")).filter((route) => route !== "/examples/playground");
 
-  const routes = [["/", "home"], ["/playground", "playground"], ["/showcases", "showcases"]]
-    .concat(games.map((route) => [route, route.replace("/showcases/", "")]));
+  const routes = [["/", "home"], ["/docs", "docs"]]
+    .concat(docs.map((route) => [route, "docs-" + route.replace("/docs/", "")]))
+    .concat([["/examples", "examples"], ["/examples/playground", "playground"]])
+    .concat(games.map((route) => [route, route.replace("/examples/", "")]));
   const results = [];
   let next = 0;
   await Promise.all(Array.from({ length: together }, async () => {
