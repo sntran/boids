@@ -5,8 +5,12 @@ defmodule BoidsExamples.Scene do
   its boids.
 
   The site has a limit of the scenes at one time (`BOIDS_SCENES`, default
-  8), because all the scenes use the processor of one VM. A scene stops
-  when the process of its visitor stops.
+  8), because all the scenes use the processor of one VM. A visitor above
+  the limit waits in a line (`BoidsExamples.Line`), and gets a scene when
+  a scene stops.
+
+  A scene stops when its visitor stops it (`stop/2`), or when the process
+  of its visitor stops.
   """
 
   @typedoc "A scene: its space (the map of `boids:space/1`), and what its module keeps."
@@ -50,50 +54,72 @@ defmodule BoidsExamples.Scene do
   @doc "The milliseconds between two steps of a boid, and between two moments for the page."
   def tick, do: String.to_integer(System.get_env("BOIDS_TICK", "50"))
 
+  @doc "The counter of the scenes now: `:counters.get(count, 1)`. `BoidsExamples.Line` keeps it."
   def setup do
     :persistent_term.put(__MODULE__, :counters.new(1, []))
   end
 
-  @doc "Start a scene of a module for the process that calls this function."
+  @doc """
+  Start a scene of a module for the process that calls this function.
+
+  When all the scenes are in use, the result is `{:wait, TEXT}`, and the
+  process is in the line: see `BoidsExamples.Line` for the messages that
+  it then gets. With the message `{BoidsExamples.Line, :free}`, a place is
+  kept for the process: it calls this function again.
+  """
   def start(module, arg) do
-    count = :persistent_term.get(__MODULE__)
-    limit = String.to_integer(System.get_env("BOIDS_SCENES", "8"))
+    case BoidsExamples.Line.enter() do
+      :ok ->
+        case module.start(arg) do
+          {:ok, scene} ->
+            guard = guard(self(), scene.space)
+            :ok = BoidsExamples.Line.hand(self(), guard)
+            {:ok, Map.merge(scene, %{module: module, guard: guard})}
 
-    if :counters.get(count, 1) >= limit do
-      {:error, "The site shows #{limit} scenes at one time, and all are in use. Try again in a minute."}
-    else
-      with {:ok, scene} <- module.start(arg) do
-        :counters.add(count, 1, 1)
-        visitor = self()
-        # The scene stops with the process of its visitor.
-        spawn(fn ->
-          ref = Process.monitor(visitor)
+          {:error, _reason} = error ->
+            :ok = BoidsExamples.Line.leave()
+            error
+        end
 
-          receive do
-            {:DOWN, ^ref, :process, _pid, _reason} -> :ok
-            :stop -> :ok
-          end
-
-          :boids.stop_world(scene.space)
-          :counters.sub(count, 1, 1)
-        end)
-        |> then(&{:ok, Map.merge(scene, %{module: module, guard: &1})})
-      end
+      {:wait, _text} = wait ->
+        wait
     end
   end
 
+  # The guard of a scene has its place. It stops the world when the
+  # visitor stops, or when the visitor stops the scene, and then gives
+  # the place back.
+  defp guard(visitor, space) do
+    spawn(fn ->
+      ref = Process.monitor(visitor)
+
+      receive do
+        {:DOWN, ^ref, :process, _pid, _reason} -> :ok
+        :stop -> :ok
+      end
+
+      :boids.stop_world(space)
+      BoidsExamples.Line.leave()
+    end)
+  end
+
   @doc """
-  Stop a scene, and wait until its world stopped. A new scene of the same
-  visitor then does not count the old scene against the limit.
+  Stop a scene, and wait until its world stopped: the limit then counts
+  it no more. With `keep: true`, the place stays with the process that
+  calls this function, for its next scene (`start/2`), also when other
+  visitors wait in the line.
   """
-  def stop(%{guard: guard}) do
+  def stop(%{guard: guard}, options \\ []) do
+    if options[:keep], do: BoidsExamples.Line.hand(guard, self())
     ref = Process.monitor(guard)
     send(guard, :stop)
 
     receive do
       {:DOWN, ^ref, :process, _pid, _reason} -> :ok
     after
-      5000 -> :ok
+      5000 ->
+        Process.demonitor(ref, [:flush])
+        :ok
     end
   end
 
