@@ -582,6 +582,181 @@ defmodule BoidsExamples.RulesTest do
     end
   end
 
+  describe "the pointer as the target" do
+    # The positions and the velocities of the words of a row with a boid.
+    defp row_words(scene, row) do
+      ids = MapSet.new(for %{index: index} <- row.words, do: {:demo, index})
+      for %{id: id, pos: pos, vel: vel} <- :boids.snapshot(scene.space), MapSet.member?(ids, id), do: {pos, vel}
+    end
+
+    defp mean_to(scene, row, point), do: mean(for {pos, _vel} <- row_words(scene, row), do: :boids_vec.dist(pos, point))
+
+    defp aim(scene, row, {x, y}, away \\ false), do: Words.input(scene, %{"aim" => [row.group, x, y], "away" => away})
+
+    # Keep the pointer at a point for some time: the page sends it again.
+    defp hold(scene, row, point, ms) do
+      for _ <- 1..div(ms, 250) do
+        :ok = aim(scene, row, point)
+        Process.sleep(250)
+      end
+    end
+
+    # A point of the stage of the row, far from the center of its text.
+    defp corner(%{stage: {x0, y0, _x1, y1}, rect: {rx0, _, rx1, _}}),
+      do: {max(x0 + 4, rx0 + 0.1 * (rx1 - rx0)), (y0 + y1) / 2 + 1}
+
+    test "seek: the words go to an aim that is not the center of the row, and a click makes them flee from it" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      row = row(scene, :seek)
+      point = corner(row)
+      {cx, _} = center = {(elem(row.rect, 0) + elem(row.rect, 2)) / 2, (elem(row.rect, 1) + elem(row.rect, 3)) / 2}
+      assert :boids_vec.dist(point, center) > 10 and elem(point, 0) < cx
+      :ok = aim(scene, row, point)
+      assert within(500, fn -> match?({:ok, %{pos: ^point}}, :boids.lookup(scene.space, :mark)) end)
+      Process.sleep(100)
+      start = mean_to(scene, row, point)
+      hold(scene, row, point, 2500)
+      near = mean_to(scene, row, point)
+      assert near < 0.4 * start, "seek: #{start} then #{near}"
+      assert data(scene).aim and data(scene).row == row.group
+
+      :ok = aim(scene, row, point, true)
+      Process.sleep(1700)
+      later = mean_to(scene, row, point)
+      assert later > 2 * near, "flee: #{near} then #{later}"
+    end
+
+    test "arrive: the words end at the aim with a small speed" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      row = row(scene, :arrive)
+      point = corner(row)
+      hold(scene, row, point, 4500)
+      words = row_words(scene, row)
+      assert Enum.all?(words, fn {pos, _vel} -> :boids_vec.dist(pos, point) < 1.0 end)
+      assert Enum.all?(words, fn {_pos, vel} -> :boids_vec.norm(vel) < 1.5 end)
+    end
+
+    test "pursue: the words come to an aim that moves, nearer than to its old place; a click makes them evade it" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      row = row(scene, :pursue)
+      {x0, y} = first = corner(row)
+      # The pointer moves along the row at 6 units a second, a point each 50 ms.
+      last =
+        Enum.reduce(1..40, first, fn step, _ ->
+          point = {x0 + step * 0.3, y}
+          :ok = aim(scene, row, point)
+          Process.sleep(50)
+          point
+        end)
+
+      # The target has the velocity of the pointer.
+      {:ok, %{vel: {vx, _vy}}} = :boids.lookup(scene.space, :mark)
+      assert vx > 3 and vx < 9
+      near = mean_to(scene, row, last)
+      assert near < 0.6 * mean_to(scene, row, first), "pursue: the words are nearer to the aim than to its old place"
+
+      :ok = aim(scene, row, last, true)
+      Process.sleep(1700)
+      assert mean_to(scene, row, last) > 1.5 * near, "evade"
+    end
+
+    test "avoid: the words move along the row, and stay out of the obstacle at the aim" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      row = row(scene, :avoid)
+      %{place: {_, lane}} = hd(row.words)
+      {_x0, _y0, x1, _y1} = row.rect
+      point = {x1 + 3, lane}
+      :ok = aim(scene, row, point)
+      assert within(500, fn -> match?([%{pos: ^point, radius: 1.5}], :boids.obstacles(scene.space)) end)
+
+      gaps =
+        for _ <- 1..30 do
+          :ok = aim(scene, row, point)
+          Process.sleep(100)
+          for {pos, _vel} <- row_words(scene, row), do: :boids_vec.dist(pos, point)
+        end
+
+      assert Enum.min(List.flatten(gaps)) > 1.5
+      # The words move along the row: some go past the obstacle.
+      assert Enum.count(row_words(scene, row), fn {{x, _}, _} -> x > elem(point, 0) + 1.5 end) >= 2 or
+               Enum.any?(List.flatten(gaps), &(&1 > 10))
+    end
+
+    test "a new aim moves the target, and the obstacle of avoid" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      row = row(scene, :avoid)
+      {x, y} = corner(row)
+      :ok = aim(scene, row, {x, y})
+      assert within(500, fn -> match?([%{pos: {^x, ^y}}], :boids.obstacles(scene.space)) end)
+      :ok = aim(scene, row, {x + 20, y})
+      assert within(500, fn -> match?([%{pos: {px, ^y}}] when px == x + 20, :boids.obstacles(scene.space)) end)
+      assert match?({:ok, %{pos: {px, _}}} when abs(px - x - 20) < 1, :boids.lookup(scene.space, :mark))
+
+      # A point out of the stage of the row goes to its side.
+      {_x0, _y0, sx1, _y1} = row.stage
+      :ok = aim(scene, row, {sx1 + 10, y})
+      assert within(500, fn -> match?({:ok, %{pos: {^sx1, _}}}, :boids.lookup(scene.space, :mark)) end)
+    end
+
+    test "aim null ends the demo, and the words go back to their places" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      row = row(scene, :seek)
+      hold(scene, row, corner(row), 1000)
+      assert length(row_words(scene, row)) == length(row.words)
+      :ok = Words.input(scene, %{"aim" => nil})
+      # The words stay 1 second, then they go back.
+      Process.sleep(700)
+      assert length(row_words(scene, row)) == length(row.words)
+      assert within(5000, fn -> row_words(scene, row) == [] end)
+      assert within(1000, fn -> data(scene) == :null end)
+      assert :boids.lookup(scene.space, :mark) == :error
+    end
+
+    test "a bad aim changes nothing" do
+      scene = start(Map.put(page(), "view", [190, 200]))
+      seek = row(scene, :seek)
+      separation = row(scene, :separation)
+      {x, y} = corner(seek)
+
+      for message <- [
+            %{"aim" => [seek.group, "x", y]},
+            %{"aim" => ["seek", x, y]},
+            %{"aim" => [seek.group, x]},
+            %{"aim" => [separation.group, x, y]},
+            %{"aim" => [9999, x, y]},
+            %{"aim" => [seek.group, -1, y]},
+            %{"aim" => [seek.group, x, 5000]},
+            %{"aim" => [seek.group, x, y], "away" => "yes"},
+            %{"aim" => "all"}
+          ] do
+        :ok = Words.input(scene, message)
+      end
+
+      Process.sleep(300)
+      assert data(scene) == :null
+      assert :boids.lookup(scene.space, :mark) == :error
+      assert for(%{id: {:demo, _}} <- :boids.snapshot(scene.space), do: 1) == []
+    end
+
+    test "the turns wait while a row has an aim, and continue after" do
+      scene = start()
+      seek = row(scene, :seek)
+      point = corner(seek)
+
+      playing =
+        for _ <- 1..24 do
+          :ok = aim(scene, seek, point)
+          Process.sleep(250)
+          data(scene).row
+        end
+
+      assert Enum.uniq(playing) == [seek.group]
+      :ok = Words.input(scene, %{"aim" => nil})
+      # After the way back and a pause, another row plays.
+      assert within(8000, fn -> data(scene) != :null and data(scene).row != seek.group end)
+    end
+  end
+
   describe "the hawk and the blocks" do
     # A page for the hawk: three lines of prose above a block and three
     # below it, all in the view. The block is a block of code, or the

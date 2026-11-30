@@ -150,6 +150,9 @@ button.down { background: var(--ink); color: var(--panel); border-color: var(--i
 .stage .mark { fill: var(--warm); stroke: none; }
 .page[data-words] .w.glide { transition: transform 0.4s ease-out; }
 .page[data-words].live tr[data-row] { cursor: pointer; }
+/* In a row with a target, the pointer is the target. A finger moves the
+   target to the sides; up or down, it scrolls the page. */
+.page[data-words].live tr[data-aim] { cursor: crosshair; touch-action: pan-y; }
 .page[data-words] .hint { color: var(--muted); font-size: 0.85rem; margin-top: 8px; }
 .page[data-words]:not(.live) .hint { visibility: hidden; }
 .motion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

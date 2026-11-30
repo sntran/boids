@@ -47,6 +47,15 @@ defmodule BoidsExamples.Scenes.Words do
     `{"demo": GROUP}` (a tap on a row) starts the demo of a row at once.
     The demo counts in the limit of the boids: while the table is near
     the screen, the sections get the boids of the largest row less.
+  - In a row whose rule has a target (`seek`, `arrive`, `pursue`,
+    `avoid`; the header has their groups in `aims`), the pointer is the
+    target: `{"aim": [GROUP, X, Y]}` starts the demo of the row with the
+    point as its target (in the stage of the row), or moves the target,
+    and the turns wait. `{"aim": [GROUP, X, Y], "away": true}` (a click,
+    or a finger that goes up) makes the words flee or evade from the
+    point. `{"aim": null}` (the pointer leaves the row) ends the demo
+    after 1 second. A message with no numbers, with a group of no such
+    row, or with a point out of the box changes nothing.
   - `{"scene": null}` stops the scene, and starts no other one. The
     answer is a text in `error`.
 
@@ -457,7 +466,9 @@ defmodule BoidsExamples.Scenes.Words do
     # out of the view.
     defp jump(%{state: %{blocks: []}} = boid), do: boid
 
-    defp jump(%{pos: {_x, y} = pos, state: %{blocks: blocks, rest: rest, view: {top, bottom}, box: {_w, height}}} = boid) do
+    defp jump(
+           %{pos: {_x, y} = pos, state: %{blocks: blocks, rest: rest, view: {top, bottom}, box: {_w, height}}} = boid
+         ) do
       if (y < top or y > bottom) and not Blocks.reachable?(blocks, pos, rest) do
         {x, _} = rest
 
@@ -792,8 +803,9 @@ defmodule BoidsExamples.Scenes.Words do
   def look(_scene, %{group: :hawks, data: {mode, heading}}), do: {1, heading, if(mode == :hunts, do: 1, else: 0)}
   def look(_scene, _row), do: {2, 0, 0}
 
+  # The header has the groups of the rows whose target can be the pointer.
   @impl true
-  def header(_scene), do: %{most: @most_boids}
+  def header(%{rows: rows}), do: %{most: @most_boids, aims: for(%{group: g, demo: d} <- rows, Rules.aims?(d), do: g)}
 
   # The demo of a row: what the page draws (the data of Rules.Turns).
   @impl true
@@ -833,6 +845,17 @@ defmodule BoidsExamples.Scenes.Words do
 
   # A tap on a row of the table of the rules.
   def input(%{space: space}, %{"demo" => group}) when is_integer(group), do: tell(space, :demo, {:play, group})
+
+  # The pointer on a row whose target can be the pointer, or out of it.
+  def input(%{space: space, box: {width, height}}, %{"aim" => [group, x, y]} = message)
+      when is_integer(group) and is_number(x) and is_number(y) and x >= 0 and x <= width and y >= 0 and y <= height do
+    case Map.get(message, "away", false) do
+      away when is_boolean(away) -> tell(space, :demo, {:aim, group, {x, y}, away})
+      _ -> :ok
+    end
+  end
+
+  def input(%{space: space}, %{"aim" => :null}), do: tell(space, :demo, {:aim, nil})
 
   def input(_scene, _message), do: :ok
 

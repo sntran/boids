@@ -28,6 +28,13 @@
 //   at once. The page draws what a rule needs (`x.demo` of the moments)
 //   with thin lines under the words: the target, the obstacle, the path,
 //   the box, the walls and the goal. A label under the table tells it.
+// - In a row whose rule has a target (the header has their groups in
+//   `aims`), the pointer is the target: {"aim": [GROUP, X, Y]} at most
+//   once for each moment while the mouse moves on the row or a finger
+//   moves on it, and again each second while it stays. A click, or a
+//   finger that goes up, sends the point with "away": true (the words
+//   flee or evade), and the finger then {"aim": null}, as the mouse that
+//   leaves the row. A short tap keeps the point for 1.5 seconds first.
 // - With no scene, the words are at their places: the page is a normal
 //   page. When all the scenes of the site are in use, the page does not
 //   wait in the line of the server: it asks again each 30 seconds, while
@@ -124,7 +131,7 @@
       // The label under the table shows while the page has a scene.
       var hint = document.createElement("p");
       hint.className = "hint";
-      hint.textContent = "Tap a row to see its rule.";
+      hint.textContent = "Tap a row to see its rule. Point at a row with a target: the pointer is the target.";
       block.parentNode.insertBefore(hint, block.nextSibling);
       return;
     }
@@ -224,8 +231,7 @@
         drawHawk(x * UNIT, y * UNIT, boid.angle, hunts, now);
       } else if (boid.kind.name === "mark") {
         marked = frame;
-        mark.setAttribute("cx", x.toFixed(2));
-        mark.setAttribute("cy", y.toFixed(2));
+        mark.setAttribute("transform", "translate(" + x.toFixed(2) + " " + y.toFixed(2) + ")");
       }
     });
     mark.style.display = marked === frame ? "" : "none";
@@ -252,8 +258,19 @@
   stage.style.display = "none";
   field.appendChild(stage);
   var props = shape("g", {});
-  var mark = shape("circle", { "class": "mark", r: 0.55 });
+  // The target that moves (a boid): a dot, or the target at the pointer
+  // (a ring, or the obstacle of avoid).
+  var mark = shape("g", {});
+  var markOne = shape("circle", {}, mark);
+  var markTwo = shape("circle", { "class": "point", r: 0.3 }, mark);
   var marked = -1;
+
+  function markLook(now) {
+    var pointer = now && now.aim;
+    markOne.setAttribute("class", pointer ? (now.rule === "avoid" ? "obstacle" : "target") : "mark");
+    markOne.setAttribute("r", pointer ? (now.rule === "avoid" ? now.radius : 1.1) : 0.55);
+    markTwo.style.display = pointer && now.rule !== "avoid" ? "" : "none";
+  }
   var playing = null;         // the demo of the moments: {row, rule, stage, ...}
   var drawn = "";             // the drawings of that demo, as JSON
 
@@ -262,6 +279,7 @@
     playing = now;
     if (key === drawn) { return; }
     drawn = key;
+    markLook(now);
     while (props.firstChild) { props.removeChild(props.firstChild); }
     if (!now || !now.stage) { stage.style.display = "none"; return; }
     var s = now.stage;
@@ -380,8 +398,18 @@
         source: source,
         // A new connection gets the definition again.
         onOpen: function () { if (running) { ask(); } },
-        onStart: function (header) { height = header.box[1]; waiting = false; },
-        onMore: function (more) { if (running && !waiting) { demo(more.demo || null); } },
+        onStart: function (header) {
+          height = header.box[1];
+          waiting = false;
+          aims = {};
+          (header.aims || []).forEach(function (group) { aims[group] = true; });
+          rows.forEach(function (row) { row.tr.toggleAttribute("data-aim", !!aims[row.group]); });
+        },
+        onMore: function (more) {
+          if (!running || waiting) { return; }
+          demo(more.demo || null);
+          tellPointer(performance.now());
+        },
         onError: function (text) {
           source.title = text;
           if (!running) { note("Still"); return; }
@@ -399,6 +427,7 @@
   // The server stops the scene, and starts no other one.
   function end() {
     running = false;
+    aim = null;
     field.classList.remove("live");
     clearTimeout(retry);
     if (scene) { scene.send({ scene: null }); }
@@ -435,6 +464,95 @@
     update();
   });
 
+  // --- The pointer as the target of a row ----------------------------------
+
+  var aims = {};              // the groups of the rows whose target can be the pointer
+  var aim = null;             // the pointer on such a row: {group, point, fresh, sent, down}
+  var finger = null;          // the id of a finger on such a row
+  var lift = null;            // the timer of a short tap
+  var lastTouch = 0;          // the time when the last finger went up
+
+  // The point of an event, in units of the world.
+  function units(event) {
+    var rect = field.getBoundingClientRect();
+    return [Math.round((event.clientX - rect.left) / UNIT * 10) / 10, Math.round((event.clientY - rect.top) / UNIT * 10) / 10];
+  }
+
+  // The group of the row with a target under a point of the screen, or null.
+  // The page reads the rectangles of the rows: a word that flies can be
+  // over another row.
+  function aimRow(x, y) {
+    for (var i = 0; i < rows.length; i++) {
+      if (!aims[rows[i].group]) { continue; }
+      var r = rows[i].tr.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { return rows[i].group; }
+    }
+    return null;
+  }
+
+  function aimAt(group, point) {
+    if (aim && aim.group === group) { aim.point = point; aim.fresh = true; return; }
+    aim = { group: group, point: point, fresh: true, sent: 0, down: performance.now() };
+  }
+
+  // The pointer leaves the row. With away (a click, a finger that goes
+  // up), the words do the second rule from the point first.
+  function aimEnd(away) {
+    if (!aim) { return; }
+    if (away) { scene.send({ aim: [aim.group, aim.point[0], aim.point[1]], away: true }); }
+    scene.send({ aim: null });
+    aim = null;
+  }
+
+  // At each moment of the scene: the new point of the pointer, or the same
+  // point again each second while the pointer stays on the row.
+  function tellPointer(now) {
+    if (aim && (aim.fresh || now - aim.sent > 1000) && scene.send({ aim: [aim.group, aim.point[0], aim.point[1]] })) {
+      aim.fresh = false;
+      aim.sent = now;
+    }
+  }
+
+  // The mouse: on a row with a target, its point is the target.
+  document.addEventListener("pointermove", function (event) {
+    if (!running || event.pointerType === "touch") { return; }
+    var group = aimRow(event.clientX, event.clientY);
+    if (group !== null) { aimAt(group, units(event)); } else { aimEnd(false); }
+  });
+  // The mouse leaves the window.
+  document.addEventListener("pointerout", function (event) {
+    if (!event.relatedTarget && event.pointerType !== "touch") { aimEnd(false); }
+  });
+
+  // A finger on a row with a target: its point is the target while it
+  // moves. A move up or down scrolls the page (touch-action: pan-y), and
+  // the target goes. The finger goes up: the words do the second rule.
+  field.addEventListener("pointerdown", function (event) {
+    if (!running || event.pointerType !== "touch") { return; }
+    var group = aimRow(event.clientX, event.clientY);
+    if (group === null) { return; }
+    clearTimeout(lift);
+    finger = event.pointerId;
+    aimAt(group, units(event));
+  });
+  field.addEventListener("pointermove", function (event) {
+    if (event.pointerId === finger && aim) { aim.point = units(event); aim.fresh = true; }
+  });
+  field.addEventListener("pointerup", function (event) {
+    if (event.pointerId !== finger || !aim) { return; }
+    finger = null;
+    lastTouch = performance.now();
+    aim.point = units(event);
+    // A short tap: the point stays the target for 1.5 seconds first.
+    lift = setTimeout(function () { aimEnd(true); }, Math.max(0, 1500 - (performance.now() - aim.down)));
+  });
+  field.addEventListener("pointercancel", function (event) {
+    if (event.pointerId !== finger) { return; }
+    finger = null;
+    lastTouch = performance.now();
+    aimEnd(false);
+  });
+
   // A click or a tap on the text scares the words near it. A link, a
   // button, the navigation or a selection of text is not a scare. The
   // page does not stop the scroll of a touch.
@@ -442,8 +560,16 @@
     if (!running || event.target.closest("a, button, input, textarea, select, nav")) { return; }
     var selection = window.getSelection && window.getSelection();
     if (selection && !selection.isCollapsed) { return; }
-    // A row of the table of the rules acts out its rule.
+    // A row of the table of the rules acts out its rule. In a row with a
+    // target, a click sends the point with away; a finger is above.
     var row = event.target.closest("tr[data-row]");
+    if (row && row.hasAttribute("data-aim")) {
+      if (event.pointerType !== "touch" && performance.now() - lastTouch > 800) {
+        var at = units(event);
+        scene.send({ aim: [Number(row.getAttribute("data-row")), at[0], at[1]], away: true });
+      }
+      return;
+    }
     if (row) { scene.send({ demo: Number(row.getAttribute("data-row")) }); return; }
     var rect = field.getBoundingClientRect();
     var x = event.clientX - rect.left, y = event.clientY - rect.top;

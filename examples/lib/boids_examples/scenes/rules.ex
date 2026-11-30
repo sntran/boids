@@ -509,6 +509,82 @@ defmodule BoidsExamples.Scenes.Rules do
     }
   end
 
+  # --- The pointer as the target ---------------------------------------
+
+  # The demos whose target can be the pointer, and the radius of the
+  # obstacle at the pointer (avoid).
+  @aims [:seek, :arrive, :pursue, :avoid]
+  @radius 1.5
+
+  @doc "True for a demo whose target can be the pointer: `seek`, `arrive`, `pursue` and `avoid`."
+  def aims?(demo), do: demo in @aims
+
+  @doc """
+  The plan of the demo of a row whose target is the pointer: the boids
+  of its words (`actors`), and for each one its options for the pointer
+  (`to`: seek, arrive, pursue, or move along the row and avoid) and after
+  a click or a finger that goes up (`away`: flee, evade; the same options
+  for arrive and avoid). The target is the boid `:mark` at the pointer
+  (`Rules.Aim`). For avoid, the obstacle of the world is at the pointer,
+  with the radius `radius`.
+  """
+  def aim_plan(%{demo: demo} = row) do
+    row = %{row | act: 1.0e9}
+    mark = %{target: {:boid, :mark}}
+
+    {to, away} =
+      case demo do
+        :seek ->
+          {&%{max_speed: 16.0, max_force: 40.0, rules: [contain(&1, row), {:seek, 3.0, mark}]},
+           &%{rules: [contain(&1, row), {:flee, 4.0, Map.put(mark, :radius, 16.0)}, brake(1.0)]}}
+
+        :arrive ->
+          to =
+            &%{
+              max_speed: 18.0,
+              max_force: 50.0,
+              rules: [contain(&1, row), {:arrive, 6.0, Map.put(mark, :slow_radius, 6.0)}]
+            }
+
+          {to, to}
+
+        :pursue ->
+          {&%{
+             perception: 2.0,
+             max_speed: 16.0,
+             max_force: 40.0,
+             rules: [contain(&1, row), {:pursue, 3.0, mark}, {:separation, 1.0, %{radius: 2.0, groups: :same}}]
+           }, &%{rules: [contain(&1, row), {:evade, 3.0, Map.put(mark, :radius, 10.0)}, brake(1.0)]}}
+
+        :avoid ->
+          to = fn %{size: {_w, h}} = word ->
+            %{
+              perception: 1.0,
+              max_speed: 10.0,
+              max_force: 50.0,
+              rules: [
+                {:avoid, 6.0, %{lookahead: 1.0, clearance: h / 2 + 0.3}},
+                contain(word, row, 1.0),
+                {:cruise, 1.0, %{speed: 8.0}}
+              ]
+            }
+          end
+
+          {to, to}
+      end
+
+    side = side(row)
+    start = fn _word -> if demo == :avoid, do: %{vel: {8.0 * side, 0.0}}, else: %{vel: drift(0.3)} end
+    actors = actors(row, fn word, _i -> Map.merge(to.(word), start.(word)) end)
+
+    %{
+      actors: actors,
+      to: Map.new(Enum.zip(actors, row.words), fn {%{id: id}, word} -> {id, to.(word)} end),
+      away: Map.new(Enum.zip(actors, row.words), fn {%{id: id}, word} -> {id, away.(word)} end),
+      radius: if(demo == :avoid, do: @radius)
+    }
+  end
+
   # The boid of each word of a row. The function gives its options, with
   # `vel` and `then` (the changes of the options at a time of the demo).
   defp actors(%{group: group, words: words, act: act}, options) do
@@ -614,6 +690,14 @@ defmodule BoidsExamples.Scenes.Rules do
       demo of that row at once. The turns continue after that row.
     - `{:view, Top, Bottom}` is the part of the page on the screen. A
       demo whose row goes out of the screen stops.
+    - `{:aim, Group, Point, Away}` (the pointer on a row whose rule has a
+      target, `Rules.aims?/1`) starts the demo of that row with the
+      pointer as its target, or moves the target. The turns wait. With
+      `Away` (a click, or a finger that goes up), the words do the second
+      rule (flee, evade) from the point for 2 seconds. `{:aim, nil}` (the
+      pointer leaves the row) ends the demo after 1 second: the words go
+      back. With no `aim` for 3 seconds (the page sends the point again
+      each second while the pointer is on the row), the demo ends too.
 
     Its data is what the page draws (`more/2` of the scene): the row,
     the rule and the stage, with the target, the obstacle, the path, the
@@ -630,10 +714,27 @@ defmodule BoidsExamples.Scenes.Rules do
     @pause 1.5
     @first 1.0
     @longest 8.0
+    # The seconds of the second rule after a click, before the end of a
+    # demo when the pointer left the row, and before the end of a demo
+    # with no point.
+    @away 2.0
+    @leave 1.0
+    @silent 3.0
 
     @impl true
     def init(%{space: space, rows: rows, view: view}) do
-      state = %{space: space, rows: rows, view: view, next: 0, mode: :rests, wait: @first, row: nil, time: 0.0, set: []}
+      state = %{
+        space: space,
+        rows: rows,
+        view: view,
+        next: 0,
+        mode: :rests,
+        wait: @first,
+        row: nil,
+        time: 0.0,
+        set: [],
+        aim: nil
+      }
 
       {:ok,
        %{
@@ -671,6 +772,27 @@ defmodule BoidsExamples.Scenes.Rules do
         else: {:ok, boid}
     end
 
+    # The pointer: the second rule ends, or the demo ends when the pointer
+    # left the row, or when no point comes.
+    def handle_decide(%{dt: dt}, %{state: %{mode: :aims, aim: aim} = state} = boid) do
+      aim = %{
+        aim
+        | idle: aim.idle + dt,
+          left: aim.left && aim.left + dt,
+          away: aim.away && aim.away - dt
+      }
+
+      boid = %{boid | state: %{state | aim: aim}}
+
+      cond do
+        aim.away != nil and aim.away <= 0 and aim.left != nil -> {:ok, go_back(boid)}
+        aim.away != nil and aim.away <= 0 -> {:ok, phase(boid, :to)}
+        aim.away == nil and aim.left != nil and aim.left >= @leave -> {:ok, go_back(boid)}
+        aim.away == nil and aim.idle >= @silent -> {:ok, go_back(boid)}
+        true -> {:ok, boid}
+      end
+    end
+
     @impl true
     def handle_cast({:play, group}, %{state: state} = boid) do
       case Enum.find_index(state.rows, &(&1.group == group)) do
@@ -679,11 +801,29 @@ defmodule BoidsExamples.Scenes.Rules do
       end
     end
 
+    def handle_cast({:aim, group, point, away}, %{state: state} = boid) do
+      case Enum.find(state.rows, &(&1.group == group and Rules.aims?(&1.demo))) do
+        nil ->
+          {:noreply, boid}
+
+        row ->
+          point = within(point, row.stage)
+          playing = state.mode == :aims and state.row.group == group
+          boid = if playing, do: boid, else: aim_start(finish(boid, @first), row, point)
+          {:noreply, aim_at(boid, point, away)}
+      end
+    end
+
+    def handle_cast({:aim, nil}, %{state: %{mode: :aims, aim: aim} = state} = boid),
+      do: {:noreply, %{boid | state: %{state | aim: %{aim | left: aim.left || 0.0}}}}
+
+    def handle_cast({:aim, nil}, boid), do: {:noreply, boid}
+
     def handle_cast({:view, top, bottom}, %{state: state} = boid) do
       boid = %{boid | state: %{state | view: {top, bottom}}}
 
       cond do
-        state.mode == :plays and not seen?(state.row, {top, bottom}) -> {:noreply, finish(boid, @first)}
+        state.mode in [:plays, :aims] and not seen?(state.row, {top, bottom}) -> {:noreply, finish(boid, @first)}
         state.mode == :rests and not Enum.any?(state.rows, &seen?(&1, {top, bottom})) -> {:noreply, wait(boid, @first)}
         true -> {:noreply, boid}
       end
@@ -753,13 +893,80 @@ defmodule BoidsExamples.Scenes.Rules do
 
     # The end of a demo: the words that are not back stop (the page puts
     # them at their places), and the rows rest.
-    defp finish(%{state: %{mode: :plays, row: row, space: space}} = boid, wait) do
+    defp finish(%{state: %{mode: mode, row: row, space: space}} = boid, wait) when mode in [:plays, :aims] do
       %{state: state} = boid = props_off(boid)
       for %{index: index} <- row.words, do: :boids.remove(space, {:demo, index})
-      %{boid | data: :null, state: %{state | mode: :rests, row: nil, wait: wait}}
+      %{boid | data: :null, state: %{state | mode: :rests, row: nil, wait: wait, aim: nil}}
     end
 
     defp finish(boid, _wait), do: boid
+
+    # The point in the stage of the row.
+    defp within({x, y}, {x0, y0, x1, y1}), do: {min(max(x, x0), x1), min(max(y, y0), y1)}
+
+    # Start the demo of a row with the pointer as its target.
+    defp aim_start(%{state: %{rows: rows, space: space} = state} = boid, row, point) do
+      plan = Rules.aim_plan(row)
+      {:ok, _} = :gen_boid.start(space, Rules.Aim, %{pos: point, stage: row.stage})
+      if plan.radius, do: :ok = :boids.set_obstacle(space, :demo, point, plan.radius)
+      for actor <- plan.actors, do: {:ok, _} = :gen_boid.start(space, Rules.Actor, actor)
+      index = Enum.find_index(rows, &(&1.group == row.group))
+      data = %{row: row.group, rule: Atom.to_string(row.demo), stage: Tuple.to_list(row.stage), aim: true}
+      data = if plan.radius, do: Map.put(data, :radius, plan.radius), else: data
+      set = if plan.radius, do: [:mark, :obstacle], else: [:mark]
+      # to and second: the options of the words for the pointer, and after
+      # a click. away: the seconds of the second rule that stay. left: the
+      # seconds since the pointer left the row. idle: since the last point.
+      aim = %{to: plan.to, second: plan.away, radius: plan.radius, away: nil, left: nil, idle: 0.0}
+
+      %{
+        boid
+        | data: data,
+          state: %{state | mode: :aims, row: row, time: 0.0, set: set, next: rem(index + 1, length(rows)), aim: aim}
+      }
+    end
+
+    # A new point of the pointer: the target goes there. With away, the
+    # words do the second rule from that point.
+    defp aim_at(%{state: %{space: space, aim: aim, set: set} = state} = boid, point, away) do
+      case :boids.whereis(space, :mark) do
+        pid when is_pid(pid) -> :gen_boid.cast(pid, {:aim, point, away})
+        _ -> :ok
+      end
+
+      if :obstacle in set, do: :ok = :boids.set_obstacle(space, :demo, point, aim.radius)
+      boid = %{boid | state: %{state | aim: %{aim | idle: 0.0, left: nil}}}
+      if away, do: phase(boid, :away), else: boid
+    end
+
+    # The options of the words for the pointer (to), or after a click (away).
+    defp phase(%{state: %{space: space, aim: aim} = state} = boid, phase) do
+      options = if phase == :away, do: aim.second, else: aim.to
+
+      for {id, changes} <- options do
+        case :boids.whereis(space, id) do
+          pid when is_pid(pid) -> :gen_boid.cast(pid, {:update, changes})
+          _ -> :ok
+        end
+      end
+
+      %{boid | state: %{state | aim: %{aim | away: if(phase == :away, do: @away)}}}
+    end
+
+    # The end of a demo with the pointer: the target goes, and the words go
+    # back to their places. Then the rows rest, and the turns continue.
+    defp go_back(%{state: %{space: space, row: row}} = boid) do
+      %{state: state} = boid = props_off(boid)
+
+      for %{index: index} <- row.words do
+        case :boids.whereis(space, {:demo, index}) do
+          pid when is_pid(pid) -> :gen_boid.cast(pid, :back)
+          _ -> :ok
+        end
+      end
+
+      %{boid | state: %{state | mode: :plays, time: row.act, aim: nil}}
+    end
   end
 
   defmodule Actor do
@@ -821,6 +1028,90 @@ defmodule BoidsExamples.Scenes.Rules do
       if :boids_vec.dist(pos, place) <= @back or time - state.act >= @late,
         do: {:stop, :normal, boid},
         else: {:ok, %{boid | state: %{state | time: time + dt}}}
+    end
+
+    # The demo with the pointer: new options (the second rule after a
+    # click), or the way back now.
+    @impl true
+    def handle_cast({:update, options}, %{state: %{mode: :acts}} = boid),
+      do: {:noreply, :boids_boid.update(boid, options)}
+
+    def handle_cast(:back, %{state: %{mode: :acts, time: time} = state} = boid),
+      do: {:noreply, %{boid | state: %{state | act: time}}}
+
+    def handle_cast(_message, boid), do: {:noreply, boid}
+  end
+
+  defmodule Aim do
+    @moduledoc """
+    The target of a demo with the pointer: a boid at the point of the
+    pointer, in the stage of the row. Its velocity is the velocity of the
+    pointer, from the last points and the times when they came (a mean),
+    so `pursue` and `evade` go to where the pointer will be. With no new
+    point for 0.2 second, it stops. After a click, it stays at the point
+    of the click.
+    """
+    @behaviour :gen_boid
+
+    # The seconds with no new point before the target stops, the most
+    # speed of the target, and the part of a new velocity in the mean.
+    @still 0.2
+    @fastest 30.0
+    @part 0.5
+
+    @impl true
+    def init(%{pos: pos, stage: {x0, y0, x1, y1}}) do
+      state = %{clock: 0.0, last: 0.0, point: pos, bounds: {{x0, y0}, {x1, y1}}}
+
+      {:ok,
+       %{
+         id: :mark,
+         pos: pos,
+         vel: {0.0, 0.0},
+         group: :mark,
+         perception: 0.0,
+         max_speed: @fastest,
+         hibernate: false,
+         rules: [],
+         state: state
+       }}
+    end
+
+    @impl true
+    def handle_decide(
+          %{dt: dt},
+          %{pos: {x, y}, state: %{clock: clock, last: last, bounds: {{x0, y0}, {x1, y1}}} = state} = boid
+        ) do
+      out = x < x0 or x > x1 or y < y0 or y > y1
+
+      boid =
+        if clock + dt - last > @still or out,
+          do: :boids_boid.update(boid, %{pos: {min(max(x, x0), x1), min(max(y, y0), y1)}, vel: {0.0, 0.0}}),
+          else: boid
+
+      {:ok, %{boid | state: %{state | clock: clock + dt}}}
+    end
+
+    @impl true
+    def handle_cast({:aim, point, away}, %{vel: vel, state: %{clock: clock, last: last, point: before} = state} = boid) do
+      time = clock - last
+
+      vel =
+        cond do
+          away ->
+            {0.0, 0.0}
+
+          time > 0.3 or time <= 0 ->
+            {0.0, 0.0}
+
+          true ->
+            :boids_vec.limit(
+              :boids_vec.lerp(vel, :boids_vec.scale(:boids_vec.sub(point, before), 1 / time), @part),
+              @fastest
+            )
+        end
+
+      {:noreply, %{:boids_boid.update(boid, %{pos: point, vel: vel}) | state: %{state | last: clock, point: point}}}
     end
   end
 
