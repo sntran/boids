@@ -202,8 +202,8 @@ defmodule BoidsExamples.Scenes.Rules do
             perception: width(row) + 2,
             max_speed: 6.0,
             min_speed: 3.0,
-            max_force: 12.0,
-            rules: [contain(word, row), {:alignment, 3.0, %{groups: :same}}, {:cruise, 1.0, %{speed: 5.0}}]
+            max_force: 16.0,
+            rules: [contain(word, row), {:alignment, 4.0, %{groups: :same}}, {:cruise, 1.0, %{speed: 5.0}}]
           }
         end)
     }
