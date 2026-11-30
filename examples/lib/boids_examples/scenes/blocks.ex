@@ -31,7 +31,10 @@ defmodule BoidsExamples.Scenes.Blocks do
   @doc "The blocks of a page, with their margin, in the box: `%{rect: {X0, Y0, X1, Y1}, way: X | nil}`."
   def prepare(rects, {width, height}) do
     for [x0, y0, x1, y1] <- rects do
-      rect = {max(x0 - @margin, 0.0), max(y0 - @margin, 0.0), min(x1 + @margin, width * 1.0), min(y1 + @margin, height * 1.0)}
+      rect =
+        {max(x0 - @margin, 0.0), max(y0 - @margin, 0.0), min(x1 + @margin, width * 1.0),
+         min(y1 + @margin, height * 1.0)}
+
       %{rect: rect, way: way(rect, width)}
     end
   end
