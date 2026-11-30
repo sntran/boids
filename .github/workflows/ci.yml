@@ -118,6 +118,9 @@ jobs:
           mix deps.get
       - name: Check the format
         run: mix format --check-formatted
+      # mix test makes the CSS of the site first (mix assets.build, with
+      # tailwind.com: examples/README.md, "The styles"). The build of
+      # app.com makes it again, minified (mix assets.deploy).
       - name: Run the tests
         run: mix test
       # package.json, wrangler.jsonc and worker.js are at the root:
