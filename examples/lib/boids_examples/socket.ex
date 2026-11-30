@@ -7,6 +7,16 @@ defmodule BoidsExamples.Socket do
   `{"keys": [NAME]}` for the keys that are down (the game), `{"scene":
   DEFINITION}` to start a scene of its own (the playground), or
   `{"pick": N}`, `{"order": [NAME]}` and `{"go": true}` (the flight).
+
+  The life of the socket:
+
+  - When all the scenes are in use, the server sends `{"wait": TEXT}`,
+    and keeps the socket open. The socket is in the line of the visitors
+    that wait (`BoidsExamples.Line`), and gets a new `{"wait": TEXT}`
+    when its number changes. When a scene stops, the first socket of the
+    line starts its scene at once, and sends `{"start": HEADER}`.
+  - A new definition (`{"scene": DEFINITION}`) keeps the place of the
+    scene before it, also when other visitors wait.
   """
   @behaviour :cowboy_websocket
 
@@ -30,12 +40,10 @@ defmodule BoidsExamples.Socket do
         {[{:close, 1008, "no such scene"}], nil}
 
       module ->
-        if BoidsExamples.Scene.waits?(module) do
-          # The scene waits for the definition of the visitor.
-          {[], %{module: module, scene: nil, number: 0}}
-        else
-          start(%{module: module, scene: nil, number: 0}, nil)
-        end
+        state = %{module: module, scene: nil, number: 0, definition: nil}
+
+        # A scene that waits starts with the definition of the visitor.
+        if BoidsExamples.Scene.waits?(module), do: {[], state}, else: start(state, nil)
     end
   end
 
@@ -62,11 +70,21 @@ defmodule BoidsExamples.Socket do
     {[text(%{m: BoidsExamples.Scene.frame(scene, number + 1)})], %{state | number: number + 1}}
   end
 
+  # The line of the visitors: a place is free for this socket, or its
+  # number in the line changed.
+  def websocket_info({BoidsExamples.Line, :free}, %{scene: nil, definition: definition} = state),
+    do: start(state, definition)
+
+  def websocket_info({BoidsExamples.Line, {:wait, reason}}, %{scene: nil} = state),
+    do: {[text(%{wait: reason})], state}
+
   def websocket_info(_message, state), do: {[], state}
 
-  # Start the scene of this socket, in place of the scene before.
+  # Start the scene of this socket, in place of the scene before. The new
+  # scene keeps the place of the scene before.
   defp start(%{module: module, scene: before} = state, definition) do
-    if before, do: BoidsExamples.Scene.stop(before)
+    if before, do: BoidsExamples.Scene.stop(before, keep: true)
+    state = %{state | scene: nil, definition: definition}
 
     case BoidsExamples.Scene.start(module, definition) do
       {:ok, scene} ->
@@ -74,8 +92,11 @@ defmodule BoidsExamples.Socket do
         send(self(), {:tick, scene.guard})
         {[text(%{start: BoidsExamples.Scene.header(scene)})], %{state | scene: scene, number: 0}}
 
+      {:wait, reason} ->
+        {[text(%{wait: reason})], state}
+
       {:error, reason} ->
-        {[text(%{error: reason})], %{state | scene: nil}}
+        {[text(%{error: reason})], state}
     end
   end
 

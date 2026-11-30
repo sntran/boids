@@ -26,7 +26,11 @@ defmodule BoidsExamples.Application do
       ])
 
     BoidsExamples.Scene.setup()
+    # The line of the visitors starts before the first visitor.
+    {:ok, supervisor} =
+      Supervisor.start_link([BoidsExamples.Line], strategy: :one_for_one, name: BoidsExamples.Supervisor)
+
     {:ok, _} = :cowboy.start_clear(:boids_examples_http, [port: port], %{env: %{dispatch: dispatch}})
-    Supervisor.start_link([], strategy: :one_for_one, name: BoidsExamples.Supervisor)
+    {:ok, supervisor}
   end
 end

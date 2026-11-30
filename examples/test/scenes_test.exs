@@ -3,6 +3,12 @@ defmodule BoidsExamples.ScenesTest do
   use ExUnit.Case, async: false
   alias BoidsExamples.Scene
 
+  # Each test starts with no scene, and its scenes stop before the next test.
+  setup do
+    assert no_scenes()
+    on_exit(&no_scenes/0)
+  end
+
   # Start a scene in a process of its own. The scene stops with that process.
   defp scene(module, definition \\ nil) do
     test = self()
@@ -124,8 +130,10 @@ defmodule BoidsExamples.ScenesTest do
     assert no_scenes()
     started = for _ <- 1..limit, do: scene(BoidsExamples.Scenes.Playground, %{"kinds" => [@hawks]})
     assert Enum.all?(started, &match?({_pid, {:ok, _}}, &1))
-    assert {_pid, {:error, text}} = scene(BoidsExamples.Scenes.Playground, %{"kinds" => [@hawks]})
-    assert text =~ "scenes at one time"
+    # A visitor above the limit waits in the line.
+    assert {waiter, {:wait, text}} = scene(BoidsExamples.Scenes.Playground, %{"kinds" => [@hawks]})
+    assert text =~ "All #{limit} scenes are in use. You are number 1 in the line."
+    Process.exit(waiter, :kill)
 
     for {pid, _} <- started, do: Process.exit(pid, :kill)
     assert no_scenes()
