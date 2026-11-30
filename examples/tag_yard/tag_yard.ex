@@ -40,7 +40,7 @@ defmodule BoidsExamples.Games.TagYard do
       shows:
         "a state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd.",
       icon:
-        ~S(<circle class="mark-rock" cx="44" cy="12" r="7"/><circle class="mark-ink" cx="12" cy="16" r="5"/><circle class="mark-ink" cx="24" cy="40" r="5"/><circle class="mark-ink" cx="46" cy="42" r="5"/><circle class="mark-warm" cx="30" cy="24" r="6"/><circle class="mark-cool" cx="12" cy="44" r="5"/>),
+        ~S(<circle class="fill-rock" cx="44" cy="12" r="7"/><circle class="fill-boid" cx="12" cy="16" r="5"/><circle class="fill-boid" cx="24" cy="40" r="5"/><circle class="fill-boid" cx="46" cy="42" r="5"/><circle class="fill-warm" cx="30" cy="24" r="6"/><circle class="fill-cool" cx="12" cy="44" r="5"/>),
       order: 120
     }
   end

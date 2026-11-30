@@ -7,19 +7,6 @@
 <meta name="description" content="A stealth game made with boids: cross a field of deer with no wave of fear.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .panel { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
-  .panel .message { margin: 0; flex: 1 1 320px; min-width: 0; }
-  .panel .message b { font-family: var(--display); font-weight: 600; }
-  .panel .rating { font-family: var(--data); font-size: 0.78rem; letter-spacing: 0.07em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 3px; padding: 2px 8px; }
-  .panel[data-state="caught"] { border-color: var(--warm); }
-  .panel[data-state="done"] { border-color: var(--cool); }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 11px; height: 11px; display: inline-block; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-  .legend i.box { clip-path: none; width: 14px; height: 10px; opacity: 0.4; }
-  .legend i.hex { clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
-</style>
 </head>
 <body>
 <div class="page">
@@ -31,9 +18,9 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Quiet Herd</h1>
-    <p class="lead">Move the fox across a field of grazing deer to the far side. A deer that sees you too near becomes afraid, and fear goes from deer to deer. When too many deer are afraid, the guards come for you.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Move the fox across a field of grazing deer to the far side. A deer that sees you too near becomes afraid, and fear goes from deer to deer. When too many deer are afraid, the guards come for you.</p>
   </div>
 
   <div class="field">
@@ -48,16 +35,16 @@
   </div>
 
   <div class="legend" aria-label="What the colors show">
-    <span><i style="background: var(--fur)"></i>Calm deer</span>
-    <span><i style="background: var(--gold)"></i>Alert deer</span>
-    <span><i style="background: var(--plum)"></i>Afraid deer</span>
-    <span><i style="background: var(--warm)"></i>The fox</span>
-    <span><i style="background: var(--boid)"></i>Guards</span>
-    <span><i class="box" style="background: var(--leaf)"></i>Tall grass</span>
-    <span><i class="box" style="background: var(--warm)"></i>The far side</span>
+    <span><i class="dart bg-fur"></i>Calm deer</span>
+    <span><i class="dart bg-gold"></i>Alert deer</span>
+    <span><i class="dart bg-plum"></i>Afraid deer</span>
+    <span><i class="dart bg-warm"></i>The fox</span>
+    <span><i class="dart bg-boid"></i>Guards</span>
+    <span><i class="box bg-leaf opacity-40"></i>Tall grass</span>
+    <span><i class="box bg-warm opacity-40"></i>The far side</span>
   </div>
 
-  <div class="panel" id="panel" data-state="sneaking" aria-live="polite">
+  <div class="panel data-[state=caught]:border-warm data-[state=done]:border-cool" id="panel" data-state="sneaking" aria-live="polite">
     <p class="message" id="message">Reach the far side. Walk slowly, and use the tall grass.</p>
     <span class="rating" id="rating" hidden></span>
     <button class="main" id="go" type="button" hidden>Next field</button>
@@ -66,7 +53,7 @@
   <div class="keys" id="keys">
     <p>Use the arrow keys or W, A, S and D to walk. Hold Shift to run: it is fast, but the deer notice you from far away. In the tall grass, a deer sees you only when you are very near.</p>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

@@ -7,26 +7,6 @@
 <meta name="description" content="Games made with the library boids: each boid is an Erlang process.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .games { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .games li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 6px 20px; align-items: start; padding: 20px 0; border-top: 1px solid var(--line); }
-  .games li:last-child { border-bottom: 1px solid var(--line); }
-  .games svg { width: 56px; height: 56px; display: block; }
-  .games h2 { margin: 0 0 4px; }
-  .games h2 a { color: var(--ink); text-decoration: none; }
-  .games h2 a:hover { color: var(--cool); }
-  .games .pitch { color: var(--ink); max-width: 64ch; }
-  .games .shows { color: var(--muted); font-size: 0.9rem; max-width: 64ch; margin-top: 6px; }
-  .games .tag { font-family: var(--data); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 1px 7px; margin-left: 8px; vertical-align: 2px; }
-  .games .play { align-self: center; text-decoration: none; font-weight: 500; color: var(--panel); background: var(--ink); border-radius: 4px; padding: 8px 16px; white-space: nowrap; }
-  .games .play:focus-visible, .games h2 a:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
-  .mark-ink { fill: var(--boid); } .mark-warm { fill: var(--warm); } .mark-cool { fill: var(--cool); } .mark-rock { fill: var(--rock); }
-  @media (max-width: 560px) {
-    .games li { grid-template-columns: 40px minmax(0, 1fr); }
-    .games svg { width: 40px; height: 40px; }
-    .games .play { grid-column: 2; justify-self: start; }
-  }
-</style>
 </head>
 <body>
 <div class="page">
@@ -38,13 +18,13 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Examples</h1>
-    <p class="lead">Games made with the library. In each game, each thing that moves is a boid: one Erlang process that senses, decides and acts. The server runs the game, and the page only draws it.</p>
-    <p class="lead">In <a href="/examples/playground">the playground</a>, you define kinds of boids and their rules, and see them move.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Games made with the library. In each game, each thing that moves is a boid: one Erlang process that senses, decides and acts. The server runs the game, and the page only draws it.</p>
+    <p class="max-w-[66ch] text-lg text-muted">In <a href="/examples/playground">the playground</a>, you define kinds of boids and their rules, and see them move.</p>
   </div>
 
-  <ul class="games">
+  <ul class="games flex flex-col">
 <!-- games -->
   </ul>
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="flock-lab">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,103 +7,6 @@
 <meta name="description" content="Puzzles for young programmers, made with boids: snap rule blocks together to tell the sheep what to do.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  /* Layout: a bar of levels, a card for the level, then the program (blocks) beside the field. */
-  :root {
-    --move: #2f7d32;
-    --group: #1f6fb2;
-    --safe: #b3123f;
-    --think: #7a4fb5;
-    --gold: #c98a00;
-    --tint: #eef4f8;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --move: #6cc070; --group: #6fb3ec; --safe: #ff5d86; --think: #b794f6; --gold: #f2c14e; --tint: #182633;
-    }
-  }
-
-  .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
-  .levels button {
-    width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-    padding: 10px 12px; min-height: 76px; border-radius: 8px; white-space: normal;
-  }
-  .levels .number { font-family: var(--display); font-size: 1.25rem; font-weight: 600; line-height: 1; }
-  .levels .title { font-size: 0.82rem; color: var(--muted); }
-  .levels .stars { font-size: 0.95rem; letter-spacing: 0.08em; color: var(--gold); }
-  .levels .stars.locked { color: var(--muted); letter-spacing: 0; }
-  .levels button[aria-current="true"] { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 0; }
-  .levels button:disabled { opacity: 0.45; cursor: default; }
-
-  .card { background: var(--tint); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
-  .card h2 { margin: 0; font-size: 1.35rem; }
-  .card .idea { font-size: 1.05rem; max-width: 70ch; }
-  .card .idea b { color: var(--think); font-family: var(--display); }
-  .card .hint, .card .goal { color: var(--ink); max-width: 70ch; }
-  .card .goal b, .card .hint b { font-family: var(--display); }
-  .goals { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 0.92rem; }
-  .goals li::before { content: "\2605 "; color: var(--gold); }
-
-  .lab { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 22px 28px; align-items: start; }
-  .lab > * { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-  @media (max-width: 860px) { .lab { grid-template-columns: minmax(0, 1fr); } }
-
-  .program-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .program-head h2 { margin: 0; }
-  .program-head .count { color: var(--muted); font-size: 0.9rem; }
-  .program { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 88px;
-    border: 2px dashed var(--line); border-radius: 10px; }
-  .program.target { border-color: var(--ink); border-style: solid; }
-  .program .empty { color: var(--muted); padding: 18px 8px; text-align: center; }
-
-  .block { --c: var(--group); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-    background: var(--panel); border: 2px solid var(--c); border-left-width: 10px; border-radius: 10px; padding: 8px 10px; }
-  .block.move { --c: var(--move); } .block.group { --c: var(--group); } .block.safe { --c: var(--safe); } .block.think { --c: var(--think); }
-  .block svg { width: 30px; height: 30px; flex: none; color: var(--c); }
-  .block .label { font-family: var(--display); font-weight: 600; font-size: 1.02rem; margin-right: auto; min-width: 8ch; }
-  .block .tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .power { display: flex; align-items: center; gap: 4px; }
-  .power .dots { display: flex; gap: 3px; }
-  .power .dots i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); display: block; }
-  .power .dots i.on { background: var(--c); }
-  .block button { min-width: 36px; min-height: 36px; padding: 4px 8px; font-size: 1rem; line-height: 1; }
-  .block button:disabled { opacity: 0.35; cursor: default; }
-  .when { flex-direction: column; align-items: stretch; }
-  .when .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .when select { font-size: 0.95rem; min-height: 36px; }
-  .when .inner { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-height: 56px;
-    border: 2px dashed var(--line); border-radius: 8px; }
-  .when .inner.target { border-color: var(--think); border-style: solid; }
-  .when .inner .empty { color: var(--muted); font-size: 0.9rem; padding: 6px; }
-
-  .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-  .palette button { --c: var(--group); display: flex; align-items: center; gap: 8px; text-align: left; white-space: normal;
-    min-height: 52px; padding: 8px 10px; border: 2px solid var(--c); border-radius: 10px; font-size: 0.95rem; font-weight: 600; }
-  .palette button.move { --c: var(--move); } .palette button.group { --c: var(--group); }
-  .palette button.safe { --c: var(--safe); } .palette button.think { --c: var(--think); }
-  .palette button svg { width: 26px; height: 26px; flex: none; color: var(--c); }
-  .palette button:disabled { opacity: 0.4; cursor: default; }
-  .palette-note { color: var(--muted); font-size: 0.88rem; min-height: 1.3em; }
-
-  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-  .actions .run { font-size: 1.15rem; padding: 12px 28px; min-height: 52px; border-radius: 10px; }
-  .actions button { min-height: 44px; }
-
-  .result { border: 2px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-  .result.won { border-color: var(--move); }
-  .result.failed { border-color: var(--safe); }
-  .result .big { font-size: 2rem; letter-spacing: 0.12em; color: var(--gold); line-height: 1; }
-  .result .big .off { color: var(--line); }
-  .result p { font-size: 1.05rem; }
-  .result .actions button { font-size: 1rem; }
-
-  .code-box summary { cursor: pointer; font-family: var(--display); font-weight: 600; font-size: 1.05rem; }
-  .code-box summary:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
-  .code-box[open] { display: flex; flex-direction: column; gap: 10px; }
-  .code-box p { color: var(--muted); font-size: 0.92rem; max-width: 70ch; }
-  .tabs { display: flex; gap: 8px; }
-  pre.code { font-size: 0.8rem; white-space: pre; font-variant-ligatures: none; }
-</style>
 </head>
 <body>
 <div class="page">
@@ -115,38 +18,38 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Flock Lab</h1>
-    <p class="lead">Puzzles for young programmers. Snap blocks together to tell the sheep what to do. Then press Run, and see what your program does.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Puzzles for young programmers. Snap blocks together to tell the sheep what to do. Then press Run, and see what your program does.</p>
   </div>
 
-  <ul class="levels" id="levels" aria-label="The levels"></ul>
+  <ul class="levels grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-2" id="levels" aria-label="The levels"></ul>
 
-  <section class="card" id="card" aria-live="polite">
-    <h2 id="level-title">Loading the level</h2>
-    <p class="idea" id="level-idea"></p>
-    <p class="hint" id="level-hint"></p>
-    <p class="goal" id="level-goal"></p>
-    <ul class="goals" id="level-stars"></ul>
+  <section class="card flex flex-col gap-2 rounded-[10px] bg-tint px-[18px] py-4" id="card" aria-live="polite">
+    <h2 class="m-0 text-xl" id="level-title">Loading the level</h2>
+    <p class="max-w-[70ch] text-lg [&_b]:font-display [&_b]:text-think" id="level-idea"></p>
+    <p class="max-w-[70ch] [&_b]:font-display" id="level-hint"></p>
+    <p class="max-w-[70ch] [&_b]:font-display" id="level-goal"></p>
+    <ul class="flex flex-wrap gap-x-[18px] gap-y-1.5 text-md text-muted [&>li]:before:text-gold [&>li]:before:content-['★']" id="level-stars"></ul>
   </section>
 
-  <section class="lab">
+  <section class="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start gap-x-7 gap-y-[22px] max-[860px]:grid-cols-1 *:flex *:min-w-0 *:flex-col *:gap-3">
     <div>
-      <div class="program-head">
-        <h2 id="program-label">Your program</h2>
-        <span class="count" id="count"></span>
+      <div class="flex flex-wrap items-baseline gap-2.5">
+        <h2 class="m-0" id="program-label">Your program</h2>
+        <span class="text-md text-muted" id="count"></span>
       </div>
       <ol class="program target" id="program" aria-labelledby="program-label"></ol>
       <div>
         <h3>Blocks</h3>
-        <p class="palette-note" id="palette-note">Click a block to put it in your program.</p>
+        <p class="min-h-[1.3em] text-md text-muted" id="palette-note">Click a block to put it in your program.</p>
       </div>
-      <div class="palette" id="palette"></div>
-      <div class="actions">
-        <button class="main run" id="run" type="button">Run</button>
+      <div class="palette grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2" id="palette"></div>
+      <div class="flex flex-wrap gap-2.5 *:min-h-11">
+        <button class="main min-h-[52px]! rounded-[10px] px-7 py-3 text-lg" id="run" type="button">Run</button>
         <button id="clear" type="button">Clear the program</button>
       </div>
-      <p class="error" id="error" role="alert"></p>
+      <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
     </div>
     <div>
       <div class="field">
@@ -157,21 +60,21 @@
         <div class="readings" id="readings"></div>
       </div>
       <div class="result" id="result" hidden>
-        <div class="big" id="result-stars" aria-hidden="true"></div>
-        <p id="result-text" role="status"></p>
-        <div class="actions">
+        <div class="text-3xl leading-none tracking-[0.12em] text-gold [&_.off]:text-line" id="result-stars" aria-hidden="true"></div>
+        <p class="text-lg" id="result-text" role="status"></p>
+        <div class="flex flex-wrap gap-2.5 *:min-h-11 *:text-md">
           <button class="main" id="next" type="button" hidden>Next level</button>
           <button id="again" type="button">Try again</button>
         </div>
       </div>
-      <details class="code-box" id="code-box">
-        <summary>Show the code</summary>
-        <p>Each block is one rule of the library. Here is your program as Erlang and Elixir code: the server gives these rules to each <span id="code-who">sheep</span>.</p>
-        <div class="tabs">
+      <details class="open:flex open:flex-col open:gap-2.5" id="code-box">
+        <summary class="cursor-pointer font-display text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cool">Show the code</summary>
+        <p class="max-w-[70ch] text-md text-muted">Each block is one rule of the library. Here is your program as Erlang and Elixir code: the server gives these rules to each <span id="code-who">sheep</span>.</p>
+        <div class="flex gap-2">
           <button type="button" id="tab-erlang" aria-pressed="true">Erlang</button>
           <button type="button" id="tab-elixir" aria-pressed="false">Elixir</button>
         </div>
-        <pre class="code" id="code"></pre>
+        <pre class="text-sm whitespace-pre" id="code"></pre>
       </details>
     </div>
   </section>
@@ -350,7 +253,7 @@
 
   function blockItem(item, list, index) {
     var li = document.createElement("li");
-    li.className = "block " + (looks[item.block] || looks.wander)[0];
+    li.className = "brick " + (looks[item.block] || looks.wander)[0];
     li.appendChild(svg(item.block));
     li.appendChild(document.createElement("span")).className = "label";
     li.lastChild.textContent = label(item.block);
@@ -363,7 +266,7 @@
 
   function whenItem(item, index) {
     var li = document.createElement("li");
-    li.className = "block think when";
+    li.className = "brick think when";
     var top = li.appendChild(document.createElement("div"));
     top.className = "top";
     top.appendChild(svg("when"));

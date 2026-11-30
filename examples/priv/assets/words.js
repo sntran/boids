@@ -327,7 +327,7 @@
     ink.rotate(angle);
     // The wings beat fast in a hunt, and slowly at rest.
     var flap = hunts ? 0.55 + 0.45 * Math.sin(now * 0.02) : 0.8 + 0.08 * Math.sin(now * 0.004);
-    ink.fillStyle = color("--warm");
+    ink.fillStyle = color("--color-warm");
     ink.globalAlpha = 0.9;
     [-1, 1].forEach(function (side) {
       ink.beginPath();
@@ -341,7 +341,7 @@
     ink.ellipse(0, 0, s * 0.62, s * 0.2, 0, 0, 2 * Math.PI);
     ink.fill();
     ink.lineWidth = 1.5;
-    ink.strokeStyle = color("--edge");
+    ink.strokeStyle = color("--color-edge");
     ink.stroke();
     ink.beginPath();
     ink.moveTo(-s * 0.5, 0); ink.lineTo(-s * 0.95, s * 0.22); ink.lineTo(-s * 0.85, 0); ink.lineTo(-s * 0.95, -s * 0.22);
@@ -349,7 +349,7 @@
     ink.fill();
     ink.beginPath();
     ink.moveTo(s * 0.6, -s * 0.07); ink.lineTo(s * 0.85, 0); ink.lineTo(s * 0.6, s * 0.07);
-    ink.fillStyle = color("--gold");
+    ink.fillStyle = color("--color-gold");
     ink.fill();
   }
 
@@ -613,7 +613,7 @@
     var x = event.clientX - rect.left, y = event.clientY - rect.top;
     if (scene.send({ scare: [Math.round(x / UNIT * 10) / 10, Math.round(y / UNIT * 10) / 10] })) {
       var ring = document.createElement("span");
-      ring.className = "ring";
+      ring.className = "tap";
       ring.style.left = x + "px";
       ring.style.top = y + "px";
       field.appendChild(ring);

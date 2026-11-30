@@ -7,20 +7,6 @@
 <meta name="description" content="A calm puzzle made with boids: lead fireflies with a lantern until all of them flash together.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .field canvas { cursor: crosshair; touch-action: none; }
-  .panel { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
-  .panel .message { margin: 0; flex: 1 1 320px; min-width: 0; }
-  .panel .message b { font-family: var(--display); font-weight: 600; }
-  .panel[data-state="done"] { border-color: var(--cool); }
-  .panel[data-state="dawn"] { border-color: var(--warm); }
-  .streak { display: inline-flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
-  .streak i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--gold); display: inline-block; }
-  .streak i.on { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
-</style>
 </head>
 <body>
 <div class="page">
@@ -32,13 +18,13 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Firefly Field</h1>
-    <p class="lead">It is night, and groups of fireflies fly over the field. The fireflies that see each other come to flash together. Move the lantern: the fireflies near it follow it. Bring the groups together, until all the fireflies flash at one moment, three times in a row, before the dawn.</p>
+    <p class="max-w-[66ch] text-lg text-muted">It is night, and groups of fireflies fly over the field. The fireflies that see each other come to flash together. Move the lantern: the fireflies near it follow it. Bring the groups together, until all the fireflies flash at one moment, three times in a row, before the dawn.</p>
   </div>
 
   <div class="field">
-    <canvas id="field" width="1600" height="900" role="img" aria-label="Fireflies that fly and flash at night around a lantern"></canvas>
+    <canvas class="cursor-crosshair touch-none" id="field" width="1600" height="900" role="img" aria-label="Fireflies that fly and flash at night around a lantern"></canvas>
     <span class="source" id="source">Connecting</span>
   </div>
   <div class="strip">
@@ -48,22 +34,22 @@
     </div>
   </div>
   <div class="legend" aria-label="What the colors show">
-    <span><i style="background: #ffe27a; box-shadow: 0 0 8px #ffe27a"></i>A flash</span>
-    <span><i style="background: var(--boid)"></i>Fireflies</span>
-    <span><i style="background: var(--plum)"></i>Fireflies with a slow clock</span>
-    <span><i style="background: var(--gold); opacity: 0.5"></i>The light of the lantern: the fireflies in it follow it</span>
+    <span><i class="bg-[#ffe27a] shadow-[0_0_8px_#ffe27a]"></i>A flash</span>
+    <span><i class="bg-boid"></i>Fireflies</span>
+    <span><i class="bg-plum"></i>Fireflies with a slow clock</span>
+    <span><i class="bg-gold opacity-50"></i>The light of the lantern: the fireflies in it follow it</span>
   </div>
 
-  <div class="panel" id="panel" data-state="night" aria-live="polite">
+  <div class="panel data-[state=done]:border-cool data-[state=dawn]:border-warm" id="panel" data-state="night" aria-live="polite">
     <p class="message" id="message">Bring the groups together with the lantern.</p>
-    <span class="streak" aria-label="Flashes of all the fireflies together, in a row"><i id="s1"></i><i id="s2"></i><i id="s3"></i></span>
+    <span class="inline-flex items-center gap-2 text-sm text-muted *:inline-block *:size-3.5 *:rounded-full *:border-2 *:border-gold [&>.on]:bg-gold [&>.on]:shadow-[0_0_10px_var(--color-gold)]" aria-label="Flashes of all the fireflies together, in a row"><i id="s1"></i><i id="s2"></i><i id="s3"></i></span>
     <button class="main" id="go" type="button" hidden>Next level</button>
   </div>
 
   <div class="keys" id="keys">
     <p>Use the arrow keys or W, A, S and D to move the lantern, or click or touch a point of the field: the lantern goes there. The fireflies in its light follow it. Hold Shift (or Fast) to move the lantern faster than the fireflies: it leaves them where they are.</p>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

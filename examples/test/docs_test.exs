@@ -119,7 +119,10 @@ defmodule BoidsExamples.DocsTest do
       readme = Docs.pages()["README"]
       assert readme.title == "boids"
       assert home =~ ~s(<h1 id="boids" data-flock="title">boids</h1>)
-      assert home =~ ~r{<p class="lead" data-flock="prose">Flocks of boids[^<]*</p>\s*<div class="motion" hidden>}
+
+      assert home =~
+               ~r{<p class="lead" data-flock="prose">Flocks of boids[^<]*</p>\s*<div class="motion[ "][^>]*hidden>}
+
       assert home =~ ~s(<script src="/assets/words.js"></script>)
       assert home =~ ~s(<meta name="description" content="#{readme.summary}">)
       refute home =~ ~r/<!-- (lead|readme|summary) -->/

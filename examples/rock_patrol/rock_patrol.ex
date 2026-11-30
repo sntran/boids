@@ -40,7 +40,7 @@ defmodule BoidsExamples.Games.RockPatrol do
       shows:
         "a boid that a person controls, a rule that is a function, messages between boids, boids that start other boids (the smaller rocks of a rock, and the pieces of a ship), a boid that changes its group (a wreck), and a relation from each drone to its queen.",
       icon:
-        ~S(<circle class="mark-rock" cx="18" cy="38" r="11"/><circle class="mark-rock" cx="44" cy="14" r="6"/><path class="mark-warm" d="M44 40 L28 47 L32 40 L28 33 Z"/>),
+        ~S(<circle class="fill-rock" cx="18" cy="38" r="11"/><circle class="fill-rock" cx="44" cy="14" r="6"/><path class="fill-warm" d="M44 40 L28 47 L32 40 L28 33 Z"/>),
       order: 10
     }
   end

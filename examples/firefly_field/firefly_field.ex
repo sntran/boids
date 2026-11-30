@@ -38,7 +38,7 @@ defmodule BoidsExamples.Games.FireflyField do
       shows:
         "data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2.",
       icon:
-        ~S(<circle class="mark-rock" cx="28" cy="28" r="26" opacity="0.25"/><circle class="mark-warm" cx="28" cy="30" r="9" opacity="0.35"/><circle class="mark-warm" cx="28" cy="30" r="3"/><circle class="mark-ink" cx="12" cy="14" r="3"/><circle class="mark-ink" cx="44" cy="12" r="3"/><circle class="mark-ink" cx="40" cy="44" r="3"/><circle class="mark-cool" cx="16" cy="42" r="3"/>),
+        ~S(<circle class="fill-rock" cx="28" cy="28" r="26" opacity="0.25"/><circle class="fill-warm" cx="28" cy="30" r="9" opacity="0.35"/><circle class="fill-warm" cx="28" cy="30" r="3"/><circle class="fill-boid" cx="12" cy="14" r="3"/><circle class="fill-boid" cx="44" cy="12" r="3"/><circle class="fill-boid" cx="40" cy="44" r="3"/><circle class="fill-cool" cx="16" cy="42" r="3"/>),
       order: 130
     }
   end

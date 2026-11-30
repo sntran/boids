@@ -7,21 +7,6 @@
 <meta name="description" content="A calm game made with boids: lead a line of ducklings to the nest.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .panel { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
-  .panel .message { margin: 0; flex: 1 1 320px; min-width: 0; }
-  .panel .message b { font-family: var(--display); font-weight: 600; }
-  .panel[data-state="done"] { border-color: var(--gold); }
-  .stars { display: inline-flex; gap: 4px; font-size: 1.6rem; line-height: 1; }
-  .stars span { color: var(--line); }
-  .stars span.on { color: var(--gold); }
-  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 12px; height: 12px; display: inline-block; border-radius: 50%; border: 1px solid var(--line); }
-  .legend i.box { border-radius: 3px; width: 16px; height: 11px; opacity: 0.55; }
-  .keys { align-items: flex-start; }
-</style>
 </head>
 <body>
 <div class="page">
@@ -33,9 +18,9 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Duckling Line</h1>
-    <p class="lead">You are a mother duck. Swim near a lost duckling, and it joins the end of your line. Lead the line around the rocks, the reeds and the pikes to the nest. Swim slowly: a duckling that cannot follow leaves the line.</p>
+    <p class="max-w-[66ch] text-lg text-muted">You are a mother duck. Swim near a lost duckling, and it joins the end of your line. Lead the line around the rocks, the reeds and the pikes to the nest. Swim slowly: a duckling that cannot follow leaves the line.</p>
   </div>
 
   <div class="field">
@@ -51,26 +36,26 @@
   </div>
 
   <div class="legend" aria-label="What the colors show">
-    <span><i style="background: var(--fur)"></i>You, the mother</span>
-    <span><i style="background: var(--gold)"></i>Ducklings in the line</span>
-    <span><i style="background: var(--wool)"></i>Lost ducklings</span>
-    <span><i style="background: var(--rock)"></i>Pikes</span>
-    <span><i class="box" style="background: var(--gold)"></i>The nest</span>
+    <span><i class="size-3 border border-line bg-fur"></i>You, the mother</span>
+    <span><i class="size-3 border border-line bg-gold"></i>Ducklings in the line</span>
+    <span><i class="size-3 border border-line bg-wool"></i>Lost ducklings</span>
+    <span><i class="size-3 border border-line bg-rock"></i>Pikes</span>
+    <span><i class="box h-[11px] w-4 rounded-[3px] border border-line bg-gold opacity-55"></i>The nest</span>
   </div>
 
-  <div class="panel" id="panel" data-state="swimming" aria-live="polite">
+  <div class="panel data-[state=done]:border-gold" id="panel" data-state="swimming" aria-live="polite">
     <p class="message" id="message">Collect the lost ducklings, and lead them to the nest.</p>
-    <div class="stars" id="stars" hidden aria-label="Stars"><span>&#9733;</span><span>&#9733;</span><span>&#9733;</span></div>
-    <div class="buttons">
+    <div class="inline-flex gap-1 text-2xl leading-none *:text-line [&>.on]:text-gold" id="stars" hidden aria-label="Stars"><span>&#9733;</span><span>&#9733;</span><span>&#9733;</span></div>
+    <div class="flex flex-wrap gap-2">
       <button class="main" id="go" type="button" hidden>Next pond</button>
       <button id="again" type="button">Start this pond again</button>
     </div>
   </div>
 
-  <div class="keys" id="keys">
+  <div class="keys items-start" id="keys">
     <p>Use the arrow keys or W, A, S and D to swim. Hold Shift to hurry: you are fast, but the ducklings cannot follow you. A pike scares the ducklings near it.</p>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

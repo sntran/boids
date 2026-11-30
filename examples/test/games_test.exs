@@ -62,10 +62,10 @@ defmodule BoidsExamples.GamesTest do
       ] ++ for(game <- @games, do: {game.page(), "/examples"})
 
     for {page, current} <- pages do
-      [nav] = Regex.run(~r/<nav>.*?<\/nav>/s, page)
+      [nav] = Regex.run(~r/<nav[ >].*?<\/nav>/s, page)
       links = for [_, href] <- Regex.scan(~r/href="([^"]+)"/, nav), do: href
       assert links == ["/", "/docs", "/examples", "/examples/playground", "https://github.com/sntran/boids"], nav
-      assert [[_, ^current]] = Regex.scan(~r/<a (?:class="name" )?href="([^"]+)" aria-current="page">/, nav), nav
+      assert [[_, ^current]] = Regex.scan(~r/<a (?:class="[^"]*" )?href="([^"]+)" aria-current="page">/, nav), nav
     end
   end
 
@@ -129,7 +129,7 @@ defmodule BoidsExamples.GamesTest do
       %{slug: slug} = game.info()
       page = game.page()
 
-      if page =~ ~r/id="(message|status|result-text)"/ or page =~ ~s(class="message") do
+      if page =~ ~r/id="(message|status|result-text)"/ or page =~ ~r/class="(?:[^"]* )?message[ "]/ do
         assert page =~ ~r/Boids\.scene\(\{.*?\bmessage: /s, "#{slug}: the scene does not get the message of the game"
       end
     end

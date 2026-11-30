@@ -7,27 +7,6 @@
 <meta name="description" content="A sandbox made with boids: ants search for food, leave a scent, and make a trail that no ant knows.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  #field { cursor: crosshair; }
-  .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
-  .tools button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 14px; min-width: 140px; white-space: normal; }
-  .tools button b { font-family: var(--display); font-size: 0.98rem; font-weight: 600; }
-  .tools button span { font-weight: 400; font-size: 0.84rem; opacity: 0.8; }
-  .layouts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .layouts span { color: var(--muted); font-size: 0.9rem; margin-right: 4px; }
-  .status { font-size: 1.02rem; min-height: 1.6em; margin: 0; }
-  .facts { color: var(--muted); font-size: 0.9rem; margin: 0; }
-  @media (max-width: 560px) {
-    .tools button { min-width: 0; flex: 1 1 40%; }
-  }
-  /* On a phone, the tools are one row below the field: the text of each tool is one line. */
-  @media (max-width: 700px) and (orientation: portrait) {
-    .tools { flex-wrap: nowrap; gap: 6px; }
-    .tools button { flex: 1 1 0; min-width: 0; padding: 7px 9px; }
-    .tools button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.72rem; }
-    .tools .wave { flex: 0 0 auto; margin-left: 0; }
-  }
-</style>
 </head>
 <body>
 <div class="page">
@@ -39,13 +18,13 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Ant Trail</h1>
-    <p class="lead">Ants leave the nest and search for food. An ant that finds food takes a piece home, and leaves a scent on its way. Other ants follow the scent, and a trail grows. Place food and rocks, and see the trail change.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Ants leave the nest and search for food. An ant that finds food takes a piece home, and leaves a scent on its way. Other ants follow the scent, and a trail grows. Place food and rocks, and see the trail change.</p>
   </div>
 
   <div class="field">
-    <canvas id="field" width="1600" height="900" role="img" aria-label="A sandy land with a nest, ants, piles of leaves, and the scent of the trails"></canvas>
+    <canvas class="cursor-crosshair" id="field" width="1600" height="900" role="img" aria-label="A sandy land with a nest, ants, piles of leaves, and the scent of the trails"></canvas>
     <span class="source" id="source">Connecting</span>
   </div>
   <div class="strip">
@@ -55,20 +34,20 @@
     </div>
   </div>
 
-  <p class="status" id="status" role="status">The ants come out of the nest.</p>
-  <div class="tools" data-phone="tools" role="group" aria-label="What a click on the land places">
+  <p class="min-h-[1.6em] text-md" id="status" role="status">The ants come out of the nest.</p>
+  <div class="choices" data-phone="tools" role="group" aria-label="What a click on the land places">
     <button id="food" type="button" aria-pressed="true"><b>Food</b><span>A pile of 40 pieces. 8 piles at most.</span></button>
     <button id="rock" type="button" aria-pressed="false"><b>Rock</b><span>The ants walk around it. 10 rocks at most.</span></button>
     <button id="rain" type="button"><b>Rain</b><span>Washes all the scent away.</span></button>
   </div>
-  <div class="layouts" role="group" aria-label="Start a new land">
-    <span>New land:</span>
+  <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Start a new land">
+    <span class="mr-1 text-md text-muted">New land:</span>
     <button id="piles" type="button">Near food and far food</button>
     <button id="bridge" type="button">A wall of rocks</button>
     <button id="empty" type="button">Empty land</button>
   </div>
-  <p class="facts" id="facts">Click the land to place a pile of food.</p>
-  <p class="error" id="error" role="alert"></p>
+  <p class="text-md text-muted" id="facts">Click the land to place a pile of food.</p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

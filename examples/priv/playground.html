@@ -18,20 +18,20 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Playground</h1>
-    <p class="lead">Define kinds of boids and their rules, then run the scene. The server starts one process for each boid of your definition.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Define kinds of boids and their rules, then run the scene. The server starts one process for each boid of your definition.</p>
   </div>
 
   <section class="two">
     <div>
-      <div class="row">
+      <div class="flex flex-wrap items-center gap-2">
         <label for="preset">Start from</label>
         <select id="preset"></select>
         <button class="main" id="run" type="button">Run</button>
       </div>
       <textarea id="definition" spellcheck="false" aria-label="The definition of the scene, in JSON"></textarea>
-      <p class="error" id="error" role="alert"></p>
+      <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
     </div>
     <div>
       <div class="field">
@@ -51,7 +51,7 @@
   <section class="two">
     <div>
       <h2>A scene</h2>
-      <div class="wide"><table>
+      <div class="overflow-x-auto"><table>
         <tr><th>Key</th><th>Value</th></tr>
         <tr><td><code>box</code></td><td><code>[WIDTH, HEIGHT]</code>, each from 40 to 400</td></tr>
         <tr><td><code>ground</code></td><td><code>grass</code>, <code>water</code>, <code>sand</code>, <code>floor</code>, <code>night</code> or <code>none</code></td></tr>
@@ -60,7 +60,7 @@
         <tr><td><code>kinds</code></td><td>The kinds of boids: 6 kinds at most. The server has a limit of the boids of a scene, and tells it.</td></tr>
       </table></div>
       <h2>A kind</h2>
-      <div class="wide"><table>
+      <div class="overflow-x-auto"><table>
         <tr><th>Key</th><th>Value</th></tr>
         <tr><td><code>name</code></td><td>The group of its boids</td></tr>
         <tr><td><code>count</code></td><td>The number of its boids</td></tr>
@@ -76,7 +76,7 @@
     </div>
     <div>
       <h2>The rules</h2>
-      <div class="wide"><table>
+      <div class="overflow-x-auto"><table>
         <tr><th>Rule</th><th>Options</th></tr>
         <tr><td><code>separation</code>, <code>alignment</code>, <code>cohesion</code></td><td><code>radius</code>, <code>groups</code> (<code>"all"</code>, <code>"same"</code> or a list of names)</td></tr>
         <tr><td><code>seek</code>, <code>flee</code>, <code>arrive</code></td><td><code>target</code>; <code>radius</code> for <code>flee</code></td></tr>
@@ -90,8 +90,8 @@
         <tr><td><code>follow</code></td><td><code>path</code> (a list of points), <code>loop</code></td></tr>
         <tr><td><code>flow</code></td><td><code>field</code> (a vector <code>[X, Y]</code>)</td></tr>
       </table></div>
-      <p class="lead">A target is a point <code>[X, Y]</code>, the name of a group (the nearest boid of that group), or <code>"leader"</code>.</p>
-      <p class="lead">A definition is data, and not code. For a boid with code of your own, write a module with the behavior <code>gen_boid</code>: see <a href="/docs/boid#a-boid-with-a-behavior">A boid with a behavior</a>, and the game <a href="/examples/rock-patrol">Rock Patrol</a>.</p>
+      <p class="max-w-[66ch] text-lg text-muted">A target is a point <code>[X, Y]</code>, the name of a group (the nearest boid of that group), or <code>"leader"</code>.</p>
+      <p class="max-w-[66ch] text-lg text-muted">A definition is data, and not code. For a boid with code of your own, write a module with the behavior <code>gen_boid</code>: see <a href="/docs/boid#a-boid-with-a-behavior">A boid with a behavior</a>, and the game <a href="/examples/rock-patrol">Rock Patrol</a>.</p>
     </div>
   </section>
 

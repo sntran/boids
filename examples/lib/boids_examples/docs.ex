@@ -71,9 +71,9 @@ defmodule BoidsExamples.Docs do
       end
 
     """
-        <aside class="pages" aria-label="The pages of the documentation">
-          <h2><a href="/docs">The documentation</a></h2>
-          <ul>
+        <aside class="sticky top-4 border-l border-line pl-[18px] text-md max-[860px]:static max-[860px]:border-t max-[860px]:border-l-0 max-[860px]:pt-4 max-[860px]:pl-0" aria-label="The pages of the documentation">
+          <h2 class="mb-2.5 font-body text-sm leading-[normal] font-medium tracking-[0.07em] uppercase"><a class="text-muted no-underline" href="/docs">The documentation</a></h2>
+          <ul class="flex flex-col gap-[7px] [&_a]:text-muted [&_a]:no-underline [&_a]:hover:text-ink [&_a]:aria-[current=page]:font-semibold [&_a]:aria-[current=page]:text-ink">
     #{Enum.join(items, "\n")}
           </ul>
         </aside>\
@@ -107,7 +107,7 @@ defmodule BoidsExamples.Docs do
             """
             <h1 id="the-documentation">The documentation</h1>
             <p class="lead">The pages of the folder <code>docs/</code> of the repository. The <a href="/">README</a> tells what the library is, and how to start a first flock.</p>
-            <ul class="toc">
+            <ul class="list-none pl-0 *:border-t *:border-line *:pt-3.5 [&_li>a]:font-display [&_li>a]:text-lg [&_li>a]:font-semibold [&_li>a]:no-underline [&_li>p]:text-muted">
             #{Enum.map_join(@pages, "\n", fn {name, %{title: title, summary: summary}} -> ~s(  <li><a href="/docs/#{name}">#{escape.(title)}</a><p>#{escape.(summary)}</p></li>) end)}
             </ul>
             """}

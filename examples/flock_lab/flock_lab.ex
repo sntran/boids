@@ -38,7 +38,7 @@ defmodule BoidsExamples.Games.FlockLab do
       shows:
         "a program as a list of rules, an order, numbers that change a behavior, \"when\" blocks, and the same program as Erlang and Elixir code.",
       icon:
-        ~S(<rect class="mark-cool" x="34" y="30" width="18" height="18" rx="2" opacity="0.45"/><circle class="mark-ink" cx="12" cy="14" r="4"/><circle class="mark-ink" cx="22" cy="10" r="4"/><circle class="mark-ink" cx="18" cy="22" r="4"/><circle class="mark-warm" cx="10" cy="40" r="5"/>),
+        ~S(<rect class="fill-cool" x="34" y="30" width="18" height="18" rx="2" opacity="0.45"/><circle class="fill-boid" cx="12" cy="14" r="4"/><circle class="fill-boid" cx="22" cy="10" r="4"/><circle class="fill-boid" cx="18" cy="22" r="4"/><circle class="fill-warm" cx="10" cy="40" r="5"/>),
       order: 30
     }
   end

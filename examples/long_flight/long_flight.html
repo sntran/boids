@@ -7,23 +7,6 @@
 <meta name="description" content="A game made with boids: lead a flock through lands with rocks and hawks, with rules as cards.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; counter-reset: rule; }
-  .rules li { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; counter-increment: rule; }
-  .rules li::before { content: counter(rule); font-family: var(--data); color: var(--muted); min-width: 1.2em; }
-  .rules .name { font-family: var(--data); font-size: 0.9rem; }
-  .rules .weight { font-family: var(--data); font-size: 0.85rem; color: var(--muted); margin-right: auto; }
-  .rules button { padding: 2px 9px; }
-  .rules button:disabled { opacity: 0.35; cursor: default; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-  .cards button { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 12px 14px; min-height: 92px; white-space: normal; }
-  .cards button b { font-family: var(--display); font-size: 0.98rem; font-weight: 600; }
-  .cards button span { color: var(--muted); font-weight: 400; font-size: 0.86rem; }
-  .cards button:disabled { opacity: 0.45; cursor: default; }
-  .cards button.taken { opacity: 1; border-color: var(--cool); outline: 2px solid var(--cool); }
-  .status { font-size: 1.02rem; min-height: 1.6em; }
-  .facts { color: var(--muted); font-size: 0.9rem; }
-</style>
 </head>
 <body>
 <div class="page">
@@ -35,9 +18,9 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Long Flight</h1>
-    <p class="lead">Lead a flock to the exit of each land, at its far side. You do not control a bird: you give the flock its rules. After each land, take one card and put the rules in an order.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Lead a flock to the exit of each land, at its far side. You do not control a bird: you give the flock its rules. After each land, take one card and put the rules in an order.</p>
   </div>
 
   <section class="two">
@@ -54,20 +37,20 @@
       </div>
     </div>
     <div>
-      <p class="status" id="status" role="status">The flock flies.</p>
+      <p class="min-h-[1.6em] text-md" id="status" role="status">The flock flies.</p>
       <div id="choice" hidden>
         <h2>Take one card</h2>
-        <div class="cards" id="cards"></div>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5 *:flex *:min-h-[92px] *:flex-col *:items-start *:gap-1 *:px-3.5 *:py-3 *:text-left *:whitespace-normal *:disabled:opacity-45 [&_b]:font-display [&_b]:text-md [&_b]:font-semibold [&_span]:text-md [&_span]:font-normal [&_span]:text-muted [&>.taken]:border-cool [&>.taken]:opacity-100! [&>.taken]:outline-2 [&>.taken]:outline-cool" id="cards"></div>
       </div>
       <div>
         <h2>The rules of the flock</h2>
-        <p class="facts">The first rule uses the force first. <span id="facts"></span></p>
+        <p class="text-md text-muted">The first rule uses the force first. <span id="facts"></span></p>
       </div>
-      <ol class="rules" id="rules"></ol>
-      <div class="row">
+      <ol class="flex flex-col gap-1.5 [counter-reset:rule] *:flex *:items-center *:gap-2.5 *:rounded-[4px] *:border *:border-line *:px-2.5 *:py-1.5 *:[counter-increment:rule] *:before:min-w-[1.2em] *:before:font-data *:before:text-muted *:before:content-[counter(rule)] [&_.name]:font-data [&_.name]:text-md [&_.weight]:mr-auto [&_.weight]:font-data [&_.weight]:text-sm [&_.weight]:text-muted [&_button]:px-[9px] [&_button]:py-0.5 [&_button:disabled]:opacity-35" id="rules"></ol>
+      <div class="flex flex-wrap items-center gap-2">
         <button class="main" id="go" type="button" hidden>Fly</button>
       </div>
-      <p class="error" id="error" role="alert"></p>
+      <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
     </div>
   </section>
 

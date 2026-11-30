@@ -2,3 +2,5 @@
 /deps/
 # The pictures of phone.js.
 /phone/
+# The CSS of the site: mix assets.build makes it from assets/css/site.css.
+/priv/assets/site.css

@@ -35,7 +35,7 @@ defmodule BoidsExamples.Games.QuietHerd do
       shows:
         "a state of each boid (its fear) that changes its rules, and a behavior of the herd that no boid has: the wave of fear.",
       icon:
-        ~S(<circle class="mark-ink" cx="14" cy="16" r="4"/><circle class="mark-ink" cx="26" cy="12" r="4"/><circle class="mark-warm" cx="38" cy="20" r="4"/><circle class="mark-warm" cx="44" cy="30" r="4"/><circle class="mark-ink" cx="20" cy="30" r="4"/><circle class="mark-cool" cx="28" cy="44" r="6"/>),
+        ~S(<circle class="fill-boid" cx="14" cy="16" r="4"/><circle class="fill-boid" cx="26" cy="12" r="4"/><circle class="fill-warm" cx="38" cy="20" r="4"/><circle class="fill-warm" cx="44" cy="30" r="4"/><circle class="fill-boid" cx="20" cy="30" r="4"/><circle class="fill-cool" cx="28" cy="44" r="6"/>),
       order: 40
     }
   end
