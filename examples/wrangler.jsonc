@@ -22,5 +22,18 @@
     "BOIDS_SCENES": "4",
     "BOIDS_MAX": "80",
     "BEAM_MAX_WEBSOCKETS": "16"
+  },
+  // A Preview of a branch (npx wrangler preview: the preview builds of
+  // Workers Builds) gets none of the bindings and vars above. It has a
+  // Durable Object of its own, so a VM of its own, with these.
+  "previews": {
+    "durable_objects": { "bindings": [{ "name": "BEAM", "class_name": "Beam" }] },
+    "version_metadata": { "binding": "BEAM_VERSION" },
+    "vars": {
+      "BOIDS_TICK": "100",
+      "BOIDS_SCENES": "4",
+      "BOIDS_MAX": "80",
+      "BEAM_MAX_WEBSOCKETS": "16"
+    }
   }
 }
