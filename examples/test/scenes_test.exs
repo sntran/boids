@@ -46,7 +46,7 @@ defmodule BoidsExamples.ScenesTest do
     # its group, its kind and its section. Section 0 is a title, 1 is
     # prose (two sentences), 2 is a note (a title of 3 words, and its
     # text), and 3 is code (two lines).
-    defp page(options \\ %{}) do
+    defp home_page(options \\ %{}) do
       words =
         for(column <- 0..3, do: [10 + column * 12, 5, 10, 4, 0, "title", 0]) ++
           for(line <- 0..1, column <- 0..5, do: [8 + column * 10, 14 + line * 5, 8, 3, 1 + line, "prose", 1]) ++
@@ -81,7 +81,7 @@ defmodule BoidsExamples.ScenesTest do
     defp within(ms, test), do: Enum.any?(1..div(ms, 20), fn _ -> test.() or (Process.sleep(20) && false) end)
 
     test "a definition of places starts one boid for each word of its sections, in its group" do
-      definition = page()
+      definition = home_page()
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       header = Scene.header(scene)
       assert header.box == [130, 80] and header.most == Words.most()
@@ -106,7 +106,7 @@ defmodule BoidsExamples.ScenesTest do
     end
 
     test "with no danger, each word comes to its place (to 0.5 px or less) in some seconds, and stays" do
-      definition = page()
+      definition = home_page()
       {_pid, {:ok, %{space: space}}} = scene(Words, definition)
       places = places(definition)
 
@@ -128,7 +128,7 @@ defmodule BoidsExamples.ScenesTest do
     end
 
     test "a scare moves the words near its point, and not the far words, and they come back" do
-      definition = page()
+      definition = home_page()
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
       prose = indexes(definition, &(Enum.at(&1, 5) == "prose"))
@@ -148,7 +148,7 @@ defmodule BoidsExamples.ScenesTest do
     end
 
     test "the hawk makes the words near it move" do
-      definition = page(%{"hawk" => true, "view" => [0, 80]})
+      definition = home_page(%{"hawk" => true, "view" => [0, 80]})
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
       assert {:ok, %{data: {:rests, _heading}}} = :boids.lookup(space, :hawk)
@@ -170,7 +170,7 @@ defmodule BoidsExamples.ScenesTest do
     end
 
     test "a section that comes on the screen starts its boids, and a section that goes out stops them" do
-      definition = page(%{"sections" => [0, 1]})
+      definition = home_page(%{"sections" => [0, 1]})
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       in_section = fn sections -> indexes(definition, &(Enum.at(&1, 6) in sections)) end
       assert Enum.sort(word_boids(space)) == in_section.([0, 1])
@@ -205,7 +205,7 @@ defmodule BoidsExamples.ScenesTest do
     end
 
     test "a line of code is a chain, and comes back to its line in the order of the line" do
-      definition = page()
+      definition = home_page()
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
       line = indexes(definition, &(Enum.at(&1, 4) == 4))
@@ -245,7 +245,7 @@ defmodule BoidsExamples.ScenesTest do
     end
 
     test "the words of a note follow its title" do
-      definition = page()
+      definition = home_page()
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
       [title | words] = for index <- indexes(definition, &(Enum.at(&1, 6) == 2)), do: {:word, index}
@@ -316,18 +316,18 @@ defmodule BoidsExamples.ScenesTest do
       end
 
       assert bad.(%{"box" => [130, 40], "words" => many}) =~ "600 words at most, and this one has 601"
-      assert bad.(page(%{"words" => []})) =~ "no word"
-      assert bad.(page(%{"box" => [5, 40]})) =~ "sides of the page"
-      assert bad.(page(%{"box" => "large"})) =~ "box is"
-      assert bad.(page(word.(%{0 => 200}))) =~ "center of each word is in the box"
-      assert bad.(page(word.(%{2 => 0}))) =~ "size of each word"
-      assert bad.(page(word.(%{4 => 1000}))) =~ "group is a number"
-      assert bad.(page(word.(%{5 => "poem"}))) =~ "A kind is one of"
-      assert bad.(page(word.(%{6 => 200}))) =~ "section is a number"
-      assert bad.(page(word.(%{4 => "lead"}))) =~ "A word is"
-      assert bad.(page(%{"sections" => "all"})) =~ "sections are a list"
-      assert bad.(page(%{"view" => [50, 10]})) =~ "view is"
-      assert bad.(page(%{"hawk" => "yes"})) =~ "hawk"
+      assert bad.(home_page(%{"words" => []})) =~ "no word"
+      assert bad.(home_page(%{"box" => [5, 40]})) =~ "sides of the page"
+      assert bad.(home_page(%{"box" => "large"})) =~ "box is"
+      assert bad.(home_page(word.(%{0 => 200}))) =~ "center of each word is in the box"
+      assert bad.(home_page(word.(%{2 => 0}))) =~ "size of each word"
+      assert bad.(home_page(word.(%{4 => 1000}))) =~ "group is a number"
+      assert bad.(home_page(word.(%{5 => "poem"}))) =~ "A kind is one of"
+      assert bad.(home_page(word.(%{6 => 200}))) =~ "section is a number"
+      assert bad.(home_page(word.(%{4 => "lead"}))) =~ "A word is"
+      assert bad.(home_page(%{"sections" => "all"})) =~ "sections are a list"
+      assert bad.(home_page(%{"view" => [50, 10]})) =~ "view is"
+      assert bad.(home_page(%{"hawk" => "yes"})) =~ "hawk"
       assert bad.(%{"words" => []}) =~ "The page is"
       # The page sends null to stop its scene: no other scene starts.
       assert bad.(:null) =~ "No scene"
