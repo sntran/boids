@@ -12,6 +12,13 @@
 // draw)`, which draws at a point with no turn (for a text, or a thing
 // with a top and a bottom).
 //
+// The option `shapes` gives shapes of the page, by their names. The scene
+// draws a boid of a kind with such a shape with the function of the page:
+//     shapes: {piece: function (ctx, boid, size, c, now, view) { ... }}
+// The canvas is at the point of the boid, and not turned: `boid.angle` is
+// its direction. `boid.size` is the size of the boid in the moment, and
+// `size` is the size of its kind in pixels.
+//
 // On a phone, the world of a game (a box of 16 by 9) does not have the
 // shape of the screen (9 by 16). So on a phone in portrait (a screen of
 // 700 px wide or less, taller than it is wide), the scene turns the
@@ -853,7 +860,11 @@
         ctx.translate(boid.x, boid.y);
         ctx.fillStyle = c[boid.kind.color] || c.ink;
         var sprite = sprites[boid.kind.shape];
-        if (sprite) {
+        var own = options.shapes && options.shapes[boid.kind.shape];
+        if (own) {
+          // A shape of the page.
+          own(ctx, boid, size, c, now, view);
+        } else if (sprite) {
           var phase = (boid.number % 997) / 997 * 2 * Math.PI;
           // An animal is drawn larger than its place in the world, so
           // that a person sees its shape on a small screen.
