@@ -167,8 +167,11 @@ async function words(page, count, sent, fails) {
   if (moments < 5) { fails.push(`the words get ${moments} moments in a second`); }
   const f = await facts();
   if (f.words < 1 || f.words !== await page.evaluate(() => document.querySelectorAll("[data-words] .w").length)) { fails.push(`${f.words} words`); }
-  // The hawk hunts some seconds after the start, then it rests.
-  if (!await until((one) => one.away === 0, 30000)) { fails.push("the words are not all at their places in 30 s"); }
+  // The hawk hunts some seconds after the start, then it rests for longer:
+  // the tap comes in the rest, when all the words are at their places.
+  if (!await until((one) => one.hunts, 15000) || !await until((one) => !one.hunts && one.away === 0, 40000)) {
+    fails.push("the hawk does not hunt and rest, or the words are not all at their places");
+  }
   const word = await page.locator(".lead .w").nth(10).boundingBox();
   const field = await page.locator("[data-words]").boundingBox();
   const at = sent.length;
@@ -256,6 +259,8 @@ async function check(browser, route, name) {
   } else if (loaded && await page.evaluate(() => !!document.querySelector("[data-words]"))) {
     note = await words(page, () => moments, sent, fails);
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await wait(1000);
     await page.screenshot({ path: path.join(out, `${name}.png`) });
   } else if (loaded) {
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }

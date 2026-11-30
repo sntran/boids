@@ -48,6 +48,7 @@
   var height = 0;             // the height of the box of the scene that runs
   var stop = null;
   var frame = 0;
+  var hunts = false;          // the hawk hunts
 
   // --- The words ---------------------------------------------------------
 
@@ -167,7 +168,8 @@
         var turn = tilt(boid.angle) * Math.min(1, far / (3 * UNIT));
         place(one, "translate(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px) rotate(" + turn.toFixed(1) + "deg)");
       } else if (boid.kind.name === "hawk") {
-        drawHawk(x * UNIT, y * UNIT, boid.angle, boid.size === 1, now);
+        hunts = boid.size === 1;
+        drawHawk(x * UNIT, y * UNIT, boid.angle, hunts, now);
       }
     });
     // A word with no boid (its section stopped) is at its place.
@@ -398,6 +400,7 @@
           return words.some(function (one) { return one.section === section && one.frame === frame; });
         }),
         away: words.filter(function (one) { return one.away; }).length,
+        hunts: hunts,
         lines: lines.childNodes.length
       };
     }
