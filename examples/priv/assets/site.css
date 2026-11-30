@@ -1,17 +1,20 @@
 /* The pages of the site of boids. Layout: one field (a canvas) with a narrow strip of readings below it. */
 :root {
-  --field: #e8eff5;
-  --panel: #f7fafc;
-  --ink: #142230;
-  --muted: #586b7c;
-  --line: #cfdbe5;
-  --boid: #2c4257;
-  --rock: #93a6b7;
-  --warm: #b4481c;
-  --cool: #0d7a78;
+  /* Gray with a little blue; a crimson (the hawk, a target, an error)
+     and an indigo (a link, a calm mark), near the colors of Erlang and
+     Elixir. */
+  --field: #eceef4;
+  --panel: #f8f9fb;
+  --ink: #16182b;
+  --muted: #5c6075;
+  --line: #d6d9e4;
+  --boid: #2b2e48;
+  --rock: #9da1b5;
+  --warm: #b3123f;
+  --cool: #4b3bc4;
   /* The colors of the animals, and of the grounds of the games. */
   --wool: #f6f1e6; --fur: #8a5a33; --gold: #d49a12; --leaf: #4c8a3c; --plum: #7a4a8c;
-  --edge: rgba(20, 34, 48, 0.42); --shade: rgba(20, 34, 48, 0.16);
+  --edge: rgba(22, 24, 43, 0.42); --shade: rgba(22, 24, 43, 0.16);
   --grass: #dce8cf; --water: #d3e5ee; --sand: #efe5cf; --floor: #e6e3dd; --night: #1b2633;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -19,8 +22,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --field: #0c151e; --panel: #131f2b; --ink: #e4edf4; --muted: #8fa3b5; --line: #26384a;
-    --boid: #c3d3e1; --rock: #44586c; --warm: #f08c4e; --cool: #4fcabf;
+    --field: #0f1018; --panel: #161826; --ink: #e8e9f3; --muted: #9a9db5; --line: #2a2d42;
+    --boid: #c9cbe0; --rock: #4a4d66; --warm: #ff5d86; --cool: #9d8cff;
     --wool: #e8e0cd; --fur: #b98154; --gold: #f0c04a; --leaf: #7ab65c; --plum: #b88ad3;
     --edge: rgba(0, 0, 0, 0.55); --shade: rgba(0, 0, 0, 0.32);
     --grass: #1b2b1e; --water: #0e2130; --sand: #2c2517; --floor: #202126; --night: #070c13;

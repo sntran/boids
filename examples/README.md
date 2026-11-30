@@ -726,7 +726,7 @@ their places, and the table is a normal table again.
 - **What a rule needs** shows under the words, with thin lines in the
   colors of the site (the key `x.demo` of the moments): the target, the
   obstacle, the path, the box, the walls and the goal. The target of
-  `pursue` and `evade` is a boid that moves (an orange dot).
+  `pursue` and `evade` is a boid that moves (a red dot).
 - **The limit of 240 boids stays.** The words of a demo count in it:
   while the table is near the screen, the sections get the boids of the
   largest row less (16 words: the row `flow`).
