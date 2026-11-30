@@ -20,7 +20,7 @@
 
   <div class="head">
     <h1>Rock Patrol</h1>
-    <p class="lead">A ship in a field of rocks, and a queen with drones that hunt it and shoot at it. Each thing is one Erlang process that senses, decides and acts.</p>
+    <p class="lead">A ship in a field of rocks, and a queen with drones that hunt it and shoot at it. Each hit damages the ship, and the third hit blows it up. Each thing is one Erlang process that senses, decides and acts.</p>
   </div>
 
   <div class="field">
@@ -35,7 +35,7 @@
     </div>
   </div>
   <div class="keys plain" id="keys">
-    <span>Or use the arrow keys and the space bar. With no key for 5 seconds, the autopilot flies the ship.</span>
+    <span>Or use the arrow keys and the space bar. With no key for 5 seconds, the autopilot flies the ship. The shield has 3 parts, and the arcs around the ship show them. A hit takes one part, and the ship is then safe for 3 seconds. With no shield, the ship blows up, and a new ship comes after 3 seconds.</span>
   </div>
   <p class="error" id="error" role="alert"></p>
 
@@ -47,6 +47,10 @@
     <div>
       <h3>A shot sends a message</h3>
       <p>A shot senses the rock that it touches, and sends <code>hit</code> to that process. The rock starts two smaller rocks, and stops. The world removes a boid that stops.</p>
+    </div>
+    <div>
+      <h3>The ship breaks into boids</h3>
+      <p>The last hit blows up the ship. The ship starts its pieces, as a rock starts smaller rocks. Each piece is a boid with a rule that is a function (a force against its movement), and it stops after 1 to 2 seconds. For 3 seconds, the ship is a wreck: it changes its group to <code>wreck</code>, so no drone sees a ship, and the drones go back to their queen.</p>
     </div>
     <div>
       <h3>The drones have a relation</h3>
@@ -67,6 +71,205 @@
 <script src="/assets/scene.js"></script>
 <script>
   var el = function (id) { return document.getElementById(id); };
+
+  // The look of the damage. The size of the ship in a moment is its
+  // shield, and the moment has the count of the hits and the place where
+  // the ship blew up. The page draws the ship and its pieces (the option
+  // shapes of Boids.scene), the smoke under the boids (beneath), and the
+  // sparks, the flashes and the rings of fire over them (above). All the
+  // points are in pixels of the world.
+  var more = {thrust: false, safe: false, hits: 0, wreck: false};
+  var hits = null;          // the hits of the moment before, or null before the first moment
+  var ship = null;          // the ship in the last frame
+  var hitAt = -1e9;         // the time of the last hit
+  var unit = 0, tall = 0;   // the pixels for one unit of the world, and the height of the world
+  var smoke = [], sparks = [], blasts = [], pulses = [];
+  var trails = {};          // the time of the last puff of smoke of each piece
+  var puffAt = 0;
+
+  function show(x) {
+    // A new hit: the ship flashes and sparks fly from it, or the ship blows up.
+    if (hits !== null && x.hits > hits) {
+      var now = performance.now();
+      if (x.wreck && unit) {
+        blowUp(x.wreck[0] * unit, (tall - x.wreck[1]) * unit, now);
+      } else if (ship) {
+        hitAt = now;
+        pulses.push({x: ship.x, y: ship.y, at: now});
+        burst(ship.x, ship.y, 16, 120, 420, 300, 650, ["#fff6d8", "#ffd36b", "#ff9a3c"], now);
+      }
+    }
+    hits = x.hits;
+    more = x;
+  }
+
+  // Sparks that fly out from a point, with a speed in pixels for each second.
+  function burst(x, y, count, slow, fast, short, long, colors, now) {
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * 2 * Math.PI, v = slow + Math.random() * (fast - slow);
+      sparks.push({x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, at: now,
+        life: short + Math.random() * (long - short), color: colors[i % colors.length]});
+    }
+  }
+
+  // A puff of smoke that becomes larger and fades.
+  function puff(x, y, spread, life, from, to, gray, alpha, now) {
+    smoke.push({x: x, y: y, vx: (Math.random() - 0.5) * spread, vy: (Math.random() - 0.5) * spread, at: now,
+      life: life, from: from, to: to, color: "rgb(" + gray + "," + (gray + 6) + "," + (gray + 14) + ")", alpha: alpha});
+    if (smoke.length > 500) { smoke.shift(); }
+  }
+
+  // The blow up: a flash, two rings of fire, sparks and a cloud of smoke.
+  // The pieces are boids of the server.
+  function blowUp(x, y, now) {
+    trails = {};
+    blasts.push({x: x, y: y, at: now});
+    burst(x, y, 30, 100, 520, 500, 1300, ["#fff6d8", "#ffd36b", "#ff9a3c", "#e2542a"], now);
+    for (var i = 0; i < 6; i++) { puff(x, y, 90, 1500 + Math.random() * 700, 20, 75, 150, 0.35, now); }
+  }
+
+  // The hull of the ship, with its nose at +x.
+  function hull(ctx, s) {
+    ctx.beginPath();
+    ctx.moveTo(s, 0); ctx.lineTo(-s * 0.8, s * 0.6); ctx.lineTo(-s * 0.4, 0); ctx.lineTo(-s * 0.8, -s * 0.6);
+    ctx.closePath();
+  }
+
+  function crack(ctx, s, points, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.5, s * 0.09); ctx.lineJoin = "round";
+    ctx.beginPath();
+    points.forEach(function (p, i) { ctx[i ? "lineTo" : "moveTo"](p[0] * s, p[1] * s); });
+    ctx.stroke();
+  }
+
+  // The ship. Its size in the moment is its shield: 3 parts, or 0 for a
+  // wreck, which the page does not show. An arc around the ship shows each
+  // part of the shield. Each lost part shows more damage: first a darker
+  // hull, a burn, a crack and thin smoke; then a dark wing, a second crack,
+  // a fire with embers, and thick smoke. While the ship is safe, it blinks.
+  function drawShip(ctx, boid, s, c, now) {
+    ship = boid;
+    if (boid.size <= 0) { return; }
+    var lost = 3 - boid.size, dark = "rgba(26, 12, 6, 0.85)";
+    // The point at the back of the ship, in pixels of the world.
+    var back = [boid.x - Math.cos(boid.angle) * s * 0.6, boid.y + Math.sin(boid.angle) * s * 0.6];
+    if (lost > 0 && now - puffAt > (lost > 1 ? 50 : 120)) {
+      puffAt = now;
+      if (lost > 1) { puff(back[0], back[1], 40, 1100, s * 0.3, s * 1.0, 130, 0.5, now); }
+      else { puff(back[0], back[1], 30, 800, s * 0.2, s * 0.6, 175, 0.3, now); }
+      if (lost > 1 && Math.random() < 0.2) { burst(back[0], back[1], 1, 60, 180, 250, 500, ["#ffb347"], now); }
+    }
+    // The ship blinks after the flash of the hit.
+    var since = now - hitAt;
+    if (more.safe && since > 300 && Math.floor(now / 125) % 2 === 1) { ctx.globalAlpha = 0.3; }
+    ctx.strokeStyle = "rgba(190, 228, 255, 0.6)"; ctx.lineWidth = Math.max(1.5, s * 0.12);
+    for (var k = 0; k < boid.size; k++) {
+      ctx.beginPath(); ctx.arc(0, 0, s * 1.6, k * 2 * Math.PI / 3 + 0.3, (k + 1) * 2 * Math.PI / 3 - 0.3); ctx.stroke();
+    }
+    ctx.rotate(-boid.angle);
+    var f = 0.75 + 0.25 * Math.sin(now * 0.037) + 0.15 * Math.sin(now * 0.113);
+    if (more.thrust) {
+      ctx.fillStyle = c.gold;
+      ctx.beginPath(); ctx.moveTo(-s * 0.45, s * 0.25); ctx.lineTo(-s * (1.1 + 0.3 * f), 0); ctx.lineTo(-s * 0.45, -s * 0.25); ctx.fill();
+    }
+    if (lost >= 2) {
+      // A fire from the dark wing, which trails behind the ship.
+      ctx.fillStyle = "#ff7a22";
+      ctx.beginPath(); ctx.ellipse(-s * (0.75 + 0.2 * f), s * 0.36, s * (0.45 + 0.15 * f), s * 0.15 * f, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = "#ffe08a";
+      ctx.beginPath(); ctx.ellipse(-s * 0.62, s * 0.34, s * 0.22 * f, s * 0.08 * f, 0, 0, 2 * Math.PI); ctx.fill();
+    }
+    hull(ctx, s);
+    ctx.fillStyle = c.warm; ctx.fill();
+    if (lost >= 1) {
+      ctx.fillStyle = "rgba(26, 12, 6, " + 0.18 * lost + ")"; ctx.fill();
+      ctx.fillStyle = "rgba(26, 12, 6, 0.5)";
+      ctx.beginPath(); ctx.ellipse(-s * 0.4, -s * 0.3, s * 0.26, s * 0.15, -0.6, 0, 2 * Math.PI); ctx.fill();
+      crack(ctx, s, [[0.3, -0.04], [0.05, -0.18], [-0.12, -0.14], [-0.5, -0.42]], dark);
+    }
+    if (lost >= 2) {
+      ctx.save(); hull(ctx, s); ctx.clip();
+      ctx.fillStyle = dark;
+      ctx.beginPath(); ctx.moveTo(0.1 * s, 0.05 * s); ctx.lineTo(-s, s * 0.8); ctx.lineTo(-s, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      crack(ctx, s, [[0.6, 0.02], [0.35, 0.14], [0.15, 0.08], [-0.05, 0.3]], dark);
+    }
+    // The flash of a hit.
+    if (since >= 0 && since < 240) { hull(ctx, s); ctx.fillStyle = "rgba(255, 255, 255, " + (1 - since / 240) + ")"; ctx.fill(); }
+  }
+
+  // A piece of the ship: a shard of the hull that turns. It is hot at
+  // first, it leaves thin smoke, and it fades at the end of its life
+  // (`boid.size`: the tenths of its life that are left).
+  function drawPiece(ctx, boid, s, c, now) {
+    var left = Math.max(0, Math.min(1, boid.size / 10)), n = boid.number;
+    var r = s * (0.7 + (n % 5) * 0.15);
+    if (left > 0.3 && now - (trails[n] || 0) > 80) { trails[n] = now; puff(boid.x, boid.y, 20, 700, r * 0.2, r * 0.9, 165, 0.35 * left, now); }
+    ctx.globalAlpha = Math.min(1, left * 3);
+    if (left > 0.5) {
+      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+      g.addColorStop(0, "rgba(255, 170, 70, " + (left - 0.5) * 1.6 + ")"); g.addColorStop(1, "rgba(255, 120, 40, 0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.rotate(n % 7 + now * 0.003 * (n % 2 ? 1 : -1) * (1 + n % 3));
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.lineTo(-r * 0.6, r * (0.45 + (n % 3) * 0.15)); ctx.lineTo(-r * (0.3 + (n % 4) * 0.15), -r * 0.6);
+    ctx.closePath();
+    ctx.fillStyle = c.warm; ctx.fill();
+    ctx.lineWidth = Math.max(1.2, r * 0.16); ctx.strokeStyle = left > 0.5 ? "#ffd36b" : "rgba(26, 12, 6, 0.8)"; ctx.stroke();
+  }
+
+  // The smoke, under the boids.
+  function beneath(ctx, scale, height, c, now) {
+    unit = scale; tall = height;
+    smoke = smoke.filter(function (p) { return now - p.at < p.life; });
+    smoke.forEach(function (p) {
+      var t = Math.max(0, now - p.at), k = t / p.life;
+      ctx.globalAlpha = p.alpha * (1 - k);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x + p.vx * t / 1000, p.y + p.vy * t / 1000, p.from + (p.to - p.from) * k, 0, 2 * Math.PI); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // The flashes, the rings of fire and the sparks, over the boids.
+  function above(ctx, scale, height, c, now) {
+    blasts = blasts.filter(function (b) { return now - b.at < 1200; });
+    blasts.forEach(function (b) {
+      var t = Math.max(0, now - b.at);
+      if (t < 400) {
+        var r = scale * 13 * (0.35 + 0.65 * Math.min(1, t / 90)), fade = 1 - t / 400;
+        var g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
+        g.addColorStop(0, "rgba(255, 255, 255, " + fade + ")");
+        g.addColorStop(0.35, "rgba(255, 214, 120, " + 0.8 * fade + ")");
+        g.addColorStop(1, "rgba(255, 120, 40, 0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, 2 * Math.PI); ctx.fill();
+      }
+      [[0, 950, 20, "#ff9a3c"], [130, 1050, 13, "#ffd36b"]].forEach(function (ring) {
+        var k = (t - ring[0]) / ring[1];
+        if (k <= 0 || k >= 1) { return; }
+        ctx.globalAlpha = 1 - k; ctx.strokeStyle = ring[3]; ctx.lineWidth = scale * (1.8 * (1 - k) + 0.2);
+        ctx.beginPath(); ctx.arc(b.x, b.y, scale * (1 + ring[2] * (1 - Math.pow(1 - k, 3))), 0, 2 * Math.PI); ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+    });
+    pulses = pulses.filter(function (p) { return now - p.at < 320; });
+    pulses.forEach(function (p) {
+      var k = Math.max(0, now - p.at) / 320;
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = scale * 0.5 * (1 - k) + 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, scale * (2.5 + 4 * k), 0, 2 * Math.PI); ctx.stroke();
+    });
+    sparks = sparks.filter(function (p) { return now - p.at < p.life; });
+    ctx.lineCap = "round";
+    sparks.forEach(function (p) {
+      var t = Math.max(0, now - p.at), k = t / p.life, go = t / 1000 * (1 - 0.5 * k);
+      var x = p.x + p.vx * go, y = p.y + p.vy * go;
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = p.color; ctx.lineWidth = scale * 0.35 * (1 - k) + 1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - p.vx * 0.04 * (1 - k), y - p.vy * 0.04 * (1 - k)); ctx.stroke();
+    });
+    ctx.globalAlpha = 1; ctx.lineCap = "butt";
+  }
+
   var scene = Boids.scene({
     name: "rock-patrol",
     // The keys Left and Right turn the ship: they are not directions of the screen.
@@ -79,12 +282,14 @@
         {key: "fire", label: "Shoot", codes: ["Space"]}
       ]
     },
+    shapes: {ship: drawShip, piece: drawPiece}, beneath: beneath, above: above,
     canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function () { hits = null; },
+    onMore: show,
     onError: function (text) { el("error").textContent = text; }
   });
   Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
   Boids.toggle(el("links"), scene.links);
-
 </script>
 </body>
 </html>
