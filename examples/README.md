@@ -1,9 +1,11 @@
 # The examples of boids
 
-Games made with the library, and a site that shows them. Each thing
-that moves in a game is a boid: one Erlang process with the behavior
-`gen_boid`. The site is one Cowboy app, and each boid on a page is a
-process of its VM.
+Games made with the library, and a site that shows them: a home page
+whose text is boids, 14 games in `/showcases`, and a playground. The
+site runs at <https://boids.mkfifo.workers.dev>. Each thing that moves
+in a game is a boid: one Erlang process with the behavior `gen_boid`.
+The site is one Cowboy app, and each boid on a page is a process of its
+VM.
 
 - Each game is a folder here, with three files: its module, its page and
   its tests. For example [`rock_patrol`](rock_patrol) has
@@ -14,8 +16,31 @@ process of its VM.
   each game starts with the library of this repository, runs for two
   seconds, and stops. CI runs these tests at each push, so a change of
   the library that breaks an example fails CI.
-- `terminal.exs` and `speed.exs` are scripts of the library: run them
-  from the root of the repository with `mix run examples/terminal.exs`.
+- `terminal.exs` draws a flock of birds and a hawk in the terminal, and
+  `speed.exs` measures the speed of a flock on your computer. They are
+  scripts of the library: run them from the root of the repository with
+  `mix run examples/terminal.exs`.
+
+| Game | What you do | What it shows of the library |
+|---|---|---|
+| [Rock Patrol](rock_patrol/rock_patrol.ex) | Fly a ship in a field of rocks. A queen makes drones, and the drones hunt you and shoot at you. Each hit damages your ship, and the third hit blows it up. | A boid that a person controls, a rule that is a function, messages between boids, boids that start other boids (the smaller rocks of a rock, and the pieces of a ship), a boid that changes its group (a wreck), and a relation from each drone to its queen. |
+| [Long Flight](long_flight/long_flight.ex) | Lead a flock to the exit of each land, past rocks and hawks. You never control a bird: after each land, you take a card and put the rules of the flock in an order. | Rules as data that change while the boids run, the priority order of the rules, and relations to elders. |
+| [Last Seen](last_seen/last_seen.ex) | Steal purses in a busy market, then leave through a gate. The police know only what the witnesses tell them: walk with the crowd, and change your coat. | Information that goes from boid to boid with delays (a witness, a call, officers that share), boids that act on old information, and a crowd as cover. |
+| [Flock Lab](flock_lab/flock_lab.ex) | Puzzles for young programmers. Snap rule blocks together to tell the sheep what to do, then press Run and see if they reach the pen. | A program as a list of rules, an order, numbers that change a behavior, "when" blocks, and the same program as Erlang and Elixir code. |
+| [Quiet Herd](quiet_herd/quiet_herd.ex) | Cross a field of grazing deer to reach the far side. A deer that sees you too near becomes afraid, and fear goes from deer to deer. Do not start a wave. | A state of each boid (its fear) that changes its rules, and a behavior of the herd that no boid has: the wave of fear. |
+| [Living Land](living_land/living_land.ex) | Grazers eat, have young, and die. Their young get the weights of their rules with small changes. Hunters do the same. Change the land, and see what evolves. | Processes that are born and die all the time, rule weights as genes, and a world that a person changes while it runs. |
+| [Night Fold](night_fold/night_fold.ex) | You are a sheepdog. Bring the scattered sheep into the fold before the night: they run from you, so come from the correct side. At night, wolves take the sheep that are outside. | One boid that a person controls moves a whole flock, because each sheep flees from it, and the flock is something that no sheep is (flocks/2). |
+| [Exit Plan](exit_plan/exit_plan.ex) | Place pillars and signs in a full hall, then sound the alarm. Bring all the people out fast, with no one hurt in the crush at the doors. | A crowd as boids, rules that are functions, obstacles that a person places while the world runs, and a crush that no person makes alone. |
+| [Hive Guard](hive_guard/hive_guard.ex) | Waves of beetles walk along a path to your hive. Place guard bees with your nectar. Each bee guards its post, chases the beetles that it sees, and stings them. | The rule follow along a path, pursue of a group, messages that change the state of another boid, and boids that the person starts while the world runs. |
+| [Deep Reef](deep_reef/deep_reef.ex) | Be the predator of a reef, and catch small fish for 90 seconds. A fish in a school is hard to catch, because its neighbors confuse you. Split a school, and catch the fish that stay alone. | A school that protects each fish with no fish that knows it: the confusion comes from the neighbors of the target. Also the rule evade, and the schools from flocks/2. |
+| [Duckling Line](duckling_line/duckling_line.ex) | Swim as a mother duck, and collect the lost ducklings into a line behind you. Lead the line around the rocks and the pikes to the nest. Do not go too fast, or the line breaks. | Relations that the boids make and remove while the game runs, a chain of leaders, and the rule leader with the target {related, follows}. |
+| [Ant Trail](ant_trail/ant_trail.ex) | Ants search for food, and an ant with food leaves a scent on its way home. Place food and rocks, and see the ants make a trail. | The rule flow with a field that is a function, a grid of scent that the boids read and write, and a trail that no ant knows. |
+| [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
+| [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
+
+**The playground** (`/playground`) starts boids from a definition that
+you write: kinds of boids with their animals, their rules, what they do
+when they see another kind, and chains of boids that follow each other.
 
 | Page | What it shows |
 |---|---|
