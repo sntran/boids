@@ -402,8 +402,9 @@ shows another part of the library:
 | `note` (`h3` and its text) | The first word of the title leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
 | `code` (each line of a `pre`) | A chain: the first token leads, and each token has the relation `follows` to the token before it (the rule `leader`), as a train. A token goes back when the token before it is near its place, so the line forms again in its order. | relations as a graph (`boids:relate/4`) |
 
-While two words of a relation fly, a thin line joins them: the graph of
-the relations of the scene (`l` of the moments).
+The relations show only in how the words fly. A line between two words
+of a relation made the motion look odd, so the page shows no line, and
+the text that flies stays easy to read.
 
 The decisions:
 

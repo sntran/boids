@@ -17,7 +17,8 @@
 //   screen (the option `show`), and the page moves each span with a CSS
 //   transform. A word that flies tilts with its direction (20 degrees at
 //   most). A word at its place, or with no boid, shows exactly at its
-//   place. A thin line joins two words of a relation while they fly.
+//   place. The relations show only in how the words fly: no line joins
+//   two words, so the text that flies stays easy to read.
 // - A click or a tap on the text, not on a link or a button, sends
 //   {"scare": [X, Y]}: the words near that point fly.
 // - With no scene, the words are at their places: the page is a normal
@@ -35,7 +36,6 @@
   var source = document.getElementById("source");
   var button = document.getElementById("still");
   var hawk = field.querySelector("canvas.hawk");
-  var lines = field.querySelector("svg.links");
   var blocks = Array.prototype.slice.call(field.querySelectorAll("[data-flock]"));
   var words = [];             // {span, group, kind, section, x, y, w, h, shown, away}: the place in units
   var box = null;             // [width, height] in units
@@ -130,7 +130,6 @@
     field.classList.add("settle");
     words.forEach(function (one) { place(one, ""); });
     hawk.hidden = true;
-    lines.textContent = "";
     setTimeout(function () { field.classList.remove("settle"); }, 700);
   }
 
@@ -145,22 +144,18 @@
     return Math.max(-TILT, Math.min(TILT, degrees));
   }
 
-  function show(list, scale, now, links) {
+  function show(list, scale, now) {
     if (!running || waiting) { return; }
     frame++;
-    var numbers = {};
     list.forEach(function (boid) {
       var x = boid.x / scale, y = height - boid.y / scale;
       if (boid.kind.name === "words") {
         var one = words[boid.size];
         if (!one) { return; }
         one.frame = frame;
-        numbers[boid.number] = one;
         // The word stays in the page.
         x = Math.max(one.w / 2, Math.min(box[0] - one.w / 2, x));
         y = Math.max(one.h / 2, Math.min(box[1] - one.h / 2, y));
-        one.cx = x * UNIT;
-        one.cy = y * UNIT;
         var dx = (x - one.x) * UNIT, dy = (y - one.y) * UNIT;
         var far = Math.sqrt(dx * dx + dy * dy);
         if (far < SNAP) { place(one, ""); return; }
@@ -174,22 +169,6 @@
     });
     // A word with no boid (its section stopped) is at its place.
     words.forEach(function (one) { if (one.frame !== frame && one.away) { place(one, ""); } });
-    relations(links, numbers);
-  }
-
-  // A thin line between two words of a relation, while one of them flies.
-  function relations(links, numbers) {
-    var count = 0;
-    (links || []).forEach(function (link) {
-      var from = numbers[link[0]], to = numbers[link[1]];
-      if (!from || !to || !(from.away || to.away)) { return; }
-      var line = lines.childNodes[count++] || lines.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "line"));
-      line.setAttribute("x1", from.cx.toFixed(1));
-      line.setAttribute("y1", from.cy.toFixed(1));
-      line.setAttribute("x2", to.cx.toFixed(1));
-      line.setAttribute("y2", to.cy.toFixed(1));
-    });
-    while (lines.childNodes.length > count) { lines.removeChild(lines.lastChild); }
   }
 
   // The hawk: a bird with the color warm of the site, in a small canvas
@@ -400,8 +379,7 @@
           return words.some(function (one) { return one.section === section && one.frame === frame; });
         }),
         away: words.filter(function (one) { return one.away; }).length,
-        hunts: hunts,
-        lines: lines.childNodes.length
+        hunts: hunts
       };
     }
   };
