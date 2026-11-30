@@ -24,8 +24,9 @@
 // - a tap does not give the point of the world under the finger (Hive
 //   Guard and Firefly Field);
 // - on the home page, the words do not get the moments of their scene, a
-//   tap moves no word, the words do not come back to their places, or the
-//   sections far from the screen have boids.
+//   tap moves no word, the words do not come back to their places, a tap
+//   on a row of the table of the rules does not play the rule of the row,
+//   or the sections far from the screen have boids.
 //
 // A page that did not load gets one more try: that is not an error of the
 // site. The exit status is 1 when a check fails.
@@ -150,7 +151,9 @@ function taps(key, box, kind) {
 
 // The home page: its words are the boids (words.js). The words get the
 // moments, a tap on a word scares the words near it, and they come back
-// to their places. The result is the note of the page.
+// to their places. A tap on a row of the table of the rules plays its
+// rule: the words of the row move, and come back to their places. The
+// result is the note of the page.
 async function words(page, count, sent, fails) {
   try {
     await page.waitForFunction(() => document.getElementById("source").textContent === "Live", null, { timeout: 30000 });
@@ -197,7 +200,24 @@ async function words(page, count, sent, fails) {
   const end = await until((one) => one.moving[0] === false && one.moving[one.moving.length - 1] === true, 5000);
   if (!top[0] || !end) { fails.push("the sections with boids do not follow the screen"); }
   const bottom = (await facts()).moving.filter((on) => on).length;
+  // A tap on the third row of the table of the rules.
+  const row = page.locator("tr[data-row]").nth(2);
+  await row.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await wait(1500);
+  const group = Number(await row.getAttribute("data-row"));
+  const rule = (await row.locator("code").first().textContent()).trim();
+  const box = await row.boundingBox();
+  await page.touchscreen.tap(box.x + 20, box.y + box.height / 2);
+  let moved = 0;
+  if (!await until((one) => one.demo && one.demo.row === group && (moved = Math.max(moved, one.moved)) > 0, 3000)) {
+    fails.push(`a tap on the row ${rule} plays no demo`);
+  }
+  if (await sideways()) { fails.push("sideways scroll while a row plays its rule"); }
+  if (!await until((one) => one.actors === 0 && one.moved === 0, 12000)) {
+    fails.push(`the words of the row ${rule} do not come back to their places in 12 s`);
+  }
   return `${f.words} words in ${f.groups} groups, ${moments} moments in a second, ${scared} fly from a tap, ` +
+    `${moved} words of the row ${rule} play its rule, ` +
     `${top.filter((on) => on).length} sections of ${top.length} with boids at the top, ${bottom} at the end`;
 }
 
