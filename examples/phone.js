@@ -189,7 +189,8 @@ async function words(page, count, sent, fails) {
   if (scared === 0) { fails.push("a tap on a word moves no word"); }
   const frame = sent.slice(at).find((text) => text.includes('"scare"'));
   const point = frame ? JSON.parse(frame).scare : null;
-  const want = [(word.x + word.width / 2 - field.x) / 8, (word.y + word.height / 2 - field.y) / 8];
+  // x is from the left side of the window, y from the top of the page.
+  const want = [(word.x + word.width / 2) / 8, (word.y + word.height / 2 - field.y) / 8];
   if (!point || Math.abs(point[0] - want[0]) > 0.5 || Math.abs(point[1] - want[1]) > 0.5) {
     fails.push(`a tap sends ${frame}, not the point ${want.map((v) => v.toFixed(1))}`);
   }

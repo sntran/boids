@@ -511,10 +511,11 @@ rule (see [The table of the rules](#the-table-of-the-rules)).
   the motion look odd. The table of the rules is `rules`: its rows act
   out their rules. The control "Still text" is after the first
   paragraph of the README.
-- **The size of the README.** The README has 791 words in 36 sections
-  (61 groups); 138 of the words are in the 16 rows of the table of the
-  rules. Its definition is 29,644 bytes on a computer (with the
-  rectangles of 6 blocks; 23,964 with no table and no blocks). With the
+- **The size of the README.** The README has 770 words in 36 sections
+  (61 groups); 117 of the words are in the descriptions of the 16 rows
+  of the table of the rules. Its definition is 29,099 bytes on a
+  computer of 1280 pixels (with the rectangles of 6 blocks; 24,053 with
+  no table and no blocks). With the
   words of its code, it was more than the largest message of a socket
   before (32 KB), so the socket of the scene `words` takes a message of
   256 KB at most (32 KB for the other scenes). The scene takes 3,000
@@ -533,8 +534,13 @@ rule (see [The table of the rules](#the-table-of-the-rules)).
 - **The page is the world.** After its fonts, the page measures the
   place of each word, and sends the places as the definition of the
   scene: one unit of the world is 8 pixels of the page, and y goes down.
-  A resize that changes the places sends them again, and starts a new
-  scene.
+  The box of the world is the width of the window and the height of the
+  page: x starts at the left side of the window. The key `page` of the
+  definition has the x of the sides of the page (the column of 1,120
+  pixels at most): the words stay in the page (the rule `contain`, with
+  these bounds), and the hawk flies also in the margins at the sides of
+  the page. On a phone, the page is the width of the window. A resize
+  that changes the places sends them again, and starts a new scene.
 - **Only the part on the screen moves.** Each part of the page with
   `data-flock` is a section: a title, a paragraph, a note, the table of
   the rules, the footer. The page watches the sections (an
@@ -572,15 +578,22 @@ rule (see [The table of the rules](#the-table-of-the-rules)).
   phone, the blocks are the width of the page: the hawk stays on its
   side of a block, and when the view is all on the other side, the hawk,
   then out of the view, goes to that side at once.
-- **The cursor.** When the mouse moves on the page, out of the blocks,
-  the page sends `{"cursor": [X, Y]}` at most once for each moment. The
+- **The cursor.** When the mouse moves on the page or in its margins,
+  out of the blocks, the page sends `{"cursor": [X, Y]}` at most once
+  for each moment. The
   cursor wakes the hawk: it follows the cursor with the rule `arrive`
   (at 24 units a second, around the blocks), and the words near it fly,
   as from a hawk that hunts. After 3 seconds with no move, the hawk
   flies on its own again (autopilot). In a block, or out of the window,
   the page sends `{"cursor": null}`: the autopilot comes at once. A
   cursor in a block, or on the other side of a block with no way around
-  it, changes nothing.- **A touch.** A click or a tap on the text, not on a link, a button or
+  it, changes nothing. The hawk is a canvas of the body, not of the
+  page, so it shows in the margins too. At a side of the window, the
+  hawk is as near to the cursor as its size lets it: the rule `walls`
+  turns it away from the edge of the grid at 4 units (32 pixels), and
+  its canvas stays in the window. Before, the box of the world was the
+  page: the page sent no cursor in the margins, and the hawk stopped
+  about 5 units (40 pixels) from the side of the page.- **A touch.** A click or a tap on the text, not on a link, a button or
   the navigation, sends `{"scare": [X, Y]}`. The scene puts a boid of
   the group `hands` at the point for 1 second, and the words at 8 units
   (64 pixels) or less fly, as from the hawk. The hawk also flies to the

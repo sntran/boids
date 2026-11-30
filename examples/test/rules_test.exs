@@ -1004,6 +1004,41 @@ defmodule BoidsExamples.RulesTest do
       end
     end
 
+    # A window of 1920 pixels (240 units), with the page (140 units) in its
+    # middle: a margin of 50 units at each side of the page.
+    defp wide_page do
+      definition = hawk_page([])
+
+      %{
+        definition
+        | "box" => [240, 72],
+          "words" => for([x | rest] <- definition["words"], do: [x + 50 | rest]),
+          "blocks" => for([x0, y0, x1, y1] <- definition["blocks"], do: [x0 + 50, y0, x1 + 50, y1])
+      }
+      |> Map.put("page", [50, 190])
+    end
+
+    test "a cursor in the margin at the left of the page: the hawk comes to it, and the words stay in the page" do
+      scene = start(wide_page())
+      y = side(scene)
+
+      # The hawk comes to the cursor in the middle of the page. Then the
+      # cursor moves slowly to the left side of the window, and stays there.
+      for step <- -80..100 do
+        :ok = cursor(scene, {min(max(120 - step * 1.5, 2), 120), y})
+        Process.sleep(100)
+      end
+
+      {{x, hy}, mode} = hawk(scene)
+      assert mode == :follows
+      # Half of the hawk is 4 units: it is as near to the side as that.
+      assert x < 7 and abs(hy - y) < 3, inspect({x, hy})
+
+      for %{id: {:word, _}, pos: {wx, _}} <- :boids.snapshot(scene.space) do
+        assert wx >= 49 and wx <= 191, "a word at x #{wx}, out of the page"
+      end
+    end
+
     test "a bad cursor changes nothing" do
       scene = start(hawk_page([]))
 

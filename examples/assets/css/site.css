@@ -503,7 +503,8 @@
   .page[data-words] .w.glide { transition: transform 0.4s ease-out; }
   /* The code wraps on a small screen: a phone shows all of the code. */
   .page[data-words] pre { overflow: visible; white-space: pre-wrap; }
-  .page[data-words] .hawk { position: absolute; left: 0; top: 0; z-index: 2; width: 64px; height: 64px; pointer-events: none; }
+  /* The hawk: in the body, so that it flies also in the margins of the page. */
+  canvas.hawk { position: absolute; left: 0; top: 0; z-index: 2; width: 64px; height: 64px; pointer-events: none; }
   /* A ring where a finger touches the page. */
   .page[data-words] .tap {
     position: absolute; width: 128px; height: 128px; margin: -64px 0 0 -64px; border: 2px solid var(--color-cool); border-radius: 50%;

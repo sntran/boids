@@ -296,6 +296,8 @@ defmodule BoidsExamples.ScenesTest do
       assert bad.(home_page(%{"sections" => "all"})) =~ "sections are a list"
       assert bad.(home_page(%{"view" => [50, 10]})) =~ "view is"
       assert bad.(home_page(%{"hawk" => "yes"})) =~ "hawk"
+      assert bad.(home_page(%{"page" => [40, 10]})) =~ "The page is [X0, X1], in the box."
+      assert bad.(home_page(%{"page" => [0, 500]})) =~ "The page is [X0, X1], in the box."
       assert bad.(%{"words" => []}) =~ "The page is"
       # The page sends null to stop its scene: no other scene starts.
       assert bad.(:null) =~ "No scene"

@@ -15,12 +15,15 @@ defmodule BoidsExamples.Scenes.Words do
   The page measures the place of each word, and sends the places as the
   definition of the scene (the scene waits for it, as the playground):
 
-      {"box": [140, 175], "words": [[12.5, 7.1, 13.4, 4.6, 0, "title", 0], ...],
-       "sections": [0, 1, 2], "view": [0, 100], "rules": [[7, ["separation"], [12, 16.5, 114.5, 20.9]], ...],
-       "blocks": [[2, 84.6, 104.5, 161.3], ...]}
+      {"box": [240, 175], "page": [50, 190], "words": [[62.5, 7.1, 13.4, 4.6, 0, "title", 0], ...],
+       "sections": [0, 1, 2], "view": [0, 100], "rules": [[7, ["separation"], [62, 16.5, 164.5, 20.9]], ...],
+       "blocks": [[52, 84.6, 154.5, 161.3], ...]}
 
-  `box` is the page, and each word is `[X, Y, WIDTH, HEIGHT, GROUP, KIND,
-  SECTION]`: the center of the word and its size, the number of its
+  `box` is the width of the window and the height of the page, and
+  `page` is the x of the left and the right side of the page in the box:
+  the words stay in the page, and the hawk flies also in the margins at
+  its sides (with no `page`, the page is all the box). Each word is
+  `[X, Y, WIDTH, HEIGHT, GROUP, KIND, SECTION]`: the center of the word and its size, the number of its
   group (a sentence, a note, a row of the table of the rules), its kind, and the number
   of its section (a part of the page that the page watches). The unit
   is 8 pixels of the page, and y goes down, as on the page. `rules` has
@@ -124,6 +127,7 @@ defmodule BoidsExamples.Scenes.Words do
         leader: args[:leader],
         offset: args[:offset],
         area: args[:area],
+        bounds: args[:bounds],
         mode: :home,
         calm: 0.0
       }
@@ -148,18 +152,18 @@ defmodule BoidsExamples.Scenes.Words do
     # near the title, so the note flies as a group (Word.near/3). A leader
     # evades the danger and wanders. A title or a word of prose flocks with
     # the words of its group that fly too.
-    defp flies(%{leader: leader, group: group}) when leader != nil do
+    defp flies(%{leader: leader, group: group} = state) when leader != nil do
       %{
         group: {:flies, group},
         perception: 0.0,
         max_speed: 14.0,
         min_speed: 0.0,
         max_force: 40.0,
-        rules: [{:contain, 4.0, %{margin: 2.0}}, {&__MODULE__.near/3, 1.0}]
+        rules: [contain(state), {&__MODULE__.near/3, 1.0}]
       }
     end
 
-    defp flies(%{kind: kind, place: place, group: group}) do
+    defp flies(%{kind: kind, place: place, group: group} = state) do
       %{radius: radius, speed: speed, force: force, evade: evade} = @kinds[kind]
 
       flock =
@@ -176,12 +180,16 @@ defmodule BoidsExamples.Scenes.Words do
         max_force: force,
         rules:
           [
-            {:contain, 4.0, %{margin: 2.0}},
+            contain(state),
             {:evade, evade, %{target: {:group, :hawks}, radius: radius}},
             {{:evade, :hand}, evade, %{target: {:group, :hands}, radius: @hand}}
           ] ++ flock ++ [{:arrive, 0.4, %{target: place, slow_radius: 4.0}}]
       }
     end
+
+    # A word that flies stays in the page.
+    defp contain(%{bounds: nil}), do: {:contain, 4.0, %{margin: 2.0}}
+    defp contain(%{bounds: bounds}), do: {:contain, 4.0, %{margin: 2.0, bounds: bounds}}
 
     @doc """
     The rule of a word on its way back: the force of `arrive` to its
@@ -633,7 +641,9 @@ defmodule BoidsExamples.Scenes.Words do
     count = length(words)
     check(count >= 1, "The page has no word.")
     check(count <= @most_words, "A page has #{@most_words} words at most, and this one has #{count}.")
-    words = words |> Enum.map(&word(&1, width, height)) |> plan()
+    {left, right} = page(definition, width)
+    bounds = {{left, 0}, {right, height}}
+    words = words |> Enum.map(&word(&1, width, height)) |> plan() |> Enum.map(&Map.put(&1, :bounds, bounds))
     hawk = Map.get(definition, "hawk", true)
     check(is_boolean(hawk), "The key hawk is true or false.")
     {sections, view} = view(definition, height)
@@ -707,6 +717,17 @@ defmodule BoidsExamples.Scenes.Words do
   end
 
   defp word(_other, _width, _height), do: throw({:bad, "A word is [X, Y, WIDTH, HEIGHT, GROUP, KIND, SECTION]."})
+
+  # The x of the sides of the page in the box: all the box, with no "page".
+  defp page(definition, width) do
+    case Map.get(definition, "page", [0, width]) do
+      [left, right] when is_number(left) and is_number(right) and left >= 0 and left < right and right <= width ->
+        {left, right}
+
+      _ ->
+        throw({:bad, "The page is [X0, X1], in the box."})
+    end
+  end
 
   defp check(true, _text), do: :ok
   defp check(false, text), do: throw({:bad, text})

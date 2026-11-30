@@ -9,7 +9,10 @@
 //   its color.
 // - After the fonts, the page measures the place of each word, and sends
 //   the places as the definition of the scene. One unit of the world is
-//   8 pixels of the page, and y goes down, as on the page. On a resize
+//   8 pixels of the page, and y goes down, as on the page. The box of the
+//   world is the width of the window and the height of the page: the hawk
+//   flies also in the margins at the sides of the page. "page" is the x
+//   of the sides of the page in the box: the words stay in the page. On a resize
 //   that changes the places, the page sends them again (a new scene).
 // - Only the sections on the screen, or near it, have boids: the page
 //   sends {"sections": [N], "view": [TOP, BOTTOM]} when they change.
@@ -38,9 +41,10 @@
 //   leaves the row. A short tap keeps the point for 1.5 seconds first.
 // - The hawk does not fly in the blocks: the definition has the
 //   rectangle of each block of code and of the table of the rules.
-// - The mouse that moves on the page, out of the blocks, sends
-//   {"cursor": [X, Y]} at most once for each moment: the hawk follows
-//   it. In a block, or out of the window: {"cursor": null}, and the hawk
+// - The mouse that moves on the page or in its margins, out of the
+//   blocks, sends {"cursor": [X, Y]} at most once for each moment: the
+//   hawk follows it. The hawk is a canvas of the body, not of the page,
+//   so it shows in the margins too. In a block, or out of the window: {"cursor": null}, and the hawk
 //   flies on its own again (also after 3 seconds with no move). On a
 //   phone, a tap (the scare) sends the hawk to its point.
 // - With no scene, the words are at their places: the page is a normal
@@ -59,11 +63,12 @@
   if (!field || !window.Boids) { return; }
   var source = document.getElementById("source");
   var button = document.getElementById("still");
-  var hawk = field.querySelector("canvas.hawk");
+  var hawk = document.querySelector("canvas.hawk");
   var blocks = Array.prototype.slice.call(field.querySelectorAll("[data-flock]"));
   var words = [];             // {span, group, kind, section, x, y, w, h, shown, away}: the place in units
   var rows = [];              // the rows of the table of the rules: {group, names, tr, rect}
-  var box = null;             // [width, height] in units
+  var box = null;             // [width, height] in units: the window, and the page
+  var page = [0, 0];          // the x of the left and the right side of the page, in units
   var definition = null;      // the words and the box, as JSON
   var scene = null;
   var running = false;        // the page wants the moments of a scene
@@ -149,32 +154,35 @@
     groups = part.used ? part.group + 1 : part.group;
   });
 
-  // The place of each word, in units of the world: its center and its size.
+  // The place of each word, in units of the world: its center and its
+  // size. The x of the world starts at the left side of the window.
   function measure() {
     var round = function (n) { return Math.round(n / UNIT * 100) / 100; };
-    box = [round(field.clientWidth), round(field.clientHeight)];
+    var origin = field.getBoundingClientRect();
+    box = [round(document.documentElement.clientWidth), round(field.clientHeight)];
+    page = [round(origin.left), round(origin.left + field.clientWidth)];
     words.forEach(function (one) {
       var left = 0, top = 0;
       for (var e = one.span; e && e !== field; e = e.offsetParent) { left += e.offsetLeft; top += e.offsetTop; }
-      one.x = round(left + one.span.offsetWidth / 2);
+      one.x = round(origin.left + left + one.span.offsetWidth / 2);
       one.y = round(top + one.span.offsetHeight / 2);
       one.w = Math.max(round(one.span.offsetWidth), 0.1);
       one.h = Math.max(round(one.span.offsetHeight), 0.1);
     });
     // The rectangle of each row of the table of the rules.
-    var origin = field.getBoundingClientRect();
     rows.forEach(function (row) {
       var r = row.tr.getBoundingClientRect();
-      row.rect = [round(r.left - origin.left), round(r.top - origin.top), round(r.right - origin.left), round(r.bottom - origin.top)];
+      row.rect = [round(r.left), round(r.top - origin.top), round(r.right), round(r.bottom - origin.top)];
     });
     // The blocks where the hawk does not fly: each block of code, and the
     // table of the rules.
     var rects = closed.map(function (element) {
       var r = element.getBoundingClientRect();
-      return [round(r.left - origin.left), round(r.top - origin.top), round(r.right - origin.left), round(r.bottom - origin.top)];
+      return [round(r.left), round(r.top - origin.top), round(r.right), round(r.bottom - origin.top)];
     });
     var next = JSON.stringify({
       box: box,
+      page: page,
       words: words.map(function (one) { return [one.x, one.y, one.w, one.h, one.group, one.kind, one.section]; }),
       rules: rows.map(function (row) { return [row.group, row.names, row.rect]; }),
       blocks: rects
@@ -227,7 +235,7 @@
         if (!one) { return; }
         one.frame = frame;
         // The word stays in the page.
-        x = Math.max(one.w / 2, Math.min(box[0] - one.w / 2, x));
+        x = Math.max(page[0] + one.w / 2, Math.min(page[1] - one.w / 2, x));
         y = Math.max(one.h / 2, Math.min(box[1] - one.h / 2, y));
         var dx = (x - one.x) * UNIT, dy = (y - one.y) * UNIT;
         var far = Math.sqrt(dx * dx + dy * dy);
@@ -293,7 +301,7 @@
     if (!now || !now.stage) { stage.style.display = "none"; return; }
     var s = now.stage;
     stage.setAttribute("viewBox", [s[0], s[1], s[2] - s[0], s[3] - s[1]].join(" "));
-    stage.style.left = (s[0] * UNIT) + "px";
+    stage.style.left = ((s[0] - page[0]) * UNIT) + "px";
     stage.style.top = (s[1] * UNIT) + "px";
     stage.style.width = ((s[2] - s[0]) * UNIT) + "px";
     stage.style.height = ((s[3] - s[1]) * UNIT) + "px";
@@ -314,13 +322,18 @@
   }
 
   // The hawk: a bird with the color warm of the site, in a small canvas
-  // that moves over the text.
+  // that moves over the text and the margins of the page. x is from the
+  // left side of the window, y from the top of the page. All the canvas
+  // stays in the window and in the height of the page: at a side, the
+  // hawk is as near to its point as its size lets it.
   var ink = hawk.getContext("2d");
   function drawHawk(x, y, angle, hunts, now) {
     var style = getComputedStyle(document.documentElement);
     var color = function (name) { return style.getPropertyValue(name).trim(); };
     var half = hawk.offsetWidth / 2 || 32;
     var s = 44 * hawk.width / 128;
+    x = Math.max(half, Math.min(document.documentElement.clientWidth - half, x)) + window.scrollX;
+    y = Math.max(half, Math.min(field.clientHeight - half, y)) + field.offsetTop;
     hawk.hidden = false;
     hawk.style.transform = "translate(" + (x - half).toFixed(1) + "px, " + (y - half).toFixed(1) + "px)";
     ink.setTransform(1, 0, 0, 1, 0, 0);
@@ -483,10 +496,11 @@
   var lift = null;            // the timer of a short tap
   var lastTouch = 0;          // the time when the last finger went up
 
-  // The point of an event, in units of the world.
+  // The point of an event, in units of the world: x from the left side of
+  // the window, y from the top of the page.
   function units(event) {
     var rect = field.getBoundingClientRect();
-    return [Math.round((event.clientX - rect.left) / UNIT * 10) / 10, Math.round((event.clientY - rect.top) / UNIT * 10) / 10];
+    return [Math.round(event.clientX / UNIT * 10) / 10, Math.round((event.clientY - rect.top) / UNIT * 10) / 10];
   }
 
   // The group of the row with a target under a point of the screen, or null.
@@ -548,13 +562,13 @@
   }
 
   // The mouse: on a row with a target, its point is the target. On the
-  // page out of the blocks, the hawk follows it.
+  // page or in its margins, out of the blocks, the hawk follows it.
   document.addEventListener("pointermove", function (event) {
     if (!running || event.pointerType === "touch") { return; }
     var group = aimRow(event.clientX, event.clientY);
     if (group !== null) { aimAt(group, units(event)); } else { aimEnd(false); }
     var r = field.getBoundingClientRect();
-    var onPage = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+    var onPage = event.clientX >= 0 && event.clientX <= document.documentElement.clientWidth && event.clientY >= r.top && event.clientY <= r.bottom;
     if (onPage && !inBlock(event.clientX, event.clientY)) { cursor = units(event); follows = true; } else { cursorEnd(); }
   });
   // The mouse leaves the window.
@@ -613,7 +627,7 @@
     if (event.target.closest('.doc pre, [data-flock="rules"] thead')) { return; }
     var rect = field.getBoundingClientRect();
     var x = event.clientX - rect.left, y = event.clientY - rect.top;
-    if (scene.send({ scare: [Math.round(x / UNIT * 10) / 10, Math.round(y / UNIT * 10) / 10] })) {
+    if (scene.send({ scare: units(event) })) {
       var ring = document.createElement("span");
       ring.className = "tap";
       ring.style.left = x + "px";
