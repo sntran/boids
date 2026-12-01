@@ -977,14 +977,17 @@ mean(Vectors, Own) ->
 to_center(Field, Direction, Cell, {U, V}) ->
     {Own, Next} = next(Field, Cell),
     {Dx, Dy} = boids_vec:normalize(Direction),
-    Near = [{(Own - Value) / Length, -Length, To} || {{Ux, Uy}, Length, To, Value} <- Next, Dx * Ux + Dy * Uy >= ?COS45],
-    {_, _, To} =
-        case Near of
-            [] -> lists:max([{Dx * Ux + Dy * Uy, 0, To} || {{Ux, Uy}, _Length, To, _Value} <- Next]);
-            _ -> lists:max(Near)
-        end,
+    %% A cell in the 45 degrees ({true, ...}) comes before each other cell
+    %% ({false, ...}).
+    {_, _, _, To} = lists:max([choice(Dx * Ux + Dy * Uy, Own - Value, Length, To) || {{Ux, Uy}, Length, To, Value} <- Next]),
     {Cu, Cv} = center(To),
     boids_vec:normalize({Cu - U, Cv - V}).
+
+%% The order of a cell around for to_center/4, from the cosine of the
+%% angle between its direction and the direction of the cell, the drop of
+%% the cost to it, and its distance.
+choice(Cos, Drop, Length, To) when Cos >= ?COS45 -> {true, Drop / Length, -Length, To};
+choice(Cos, _Drop, _Length, To) -> {false, Cos, 0, To}.
 
 %% The cells around a cell with a smaller value, for the next step of a
 %% way: {Own, Next}, each one {Direction, Length, Cell, Value}. These are
