@@ -51,6 +51,7 @@ a part of the library: the Hex package does not have them.
 | [Flock Wall](flock_wall/flock_wall.ex) | Tilt your phone to move a paddle, and break a wall of birds with a ball. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. A swipe as the ball meets the paddle curves the ball. | The rule arrive at a place that moves (each bird of the wall, and the paddle), flee and separation in a scatter, alignment and cohesion that keep the scattered birds together, a rule of its own (the curve of the ball), and the tilt and a swipe of a phone (see [Gestures and motion](#gestures-and-motion)). |
 | [Swarm Table](swarm_table/swarm_table.ex) | A pinball. Pull back the plunger and let go, keep the ball up with the two flippers (a touch on each half of the field), and shake the phone to nudge the table. Swarms of wasps live on the table: a ball that crosses a swarm scores, and a nest that the ball hits three times opens. Open the three nests before the three balls drain. | A boid with a physics of its own: the slope is a rule that is a function, and the ball checks its way along each step, so that it does not go through a wall or a flipper with a step of 100 ms. Swarms that wander near their nests, flee the ball, and build their nests again with arrive and cohesion. The gestures and the motion of `sense.js`: a press, a pull and a shake. |
 | [Spin Well](spin_well/spin_well.ex) | Ride the rim of a deep well with a lantern, and shoot sparks down the lanes. Turn the lantern with a finger that circles the well, or with the phone flat on a table as a dial (on a computer, the wheel or the arrows). Flocks of beetles climb behind their leaders, bats fly up the dark lanes, and a creature at the rim walks to you. | The rule follow along a lane and along the rim, the rule leader with a relation to the leader of a flock (a leader that jumps to the next lane takes its flock with it), relations that change while the game runs (a new leader), the rule flow with a field that is a function, and separation. The control is the spinner of `sense.js`: the spin of a finger and the heading of the phone. |
+| [Ark Arena](ark_arena/ark_arena.ex) | Drive a rover in an arena with two thumbs: one moves it, and one aims and fires. Waves of grunts, runners and splitters come in from the sides. Save the goats of the herds before a horde takes them, and shake the phone for a shockwave. | Two sticks and a shake of `sense.js`. Packs with pursue, separation and cohesion; evade of a boid that moves (the sight of the rover); herds that flee and keep together with cohesion and alignment; a boid that starts boids (a hit splits a splitter), with a relation to the boid that made it and the rule leader. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -1312,6 +1313,80 @@ the permission there on an iPhone yet.
     most); in the square, the last well, 2.02 to 3.27 million (median
     2.46 million, 30 to 40 boids at most). Rock Patrol, measured in the
     same way at the same time, did 1.04 to 1.68 million.
+- Ark Arena is the example for the sticks and the shake of `sense.js`,
+  for `evade` of a boid that moves, and for a boid that starts a boid
+  with a relation to it: [`ark_arena.ex`](ark_arena/ark_arena.ex). The
+  page sends the two sticks with the moments (`{"move": [x, y], "aim":
+  [x, y], "fire": true}`, at most one message for each moment), and a
+  shake as `{"wave": strength}`. A director has the waves, the score,
+  the hull of the rover (3 hits) and its shockwaves (3 for a game). The
+  rules of each kind of boid (`combine => sum`):
+
+  | Boid | Rules and weights |
+  |---|---|
+  | The rover | `Rover.drive/3` 1, a rule of its own: to the velocity of the left stick, 20 units in a second at most. It stops at the sides of the arena. While the right stick is held, a shot each 0.12 second, at 50 units in a second for 0.65 second |
+  | The sight | `Sight.keep/3` 1, a rule of its own: to its place 12 units in front of the rover, along the aim, in one step |
+  | A grunt | `pursue` 3 of the rover, `pursue` 3.5 of the group `goats` (a goat that it sees), `separation` 1.5 from the hordes (radius 2.6), `cohesion` 0.6 with the grunts (radius 12), `contain` 3 (margin 4). Speed 10, and 0.5 more for each wave |
+  | A runner | `pursue` 2 of the rover, `evade` 4 of the sight (radius 12, `max_time` 0.5), `wander` 1.5, `separation` 2 (radius 3), `contain` 3. Speed 14, and 0.5 more for each wave |
+  | A splitter that hunts | `pursue` 1.5 of the rover, `wander` 0.8, `separation` 1.5 (radius 3), `contain` 3 (margin 5). Speed 5.5, and 0.3 more for each wave |
+  | A splitter with a maker | `leader` 4 with the target `{related, made_by}` (distance 3.5, slow radius 4), `separation` 1.5, `contain` 3. 1.5 times as fast as a splitter that hunts |
+  | A goat | `flee` 3 of each kind of horde (three rules, radius 12), `separation` 1.5 from the goats (radius 2.6), `alignment` 0.8, `cohesion` 1, `wander` 0.5, `contain` 4 (margin 10). Speed 8.5 |
+  | A shot, a shockwave | No rule. A shot flies straight. A shockwave stays at its place, and its ring grows in 0.45 second to 12 + 16 times the strength of the shake |
+
+  The decisions:
+
+  - **The sight is a boid,** so `evade` has a target that moves with the
+    aim. In front of the rover, `pursue` and `evade` push against each
+    other, and a runner stops at the edge of the radius. `wander` takes it
+    to a side, where the sight is farther than 12 units, and it comes to
+    the rover from a flank. In `ark_arena_test.exs`, a runner that starts
+    60 units in front of the rover comes to it at 82 to 90 degrees from
+    the aim, after 6.3 to 9.1 seconds, and never nearer than 9.8 units to
+    the sight (5 runs). With no `evade`, it comes in 4.2 to 4.7 seconds,
+    at 0 to 55 degrees, and through the sight (0.3 to 7.5 units).
+  - **A hit makes the splitter one size smaller, and it starts one more
+    splitter of that size,** so a hit makes two smaller splitters, and the
+    first splitter stays: the new one can have a relation to it. The new
+    splitter makes the relation `made_by` at its first step. When its
+    maker goes, the relations of the maker go too: the splitter gets no
+    boid from `related`, and hunts alone. A family of splitters is a tree
+    of relations, and the page draws it.
+  - **The weights of a pack.** Each rule steers to a velocity of its own,
+    so `separation` and `cohesion` make a pack slower. With `pursue` 2,
+    `separation` 2 and `cohesion` 1.2, a pack went 3.5 to 4 units in a
+    second (with a speed of 9). With the weights of the table, it goes
+    about 6: a line of 6 grunts closes 31 units on the rover in 5 seconds.
+    The pack of that line gathers to a spread of 4.6 units (7.3 with no
+    `cohesion`), and a tight group of 6 keeps 2.4 units between the
+    nearest two grunts (0.01 with no `separation`).
+  - **A herd.** A goat 10 units from a grunt that comes keeps 14 units
+    from it after 2 seconds; with no `flee`, the grunt takes it, or is
+    nearer than 4 units. Six goats that go out in six directions go one
+    way after 4 seconds: the length of the mean of their directions is
+    0.92 to 0.99 (0.10 to 0.21 with no `alignment` and no `cohesion`), and
+    their spread is 2.1 to 2.5 units (23 to 24).
+  - **The limit of the boids.** A pack comes in only when the arena has
+    room for it: 36 hordes at most, and 10 goats. With the splits, the
+    shots (about 6), the rover, its sight and the shockwaves, a scene has
+    70 boids at most. A test of the last wave, with a rover that fires all
+    the time in a direction that turns, found 31 to 35.
+  - **The controls.** On a computer, the sight follows the mouse, and the
+    mouse button fires. Space is the shake (the option `codes` of
+    `sense`): hold it longer for a larger shockwave. The page has no key
+    of its own: on a phone with no motion (denied, or no sensors), a copy
+    of the button Shockwave of the page shows on the field (the list
+    `mirror`, with `when`). A controller gives that button with A, and
+    Play again with Start.
+  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
+    one scheduler, a moment for the page at each tick, and a message of
+    the page at each tick: a rover that drives in a circle and fires all
+    the time) for 10 seconds: the first wave 1.75 to 1.82 million
+    reductions (27 boids at most, 8 KB/s of moments), and the last wave
+    3.0 to 3.8 million (41 to 49 boids, 14 to 15 KB/s), in 3 runs each.
+    Rock Patrol, measured in the same way, does 1.02 to 1.13 million.
+    `search => 2` for the hordes and the goats saved about 4 % in the
+    first wave, and nothing clear in the last one: the game does not use
+    it.
 
 ## The limit of the scenes
 

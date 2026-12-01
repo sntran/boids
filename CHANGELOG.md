@@ -366,6 +366,10 @@ loads as before.
     relation), a leader jumps out of the light and its flock follows it, bats flow to
     the dark lanes (`flow` with a field that is a function), and a creature at the rim
     walks along the rim to the lantern.
+  - Ark Arena: an arena shooter with two sticks and a shake of the phone (`sense.js`). Packs
+    of grunts (`pursue`, `separation`, `cohesion`), runners that `evade` the sight of the
+    rover, splitters that start a smaller splitter with a relation to it (`leader`), and
+    herds of goats that `flee` the hordes.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
 - A game of the site can use the gestures and the motion of the person
