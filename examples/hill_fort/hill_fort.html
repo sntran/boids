@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hill Fort</title>
+<meta name="description" content="A tank battle made with boids, for one or two players on one device: defend a fort on a hill against waves of squads on a field of hexagons.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Hill Fort</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Defend the fort on the hill with your tank. Waves of enemy squads cross the river to the fort, and each shot can break a wall of timber or of stone. Play alone, or with a friend on the same keyboard or with two controllers.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="906" role="img" aria-label="A field of hexagons with a river, walls of timber and of stone, a fort on a hill, the tanks of the players and the squads of the enemy"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="links" type="button" aria-pressed="true">Relations</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="bg-cool"></i>Player 1</span>
+    <span><i class="bg-leaf"></i>Player 2</span>
+    <span><i class="bg-warm"></i>A squad that goes to the fort</span>
+    <span><i class="bg-plum"></i>A squad that goes around</span>
+    <span><i class="bg-gold"></i>A squad that hunts</span>
+    <span><i class="box rounded-[2px] bg-fur"></i>Timber: one hit</span>
+    <span><i class="box rounded-[2px] bg-rock"></i>Stone: two hits</span>
+    <span><i class="box rounded-[2px] bg-water"></i>Water</span>
+  </div>
+
+  <div class="panel data-[state=lost]:border-warm data-[state=won]:border-cool" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">Hold the fort.</p>
+    <button class="main" id="again" type="button" hidden>Play again</button>
+  </div>
+
+  <div class="grid grid-cols-2 items-start gap-x-7 gap-y-4 max-[720px]:grid-cols-1">
+    <div class="keys plain" id="keys">
+      <p>Player 1: A and D turn the tank, W goes forward, S goes back, and the space bar shoots. Player 2: the arrow keys and Enter. Player 2 joins with a press of one of these keys. A controller works too: the first one is player 1, and the second one is player 2.</p>
+    </div>
+    <div>
+      <h3>The squads</h3>
+      <ul class="flex flex-col gap-1 text-md *:flex *:items-baseline *:gap-2.5 *:border-b *:border-line *:py-1 [&_i]:inline-block [&_i]:size-2.5 [&_i]:flex-none [&_i]:rounded-full">
+        <li><i class="bg-warm"></i><span><b>To the fort:</b> the shortest way to the fort, then they shoot its walls and its keep.</span></li>
+        <li><i class="bg-plum"></i><span><b>Around:</b> a way that goes around the middle of the battlefield, and comes to the fort from a flank.</span></li>
+        <li><i class="bg-gold"></i><span><b>Hunters:</b> they follow the scent of the nearest player, and chase a player that they see.</span></li>
+        <li><i class="bg-ink"></i><span><b>The leader</b> has a flag and takes two hits. When it is lost, its squad forms again under a new leader.</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>A battlefield of hexagons</h3>
+      <p>The map is a grid of hexagons (<code>boids_grid</code> with the shape <code>{hex, pointy, odd}</code>). Each tank has the option <code>walkable</code> with that grid: no force can push it into a wall or into the water. A shell has another grid, with the walls and no water, so it flies over the river.</p>
+    </div>
+    <div>
+      <h3>A broken wall is a new grid</h3>
+      <p>A shell that breaks a wall makes a new grid for the same name (<code>boids:set_grid/3</code>) while the world runs, and new ways open for all the tanks. The director makes a field of directions again only when the new open cell changes it: the reading Fields counts them.</p>
+    </div>
+    <div>
+      <h3>Three ways to the fort</h3>
+      <p>Each squad has the rule <code>flow</code> with a field (<code>boids_field</code>). The field of the squads that go around has costs of its own: the middle of the battlefield costs more, so their way goes around it. The hunters follow a field to the nearest player, with a limit: far from the player, they smell nothing, and go to the fort. A hunter that sees a player chases it with <code>pursue</code>.</p>
+    </div>
+    <div>
+      <h3>A squad is a leader and a relation</h3>
+      <p>Two tanks of each squad have the relation <code>follows</code> to their leader, and the rule <code>leader</code> with the target <code>{related, follows}</code>, with <code>separation</code> in the squad. The lines show the relations. Each tank, each shell and the tank of each player is a <code>gen_boid</code> process.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/hill_fort/hill_fort.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+  // The map of the header, the last moment of the game, and the effects:
+  // the blasts, the pieces of the walls, and the tanks of the last frame.
+  var game = { map: null, x: null, frame: 0 };
+  var blasts = [], debris = [], tanks = {}, hulls = {};
+  var SQRT3 = Math.sqrt(3);
+  // The steel of the tracks and of the guns: dark in the two themes.
+  var STEEL = "#33364d";
+
+  function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(r, 0.1), 0, 2 * Math.PI); }
+
+  // A number from 0 to 1 for a number: the same each time.
+  function seeded(n) { var x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+
+  // The center of the hexagon {i, j} in units of the world: the odd rows
+  // are half a hexagon farther, and the row 0 is at the bottom.
+  function center(i, j) {
+    var w = game.map.cell;
+    return [w * (i + 0.5 + 0.5 * (j & 1)), w / SQRT3 * (1 + 1.5 * j)];
+  }
+
+  // The center of a hexagon in pixels of the world.
+  function at(i, j, scale, height) { var p = center(i, j); return [p[0] * scale, (height - p[1]) * scale]; }
+
+  // A pointy hexagon around a point, with the radius r (to a corner).
+  function hexagon(ctx, x, y, r) {
+    ctx.beginPath();
+    for (var k = 0; k < 6; k++) { var a = Math.PI / 6 + k * Math.PI / 3; ctx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); }
+    ctx.closePath();
+  }
+
+  // The kind of a cell of the map: the rows of the header are from the top.
+  function char(i, j) { var rows = game.map.rows; return rows[rows.length - 1 - j].charAt(i); }
+
+  // The parts of the map that do not change, drawn one time: the lines of
+  // the hexagons, the water, the hill of the fort, and the places of the
+  // tanks.
+  var painted = { key: "", canvas: null };
+  function ground(scale, height, c) {
+    var key = scale + "|" + c.water + "|" + c.edge + "|" + c.sand;
+    if (painted.key === key) { return painted.canvas; }
+    var map = game.map, r = map.cell / SQRT3 * scale;
+    var g = document.createElement("canvas");
+    g.width = Math.ceil(map.size[0] * map.cell * scale + map.cell * scale);
+    g.height = Math.ceil(height * scale);
+    var gx = g.getContext("2d");
+    // The hill: rings of earth around the keep.
+    var keep = at(map.keep[0], map.keep[1], scale, height);
+    [3.2, 2.4, 1.6].forEach(function (rings, n) {
+      gx.fillStyle = c.sand; gx.globalAlpha = 0.35 + n * 0.2;
+      circle(gx, keep[0], keep[1], rings * map.cell * scale); gx.fill();
+    });
+    gx.globalAlpha = 1;
+    for (var j = 0; j < map.size[1]; j++) {
+      for (var i = 0; i < map.size[0]; i++) {
+        var p = at(i, j, scale, height);
+        if (char(i, j) === "~") {
+          gx.fillStyle = c.water; hexagon(gx, p[0], p[1], r + 0.6); gx.fill();
+          gx.strokeStyle = c.cool; gx.globalAlpha = 0.25; gx.lineWidth = 1.5;
+          for (var k = 0; k < 2; k++) {
+            var y = p[1] + (k - 0.5) * r * 0.7, x = p[0] + (seeded(i * 31 + j * 7 + k) - 0.5) * r;
+            gx.beginPath(); gx.arc(x, y + r * 0.3, r * 0.35, Math.PI * 1.2, Math.PI * 1.8); gx.stroke();
+          }
+          gx.globalAlpha = 1;
+        } else {
+          gx.strokeStyle = c.edge; gx.globalAlpha = 0.12; gx.lineWidth = 1;
+          hexagon(gx, p[0], p[1], r); gx.stroke();
+          gx.globalAlpha = 1;
+        }
+      }
+    }
+    // The places where the squads come in, and the places of the players.
+    map.spawns.forEach(function (s) {
+      var p = at(s[0], s[1], scale, height);
+      gx.strokeStyle = c.warm; gx.globalAlpha = 0.55; gx.lineWidth = 2; gx.setLineDash([6, 6]);
+      hexagon(gx, p[0], p[1], r * 0.86); gx.stroke(); gx.setLineDash([]);
+    });
+    map.places.forEach(function (s, n) {
+      var p = at(s[0], s[1], scale, height);
+      gx.strokeStyle = n === 0 ? c.cool : c.leaf; gx.globalAlpha = 0.5; gx.lineWidth = 2;
+      hexagon(gx, p[0], p[1], r * 0.86); gx.stroke();
+    });
+    gx.globalAlpha = 1;
+    painted.key = key;
+    painted.canvas = g;
+    return g;
+  }
+
+  // A wall of timber: logs side by side. A wall of stone: stones of
+  // several sizes, and a crack after the first hit. A broken wall leaves
+  // some rubble.
+  function wall(ctx, kind, state, x, y, r, c, n) {
+    if (state === "0") {
+      ctx.fillStyle = kind === "t" ? c.fur : c.rock; ctx.globalAlpha = 0.45;
+      for (var k = 0; k < 5; k++) { circle(ctx, x + (seeded(n + k) - 0.5) * r * 1.2, y + (seeded(n + k + 0.5) - 0.5) * r * 1.2, r * (0.07 + 0.07 * seeded(n + k + 0.2))); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      return;
+    }
+    ctx.save();
+    ctx.fillStyle = c.shade; hexagon(ctx, x + r * 0.08, y + r * 0.12, r); ctx.fill();
+    hexagon(ctx, x, y, r * 0.97);
+    ctx.fillStyle = kind === "t" ? c.fur : c.rock; ctx.fill();
+    ctx.clip();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, r * 0.06);
+    if (kind === "t") {
+      // Logs: vertical lines, and the round tops of the logs.
+      for (var a = -2; a <= 2; a++) {
+        var lx = x + a * r * 0.38;
+        ctx.beginPath(); ctx.moveTo(lx + r * 0.19, y - r); ctx.lineTo(lx + r * 0.19, y + r); ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(lx - r * 0.12, y - r, r * 0.08, r * 2);
+      }
+    } else {
+      // Stones: a few round shapes with a light top.
+      [[-0.35, -0.3, 0.42], [0.35, -0.28, 0.38], [-0.05, 0.3, 0.45], [0.55, 0.4, 0.28], [-0.6, 0.35, 0.3]].forEach(function (s) {
+        ctx.beginPath(); ctx.ellipse(x + s[0] * r, y + s[1] * r, s[2] * r, s[2] * r * 0.8, 0, 0, 2 * Math.PI); ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.16)"; ctx.beginPath(); ctx.ellipse(x + s[0] * r - s[2] * r * 0.25, y + s[1] * r - s[2] * r * 0.3, s[2] * r * 0.35, s[2] * r * 0.2, -0.4, 0, 2 * Math.PI); ctx.fill();
+      });
+      if (state === "1") {
+        ctx.strokeStyle = "rgba(22, 24, 43, 0.75)"; ctx.lineWidth = Math.max(1.5, r * 0.09);
+        ctx.beginPath(); ctx.moveTo(x - r * 0.1, y - r); ctx.lineTo(x + r * 0.15, y - r * 0.35); ctx.lineTo(x - r * 0.2, y + r * 0.1); ctx.lineTo(x + r * 0.1, y + r * 0.6); ctx.lineTo(x - r * 0.05, y + r); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // The keep of the fort: a round tower of stone with a flag. It shows
+  // the hits that it took.
+  function keep(ctx, x, y, r, c, now, view) {
+    var x0 = game.x, lost = x0 ? 1 - x0.fort / Math.max(x0.most, 1) : 0;
+    ctx.fillStyle = c.shade; circle(ctx, x + r * 0.1, y + r * 0.14, r * 0.8); ctx.fill();
+    ctx.fillStyle = c.rock; circle(ctx, x, y, r * 0.78); ctx.fill();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = 2; ctx.stroke();
+    // The battlements: small blocks around the top.
+    ctx.fillStyle = c.wool;
+    for (var k = 0; k < 10; k++) {
+      var a = k * Math.PI / 5;
+      circle(ctx, x + Math.cos(a) * r * 0.64, y + Math.sin(a) * r * 0.64, r * 0.1); ctx.fill();
+    }
+    ctx.fillStyle = c.floor; circle(ctx, x, y, r * 0.48); ctx.fill();
+    if (lost > 0) {
+      ctx.fillStyle = "rgba(22, 24, 43, " + (0.6 * lost) + ")"; circle(ctx, x, y, r * 0.78); ctx.fill();
+      // Smoke from a keep that took hits.
+      var puffs = Math.ceil(lost * 4);
+      for (var p = 0; p < puffs; p++) {
+        var t = ((now / 1400) + p / puffs) % 1;
+        ctx.fillStyle = "rgba(90, 90, 100, " + (0.35 * (1 - t)) + ")";
+        circle(ctx, x + Math.sin(p * 2.1 + now * 0.001) * r * 0.3, y - t * r * 1.6, r * (0.2 + 0.3 * t)); ctx.fill();
+      }
+    }
+    // The flag has a top and a bottom.
+    view.upright(x, y, function () {
+      var wave = Math.sin(now * 0.006) * r * 0.08;
+      ctx.strokeStyle = c.ink; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -r * 1.05); ctx.stroke();
+      ctx.fillStyle = x0 && x0.phase === "lost" ? c.rock : c.cool;
+      ctx.beginPath(); ctx.moveTo(0, -r * 1.05); ctx.quadraticCurveTo(r * 0.3, -r * 0.98 + wave, r * 0.55, -r * 0.9); ctx.lineTo(0, -r * 0.72); ctx.closePath(); ctx.fill();
+    });
+  }
+
+  // The map, the walls, the keep and the pieces, under the tanks.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    game.frame++;
+    var map = game.map, x = game.x;
+    if (!map || !x) { return; }
+    var r = map.cell / SQRT3 * scale;
+    ctx.drawImage(ground(scale, height, c), 0, 0);
+    map.walls.forEach(function (w, n) {
+      var p = at(w[0], w[1], scale, height);
+      wall(ctx, w[2], x.walls.charAt(n), p[0], p[1], r, c, n * 7.3);
+    });
+    var k = at(map.keep[0], map.keep[1], scale, height);
+    keep(ctx, k[0], k[1], r, c, now, view);
+    debris = debris.filter(function (d) { return now - d.at < d.life; });
+    debris.forEach(function (d) {
+      var t = Math.max(0, now - d.at) / 1000, f = 1 - (now - d.at) / d.life;
+      ctx.fillStyle = d.color; ctx.globalAlpha = Math.max(0, f);
+      circle(ctx, d.x + d.vx * t * scale, d.y + d.vy * t * scale + 30 * t * t * scale, d.size * scale); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // The blasts of the tanks that are lost, over the tanks.
+  function above(ctx, scale, height, c, now) {
+    // A tank of the last frame that is not in this frame is lost.
+    Object.keys(tanks).forEach(function (number) {
+      var t = tanks[number];
+      if (t.frame < game.frame - 1) {
+        if (t.enemy) { blasts.push({ x: t.x, y: t.y, at: now }); }
+        delete tanks[number];
+        delete hulls[number];
+      }
+    });
+    blasts = blasts.filter(function (b) { return now - b.at < 900; });
+    blasts.forEach(function (b) {
+      var t = Math.max(0, now - b.at), k = t / 900, rr = scale * (2 + 7 * Math.sqrt(k));
+      var g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, rr);
+      g.addColorStop(0, "rgba(255, 245, 210, " + (1 - k) + ")");
+      g.addColorStop(0.4, "rgba(255, 170, 60, " + 0.8 * (1 - k) + ")");
+      g.addColorStop(1, "rgba(200, 60, 20, 0)");
+      ctx.fillStyle = g; circle(ctx, b.x, b.y, rr); ctx.fill();
+    });
+  }
+
+  // A tank: the tracks and the hull in the direction of its way, and the
+  // turret and its gun in the direction of the boid. The tanks of the
+  // players turn as a whole; a tank of the enemy turns its turret.
+  function tank(ctx, boid, size, c, now) {
+    var s = size * 0.85, kind = boid.kind, enemy = /^a tank/.test(kind.name), wreck = kind.name === "a wreck";
+    var fill = c[kind.color] || c.ink;
+    tanks[boid.number] = { x: boid.x, y: boid.y, frame: game.frame, enemy: enemy };
+    // The hull of a tank of the enemy follows its way on the screen.
+    var hull = boid.angle;
+    if (enemy) {
+      var h = hulls[boid.number];
+      if (!h) { h = hulls[boid.number] = { x: boid.x, y: boid.y, angle: boid.angle }; }
+      var dx = boid.x - h.x, dy = boid.y - h.y;
+      if (dx * dx + dy * dy > 4) {
+        var want = Math.atan2(-dy, dx), d = want - h.angle;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        h.angle += d * 0.35; h.x = boid.x; h.y = boid.y;
+      }
+      hull = h.angle;
+    }
+    ctx.save();
+    ctx.rotate(-hull);
+    ctx.fillStyle = c.shade; ctx.fillRect(-s * 0.85, -s * 0.7, s * 1.9, s * 1.55);
+    // The tracks, with marks that move.
+    var run = (now * 0.02) % (s * 0.3);
+    [-1, 1].forEach(function (side) {
+      ctx.fillStyle = wreck ? c.edge : STEEL;
+      ctx.fillRect(-s * 0.95, side * s * 0.62 - s * 0.2, s * 1.9, s * 0.4);
+      ctx.strokeStyle = c.rock; ctx.lineWidth = 1;
+      for (var m = -s * 0.95 + run; m < s * 0.95; m += s * 0.3) {
+        ctx.beginPath(); ctx.moveTo(m, side * s * 0.62 - s * 0.18); ctx.lineTo(m, side * s * 0.62 + s * 0.18); ctx.stroke();
+      }
+    });
+    ctx.fillStyle = wreck ? c.rock : fill;
+    ctx.fillRect(-s * 0.8, -s * 0.46, s * 1.6, s * 0.92);
+    ctx.strokeStyle = c.edge; ctx.lineWidth = 1.5; ctx.strokeRect(-s * 0.8, -s * 0.46, s * 1.6, s * 0.92);
+    ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(-s * 0.8, -s * 0.46, s * 1.6, s * 0.16);
+    ctx.restore();
+    if (wreck) {
+      // Smoke from a wreck.
+      for (var p = 0; p < 3; p++) {
+        var t = ((now / 1200) + p / 3) % 1;
+        ctx.fillStyle = "rgba(60, 60, 70, " + (0.45 * (1 - t)) + ")";
+        circle(ctx, Math.sin(p * 2 + now * 0.002) * s * 0.3, -t * s * 2.2, s * (0.3 + 0.4 * t)); ctx.fill();
+      }
+      return;
+    }
+    ctx.save();
+    ctx.rotate(-boid.angle);
+    ctx.fillStyle = STEEL; ctx.fillRect(s * 0.15, -s * 0.11, s * 1.15, s * 0.22);
+    ctx.fillStyle = fill; circle(ctx, 0, 0, s * 0.42); ctx.fill();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = "rgba(22, 24, 43, 0.25)"; circle(ctx, -s * 0.08, 0, s * 0.2); ctx.fill();
+    // The leader of a squad has a flag at the back of its turret.
+    if (enemy && boid.size > 0) {
+      var flap = Math.sin(now * 0.012 + boid.number) * s * 0.12;
+      ctx.strokeStyle = c.ink; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-s * 0.3, 0); ctx.lineTo(-s * 0.95, 0); ctx.stroke();
+      ctx.fillStyle = c.wool; ctx.beginPath(); ctx.moveTo(-s * 0.95, 0); ctx.lineTo(-s * 1.35, s * 0.32 + flap); ctx.lineTo(-s * 0.75, s * 0.28); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = c.edge; ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.restore();
+    // A leader that took a hit, and a tank of a player with one part of
+    // its armor, smoke.
+    if ((enemy && boid.size === 2) || (!enemy && boid.size === 1)) {
+      for (var q = 0; q < 2; q++) {
+        var u = ((now / 900) + q / 2) % 1;
+        ctx.fillStyle = "rgba(70, 70, 80, " + (0.4 * (1 - u)) + ")";
+        circle(ctx, -s * 0.2, -u * s * 1.8, s * (0.2 + 0.3 * u)); ctx.fill();
+      }
+    }
+    // A new tank of a player is safe for some time: a ring that blinks.
+    var x0 = game.x, n = kind.name === "player 2" ? 1 : 0;
+    if (!enemy && x0 && x0.safe && x0.safe[n] && Math.floor(now / 160) % 2 === 0) {
+      ctx.strokeStyle = fill; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+      circle(ctx, 0, 0, s * 1.45); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+
+  // A shell: a hot core, and a short trail behind it.
+  function shell(ctx, boid, size, c) {
+    var fill = c[boid.kind.color] || c.ink;
+    ctx.rotate(-boid.angle);
+    var g = ctx.createLinearGradient(-size * 4, 0, 0, 0);
+    g.addColorStop(0, "rgba(255, 255, 255, 0)"); g.addColorStop(1, fill);
+    ctx.fillStyle = g; ctx.fillRect(-size * 4, -size * 0.35, size * 4, size * 0.7);
+    ctx.fillStyle = fill; circle(ctx, 0, 0, size * 0.6); ctx.fill();
+    ctx.fillStyle = "#fff6d0"; circle(ctx, size * 0.1, 0, size * 0.3); ctx.fill();
+  }
+
+  // Change the message only when its text changes.
+  var said = "";
+  function say(html) {
+    if (html !== said) { said = html; el("message").innerHTML = html; }
+  }
+
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  // The tanks that each player stopped.
+  function score(x) {
+    var text = "Player 1 stopped " + plural(x.downs[0], "tank");
+    return x.tanks[1] >= 0 ? text + ", and player 2 stopped " + x.downs[1] + "." : text + ".";
+  }
+
+  // Pieces of the walls that broke or cracked since the last moment.
+  function pieces(before, x) {
+    if (!before || !game.map) { return; }
+    var now = performance.now();
+    game.map.walls.forEach(function (w, n) {
+      if (before.charAt(n) === x.walls.charAt(n)) { return; }
+      var p = center(w[0], w[1]), height = game.map.box[1], scale = 1600 / game.map.box[0];
+      var color = w[2] === "t" ? "fur" : "rock";
+      var c = getComputedStyle(document.documentElement).getPropertyValue("--color-" + color).trim();
+      for (var k = 0; k < 9; k++) {
+        var a = Math.random() * 2 * Math.PI, v = 4 + Math.random() * 10;
+        debris.push({ x: p[0] * scale, y: (height - p[1]) * scale, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 8, size: 0.25 + Math.random() * 0.4, color: c, at: now, life: 700 + Math.random() * 500 });
+      }
+    });
+  }
+
+  function show(x) {
+    var before = game.x;
+    pieces(before && before.walls, x);
+    game.x = x;
+    el("panel").setAttribute("data-state", x.phase);
+    var again = el("again");
+    var wave = "Wave " + x.wave + " of " + x.waves;
+    if (x.phase === "play") {
+      say("<b>" + wave + ".</b> " + (x.coming > 0
+        ? plural(x.coming, "squad") + " more to come. Hold the fort."
+        : "The last squads of the wave are on the battlefield."));
+      again.hidden = true;
+    } else if (x.phase === "between") {
+      say("<b>" + wave + " is beaten.</b> The next wave comes soon. " + score(x));
+      again.hidden = true;
+    } else if (x.phase === "won") {
+      say("<b>The fort stands.</b> You beat all " + x.waves + " waves. " + score(x));
+      again.textContent = "Play again";
+      again.hidden = false;
+    } else {
+      say((x.reason === "fort" ? "<b>The fort fell</b> in wave " + x.wave + ". " : "<b>No tanks are left</b> in wave " + x.wave + ". ") + score(x));
+      again.textContent = "Try again";
+      again.hidden = false;
+    }
+  }
+
+  var scene = Boids.scene({
+    name: "hill-fort", message: el("message"),
+    // The keys of the tanks turn them and move them forward and back: they
+    // are not directions of the screen. The keys of player 2 have no key
+    // on the field of a phone.
+    keys: {
+      into: el("keys"),
+      actions: [
+        {key: "left", label: "Left", codes: ["KeyA"], side: "left"},
+        {key: "right", label: "Right", codes: ["KeyD"], side: "left"},
+        {key: "forward", label: "Forward", codes: ["KeyW"]},
+        {key: "back", label: "Back", codes: ["KeyS"]},
+        {key: "fire", label: "Fire", codes: ["Space"]},
+        {key: "left2", label: "P2 Left", codes: ["ArrowLeft"], player: 2, phone: false},
+        {key: "right2", label: "P2 Right", codes: ["ArrowRight"], player: 2, phone: false},
+        {key: "forward2", label: "P2 Forward", codes: ["ArrowUp"], player: 2, phone: false},
+        {key: "back2", label: "P2 Back", codes: ["ArrowDown"], player: 2, phone: false},
+        {key: "fire2", label: "P2 Fire", codes: ["Enter", "NumpadEnter"], player: 2, phone: false}
+      ],
+      mirror: [el("again")]
+    },
+    shapes: { tank: tank, shell: shell }, beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function (header) {
+      game.map = header; game.x = null; painted.key = "";
+      tanks = {}; hulls = {}; blasts = []; debris = [];
+    },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("links"), scene.links);
+  el("again").addEventListener("click", function () { scene.send({again: true}); });
+</script>
+</body>
+</html>
