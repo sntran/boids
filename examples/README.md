@@ -504,16 +504,18 @@ there from then on (the functions of `on` and `send` run only then).
 | `flick` | the event `flick` `{velocity, speed, point}` | A drag that is fast at the release: 0.5 pixels in a millisecond or more, in its last 100 ms. `velocity` is in units of the world in a second. | Drag fast, and let go. |
 | `pinch` | the event `pinch` `{phase, scale, change, point}` | Two fingers. `scale` is from the start of the pinch, `change` from the last event: multiply a size by `change`. | Ctrl and the wheel (also a pinch of a trackpad), - and +. |
 | `twist` | the event `twist` `{phase, angle, change}` | Two fingers that turn. | Shift and the wheel. |
-| `spin` | `sense.spin`, the event `spin` `{angle, change}` | A finger that circles the point `spin.center`. Near that point (0.08 of the short side of the world), the finger turns nothing. | Drag in a circle. |
+| `spin` | `sense.spin`, the event `spin` `{angle, change}` | A finger that circles the point `spin.center`. Near that point (0.08 of the short side of the world), the finger turns nothing. The spin follows the first finger of a gesture, also while other fingers touch the field. | Drag in a circle. |
 | `pull` | the event `pull` `{phase, strength, vector, point}` | Pull a finger, and let go. `vector` goes from the start to the finger; `strength` is 1 at 0.35 of the short side of the field. A pull is also a drag: the game checks the direction of `vector`. | Drag, or hold Space (1 after one second). The vector of Space is down the screen. |
 | `sticks` | `sense.sticks` | A thumb on each half of the field: a stick starts where the thumb touches, with a radius of 0.12 of the short side of the field (40 pixels or more). A ring shows under each thumb. Less than 0.15 is 0. | W, A, S and D (the left stick); the arrows, or the mouse button (the right stick, to the mouse from the point `sticks.from`). A controller: its two sticks. |
 
 `phase` is `"start"`, `"move"` or `"end"`. A wheel and a key give one
 event with the phase `"move"`. A drag and a pull stop when a second
-finger comes (then a pinch and a twist start), and a pull that stops so,
-or that the browser cancels, ends with the strength 0. One gesture can
-give more than one event: a fast drag gives `drag`, `pull` and `flick`,
-and the game gets only the events of the inputs of `use`. Do not give
+finger comes (then a pinch and a twist start), but the spin does not
+stop: a second finger can fire while the first one turns a spinner. A
+pull that stops so, or that the browser cancels, ends with the strength
+0. One gesture can give more than one event: a fast drag gives `drag`,
+`pull` and `flick`, and the game gets only the events of the inputs of
+`use`. Do not give
 one key to two inputs of a game, and do not give a key of the sense to
 the option `keys` of the scene too (the arrows are `tilt` and the right
 stick).

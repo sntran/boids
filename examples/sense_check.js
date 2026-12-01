@@ -516,6 +516,12 @@ async function onPhone(browser) {
   await (await gesture(c2, [(s) => [x + 120 * Math.cos(s * 2 * Math.PI), y - 120 * Math.sin(s * 2 * Math.PI)]], 36, 500))();
   const spun = (await sense(t)).spin - before;
   check("phone: a finger that circles the middle counter-clockwise spins one turn", near(spun, 2 * Math.PI, 0.1), spun);
+  // The same circle while a second finger touches the field: the spin
+  // follows the first finger.
+  const before2 = (await sense(t)).spin;
+  await (await gesture(c2, [(s) => [x + 120 * Math.cos(s * 2 * Math.PI), y - 120 * Math.sin(s * 2 * Math.PI)], () => [b.x + 30, b.y + b.height - 30]], 36, 500))();
+  const spun2 = (await sense(t)).spin - before2;
+  check("phone: the spin follows the first finger while a second finger touches the field", near(spun2, 2 * Math.PI, 0.1), spun2);
   // A pull down the screen and a release.
   await clear(t);
   await (await gesture(c2, [line(x, y - 60, x, y + 60)], 8, 200))(100);

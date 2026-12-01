@@ -557,6 +557,7 @@
     var sticks = { left: null, right: null };   // the finger of each stick
     var rings = {};
     var spinAt = null;        // the last angle of the finger around the point of the spin
+    var spinner = null;       // the finger of the spin: the first finger of a gesture
 
     function count() { return Object.keys(fingers).length; }
     function weight() {
@@ -697,6 +698,7 @@
         emit("pinch", { phase: "start", scale: 1, change: 1, point: point(now2.x, now2.y) });
         emit("twist", { phase: "start", angle: 0, change: 0 });
       } else if (count() === 1) {
+        spinner = finger;
         spinAt = null;
         spinTo(state.pointer);
       }
@@ -717,6 +719,9 @@
       state.pointer = point(finger.x, finger.y);
       if (!finger.moved && length(finger.x - finger.x0, finger.y - finger.y0) > SLOP) { finger.moved = true; gesture.moved = true; }
       if (sticks[finger.side] === finger) { ring(finger.side, finger); }
+      // The spin follows its finger, also while other fingers touch the
+      // field: a second finger can fire while the first one turns.
+      if (finger === spinner) { spinTo(state.pointer); }
       if (gesture.two && count() === 2) {
         var now2 = two(), last = gesture.two.last;
         var change = now2.distance / last.distance, turned = wrap(now2.angle - last.angle);
@@ -728,7 +733,6 @@
         return;
       }
       if (gesture.multi || count() !== 1) { return; }
-      spinTo(state.pointer);
       if (!finger.moved) { return; }
       var previous = finger.trail.length > 1 ? finger.trail[finger.trail.length - 2] : [now, finger.x0, finger.y0];
       emit("drag", {
@@ -769,6 +773,7 @@
         gesture.two = null;
       }
       delete fingers[event.pointerId];
+      if (finger === spinner) { spinner = null; }
       emit("press", { down: false, side: finger.side, point: point(finger.x, finger.y), id: finger.id });
       if (sticks[finger.side] === finger) { sticks[finger.side] = null; ring(finger.side, null); }
       if (count() > 0) { return; }
