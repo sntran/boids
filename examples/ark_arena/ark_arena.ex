@@ -868,8 +868,9 @@ defmodule BoidsExamples.Games.ArkArena do
       end
     end
 
-    # A pack comes in from a side of the arena far from the rover, just
-    # outside the arena. The rule contain brings it in.
+    # A pack comes in from a side of the arena, just outside the arena, at
+    # one of the three sides that are farthest from the rover. The rule
+    # contain brings it in.
     defp pack(state, {kind, count}, rover) do
       {width, height} = Game.box()
 
@@ -880,9 +881,8 @@ defmodule BoidsExamples.Games.ArkArena do
         {{width / 2, height + 2.0}, {1.0, 0.0}, {0.0, -1.0}}
       ]
 
-      # One of the two sides that are farthest from the rover.
       {{x, y}, along, inward} =
-        sides |> Enum.sort_by(&(-:boids_vec.dist(elem(&1, 0), rover))) |> Enum.take(2) |> Enum.random()
+        sides |> Enum.sort_by(&(-:boids_vec.dist(elem(&1, 0), rover))) |> Enum.take(3) |> Enum.random()
 
       span = if elem(along, 0) > 0, do: width * 0.35, else: height * 0.35
       center = :boids_vec.add({x, y}, :boids_vec.scale(along, (:rand.uniform() - 0.5) * 2 * span))
@@ -909,7 +909,7 @@ defmodule BoidsExamples.Games.ArkArena do
     end
 
     @doc false
-    def speed(:grunts, wave), do: 9.0 + 0.5 * (wave - 1)
+    def speed(:grunts, wave), do: 10.0 + 0.5 * (wave - 1)
     def speed(:runners, wave), do: 14.0 + 0.5 * (wave - 1)
     def speed(:splitters, wave), do: 5.5 + 0.3 * (wave - 1)
 

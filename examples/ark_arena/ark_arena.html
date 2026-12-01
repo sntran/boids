@@ -288,9 +288,9 @@
   function beneath(ctx, scale, height, c, now, sprites, view) {
     unit = scale; tall = height;
     var w = 160 * scale, h = height * scale, inset = scale * 0.8;
-    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(2, scale * 0.35); ctx.setLineDash([scale * 2.5, scale * 1.5]);
+    ctx.strokeStyle = c.rock; ctx.globalAlpha = 0.7; ctx.lineWidth = Math.max(2, scale * 0.35); ctx.setLineDash([scale * 2.5, scale * 1.5]);
     ctx.strokeRect(inset, inset, w - 2 * inset, h - 2 * inset);
-    ctx.setLineDash([]);
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
     marks.forEach(function (m) {
       if (m.kind !== "taken") { return; }
       var k = Math.min(1, (now - m.at) / 6000);
@@ -324,10 +324,11 @@
       ctx.beginPath(); ctx.moveTo(p.x + p.vx * t, p.y + p.vy * t); ctx.lineTo(p.x + p.vx * (t + 0.03), p.y + p.vy * (t + 0.03)); ctx.stroke();
     });
     ctx.lineCap = "butt";
+    // The number of the next wave, away from the place of the rover at the start.
     if (x && x.phase === "between" && x.wave < x.waves) {
       ctx.globalAlpha = 0.55; ctx.fillStyle = c.ink; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.font = "600 " + Math.round(scale * 7 * boost) + "px sans-serif";
-      view.upright(80 * scale, height * scale / 2, function () { ctx.fillText("Wave " + (x.wave + 1), 0, 0); });
+      view.upright(80 * scale, height * scale * 0.28, function () { ctx.fillText("Wave " + (x.wave + 1), 0, 0); });
     }
     ctx.globalAlpha = 1;
   }
