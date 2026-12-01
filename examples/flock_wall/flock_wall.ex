@@ -46,7 +46,7 @@ defmodule BoidsExamples.Games.FlockWall do
       shows:
         "arrive at a place that moves (the birds of the wall, and the paddle), flee and separation when a hit scatters the birds, alignment and cohesion that keep the scattered birds together, and a rule of its own (the curve of the ball).",
       icon:
-        ~S(<path class="fill-cool" d="M6 12 Q10 7 14 11 L18 10 L15 14 Q10 17 6 12 Z"/><path class="fill-cool" d="M21 12 Q25 7 29 11 L33 10 L30 14 Q25 17 21 12 Z"/><path class="fill-warm" d="M36 12 Q40 7 44 11 L48 10 L45 14 Q40 17 36 12 Z"/><path class="fill-cool" d="M13 22 Q17 17 21 21 L25 20 L22 24 Q17 27 13 22 Z"/><path class="fill-cool" d="M29 22 Q33 17 37 21 L41 20 L38 24 Q33 27 29 22 Z"/><path d="M30 46 Q38 38 34 28" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.4"/><circle class="fill-boid" cx="30" cy="46" r="3"/><rect class="fill-rock" x="14" y="50" width="28" height="4" rx="2"/>),
+        ~S(<path class="fill-cool" d="M3 10 Q8 4 13 9 L17 8 L14 12 Q8 15 3 10 Z"/><path class="fill-cool" d="M21 10 Q26 4 31 9 L35 8 L32 12 Q26 15 21 10 Z"/><path class="fill-warm" d="M39 10 Q44 4 49 9 L53 8 L50 12 Q44 15 39 10 Z"/><path class="fill-cool" d="M12 22 Q17 16 22 21 L26 20 L23 24 Q17 27 12 22 Z"/><path class="fill-cool" d="M30 22 Q35 16 40 21 L44 20 L41 24 Q35 27 30 22 Z"/><path d="M28 43 Q36 36 30 28" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.4"/><circle class="fill-boid" cx="28" cy="44" r="3.2"/><rect class="fill-rock" x="12" y="49" width="32" height="4" rx="2"/>),
       order: 230
     }
   end
