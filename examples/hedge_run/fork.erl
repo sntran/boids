@@ -139,8 +139,10 @@ Hunt = fun(Seen = #{game := Game, fields := Fs}, Boid = #{pos := Pos, data := #{
                    _ ->
                        {R, Speed} = Rules(New, K),
                        Look = case New of flee -> afraid; home -> home; _ -> K end,
+                       %% The size 1 shows a cat that chases the mouse.
+                       Size = case New of chase -> 1; _ -> 0 end,
                        boids_boid:update(Boid, #{rules => R, max_speed => Speed,
-                                                 data => #{kind => Look, cat => K, mode => New}})
+                                                 data => #{kind => Look, cat => K, mode => New, size => Size}})
                end
        end,
 Cat = fun(K, Mode) ->

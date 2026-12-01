@@ -1,0 +1,190 @@
+// The shapes of the boids of some games, for the option `shapes` of
+// Boids.scene (scene.js): the page of a game and the playground, which
+// draws the fork of a game with the shapes of the game. Each shape is
+// draw(ctx, boid, size, c, now, view): the canvas is at the point of the
+// boid and not turned, boid.angle is its direction, and boid.size is the
+// size of the boid in the moment (a number that the game gives).
+(function () {
+  function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(r, 0.1), 0, 2 * Math.PI); }
+
+  function oval(ctx, x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(rx, 0.1), Math.max(ry, 0.1), 0, 0, 2 * Math.PI); }
+
+  // Hedge Run: the colors of the cats, in the order of their numbers.
+  var catColors = ["warm", "plum", "gold", "cool"];
+
+  // Hedge Run: the mouse and the cats. A cat that runs from the mouse,
+  // or that goes to its den, has a kind of its own (in the fork of the
+  // game, the kinds afraid and home).
+  var hedgeRun = {
+    mouse: function (ctx, boid, size, c, now) {
+      var s = size * 0.95, wag = Math.sin(now * 0.012 + boid.number) * s * 0.25;
+      ctx.rotate(-boid.angle);
+      ctx.fillStyle = c.shade;
+      oval(ctx, s * 0.1, s * 0.12, s * 0.62, s * 0.4); ctx.fill();
+      ctx.strokeStyle = c.fur;
+      ctx.lineWidth = Math.max(1.2, s * 0.08);
+      ctx.beginPath(); ctx.moveTo(-s * 0.5, 0); ctx.quadraticCurveTo(-s * 0.95, wag, -s * 1.35, -wag * 0.4); ctx.stroke();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = c.edge;
+      ctx.fillStyle = c.fur;
+      oval(ctx, -s * 0.05, 0, s * 0.55, s * 0.36); ctx.fill(); ctx.stroke();
+      oval(ctx, s * 0.42, 0, s * 0.3, s * 0.24); ctx.fill(); ctx.stroke();
+      [-1, 1].forEach(function (side) {
+        ctx.fillStyle = c.fur;
+        circle(ctx, s * 0.28, side * s * 0.25, s * 0.15); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = c.wool;
+        circle(ctx, s * 0.28, side * s * 0.25, s * 0.08); ctx.fill();
+        ctx.fillStyle = c.edge;
+        circle(ctx, s * 0.52, side * s * 0.1, s * 0.045); ctx.fill();
+      });
+      ctx.fillStyle = c.warm;
+      circle(ctx, s * 0.73, 0, s * 0.06); ctx.fill();
+    },
+    cat: function (ctx, boid, size, c, now, view) {
+      var s = size * 0.9, kind = boid.kind;
+      var afraid = kind.name === "a cat that runs from the mouse" || kind.name === "afraid";
+      var home = kind.name === "a cat that goes to its den" || kind.name === "home";
+      var fill = c[kind.color] || c.rock;
+      var swish = Math.sin(now * (afraid ? 0.03 : 0.008) + boid.number) * 0.6;
+      ctx.save();
+      if (home) { ctx.globalAlpha = 0.45; }
+      ctx.rotate(-boid.angle);
+      ctx.fillStyle = c.shade;
+      oval(ctx, s * 0.1, s * 0.14, s * 0.7, s * 0.42); ctx.fill();
+      // The tail.
+      ctx.strokeStyle = fill;
+      ctx.lineCap = "round";
+      ctx.lineWidth = s * 0.16;
+      ctx.beginPath(); ctx.moveTo(-s * 0.5, 0); ctx.quadraticCurveTo(-s * 0.95, s * swish, -s * 1.25, s * swish * 0.4); ctx.stroke();
+      ctx.lineCap = "butt";
+      // The body, and the fur up on a cat that is afraid.
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = c.edge;
+      ctx.lineWidth = 1.3;
+      if (afraid) {
+        ctx.beginPath();
+        for (var k = 0; k < 18; k++) {
+          var a = k * Math.PI / 9, r = k % 2 === 0 ? 1.18 : 0.92;
+          ctx.lineTo(Math.cos(a) * s * 0.62 * r, Math.sin(a) * s * 0.38 * r);
+        }
+        ctx.closePath();
+      } else {
+        oval(ctx, 0, 0, s * 0.62, s * 0.38);
+      }
+      ctx.fill(); ctx.stroke();
+      // Stripes on the back.
+      ctx.strokeStyle = c.edge;
+      ctx.lineWidth = Math.max(1, s * 0.06);
+      [-0.25, 0, 0.25].forEach(function (x) {
+        ctx.beginPath(); ctx.moveTo(x * s, -s * 0.3); ctx.quadraticCurveTo(x * s - s * 0.08, 0, x * s, s * 0.3); ctx.stroke();
+      });
+      // The head and its ears.
+      ctx.fillStyle = fill;
+      ctx.lineWidth = 1.3;
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath();
+        ctx.moveTo(s * 0.5, side * s * 0.1); ctx.lineTo(s * 0.62, side * s * 0.42); ctx.lineTo(s * 0.8, side * s * 0.16);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      });
+      circle(ctx, s * 0.66, 0, s * 0.27); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = afraid ? c.wool : c.gold;
+      [-1, 1].forEach(function (side) { circle(ctx, s * 0.8, side * s * 0.1, s * 0.055); ctx.fill(); });
+      // A cat that is afraid, or that goes to its den, has a collar in its own color.
+      if ((afraid || home) && boid.size >= 1) {
+        ctx.fillStyle = c[catColors[boid.size - 1]] || c.ink;
+        circle(ctx, s * 0.42, 0, s * 0.13); ctx.fill();
+      }
+      ctx.restore();
+      // A cat that chases the mouse.
+      if (boid.size === 1 && !afraid && !home) {
+        view.upright(0, 0, function () {
+          ctx.font = "700 " + Math.round(s * 0.9) + "px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = c.panel;
+          ctx.strokeText("!", 0, -s * 1.05);
+          ctx.fillStyle = fill;
+          ctx.fillText("!", 0, -s * 1.05);
+        });
+      }
+    }
+  };
+
+  // The ship, with its nose to the sky. Its size is 0 for a wreck, which
+  // the page does not show, and 2 while it is safe: it blinks, in a ring.
+  function drawSkiff(ctx, boid, s, c, now) {
+    if (boid.size <= 0) { return; }
+    var safe = boid.size === 2;
+    if (safe && Math.floor(now / 120) % 2 === 1) { ctx.globalAlpha = 0.35; }
+    ctx.rotate(-boid.angle);
+    var f = 0.8 + 0.2 * Math.sin(now * 0.04);
+    ctx.fillStyle = c.gold;
+    ctx.beginPath(); ctx.moveTo(-s * 0.45, s * 0.22); ctx.lineTo(-s * (0.9 + 0.25 * f), 0); ctx.lineTo(-s * 0.45, -s * 0.22); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(s, 0); ctx.lineTo(s * 0.1, s * 0.3); ctx.lineTo(-s * 0.45, s); ctx.lineTo(-s * 0.62, s * 0.92);
+    ctx.lineTo(-s * 0.5, 0); ctx.lineTo(-s * 0.62, -s * 0.92); ctx.lineTo(-s * 0.45, -s); ctx.lineTo(s * 0.1, -s * 0.3);
+    ctx.closePath();
+    ctx.fillStyle = c.warm; ctx.fill();
+    ctx.lineWidth = Math.max(1, s * 0.06); ctx.strokeStyle = c.edge; ctx.stroke();
+    ctx.fillStyle = c.wool;
+    ctx.beginPath(); ctx.ellipse(s * 0.25, 0, s * 0.28, s * 0.11, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (safe) {
+      ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1.5, s * 0.07); ctx.setLineDash([s * 0.3, s * 0.3]);
+      ctx.beginPath(); ctx.arc(0, 0, s * 1.5, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+
+  // A swift: long curved wings and a forked tail. Its size is its mode:
+  // 0 in the formation (the wings beat), 1 in a dive (the wings are
+  // swept back), 2 in a scatter (the wings beat fast). A leader is gold,
+  // with a crest and a glow.
+  function drawSwift(ctx, boid, s, c, now) {
+    var leader = boid.kind.name === "leaders";
+    var p = (boid.number % 97) / 97 * 2 * Math.PI;
+    var beat = boid.size === 1 ? 0.3 : (boid.size === 2 ? 0.6 + 0.4 * Math.sin(now * 0.05 + p) : 0.72 + 0.28 * Math.sin(now * 0.014 + p));
+    var sweep = boid.size === 1 ? 0.8 : 0.35;
+    if (leader) {
+      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 1.8);
+      g.addColorStop(0, "rgba(240, 192, 74, 0.35)"); g.addColorStop(1, "rgba(240, 192, 74, 0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, s * 1.8, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.rotate(-boid.angle);
+    ctx.fillStyle = leader ? c.gold : c.wool;
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.05);
+    [-1, 1].forEach(function (side) {
+      var tipX = -s * (0.35 + sweep), tipY = side * s * (0.35 + 0.95 * beat);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.25, side * s * 0.08);
+      ctx.quadraticCurveTo(s * 0.1, tipY * 0.95, tipX, tipY);
+      ctx.quadraticCurveTo(-s * 0.12, side * s * 0.35 * beat, -s * 0.3, side * s * 0.06);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.5, s * 0.15, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.4, 0); ctx.lineTo(-s * 0.95, s * 0.22); ctx.lineTo(-s * 0.7, 0); ctx.lineTo(-s * 0.95, -s * 0.22);
+    ctx.closePath(); ctx.fill();
+    if (leader) {
+      ctx.fillStyle = c.warm;
+      ctx.beginPath(); ctx.moveTo(s * 0.42, 0); ctx.lineTo(s * 0.12, s * 0.2); ctx.lineTo(s * 0.2, 0); ctx.lineTo(s * 0.12, -s * 0.2); ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // A quill: a sharp feather, with its point to its way.
+  function drawQuill(ctx, boid, s, c) {
+    ctx.rotate(-boid.angle);
+    ctx.fillStyle = c.plum; ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(s * 0.7, 0); ctx.quadraticCurveTo(-s * 0.2, s * 0.45, -s * 1.1, s * 0.14);
+    ctx.lineTo(-s * 1.1, -s * 0.14); ctx.quadraticCurveTo(-s * 0.2, -s * 0.45, s * 0.7, 0);
+    ctx.fill();
+    ctx.globalAlpha = 1; ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, s * 0.08);
+    ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 1.3, 0); ctx.stroke();
+  }
+
+  Boids.shapes = {
+    mouse: hedgeRun.mouse, cat: hedgeRun.cat,
+    skiff: drawSkiff, swift: drawSwift, quill: drawQuill
+  };
+})();

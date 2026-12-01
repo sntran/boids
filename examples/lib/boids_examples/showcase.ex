@@ -3,12 +3,14 @@ defmodule BoidsExamples.Showcase do
   The pages of the examples. `/examples` is a grid of cards: the games
   (`BoidsExamples.Game.all/0`), and the card "Create your own" for the
   playground. And
-  `/examples/SLUG` is the page of a game (`page/0` of its module). An old
+  `/examples/SLUG` is the page of a game (`page/0` of its module), with
+  the button Fork for a game with a fork, `/examples/SLUG/fork` the
+  scripts of that fork, and `/examples/playground` the playground. An old
   address moves to its new address (301): `/showcases/SLUG` to
   `/examples/SLUG`.
   """
   @behaviour :cowboy_handler
-  alias BoidsExamples.Card
+  alias BoidsExamples.{Card, Fork}
 
   @impl true
   def init(request, {:moved, to}) do
@@ -20,16 +22,82 @@ defmodule BoidsExamples.Showcase do
     {:ok, html(request, 200, index()), :index}
   end
 
+  def init(request, :playground) do
+    {:ok, html(request, 200, playground()), :playground}
+  end
+
+  def init(request, :fork) do
+    slug = :cowboy_req.binding(:game, request)
+
+    request =
+      case BoidsExamples.Game.find(slug) do
+        nil ->
+          :cowboy_req.reply(404, %{"content-type" => "text/plain"}, "There is no such game.", request)
+
+        module ->
+          case Fork.scripts(module) do
+            nil ->
+              :cowboy_req.reply(404, %{"content-type" => "text/plain"}, "This game has no fork.", request)
+
+            scripts ->
+              body = :json.encode(Map.merge(scripts, %{"slug" => slug, "title" => module.info().title}))
+              :cowboy_req.reply(200, %{"content-type" => "application/json"}, body, request)
+          end
+      end
+
+    {:ok, request, :fork}
+  end
+
   def init(request, state) do
     slug = :cowboy_req.binding(:game, request)
 
     request =
       case slug && BoidsExamples.Game.find(slug) do
         nil -> :cowboy_req.reply(404, %{"content-type" => "text/plain"}, "There is no such game.", request)
-        module -> html(request, 200, module.page())
+        module -> html(request, 200, page(module))
       end
 
     {:ok, request, state}
+  end
+
+  @doc """
+  The page of a game. A game with a fork gets the button Fork beside its
+  title: to the fork in the playground, or to the same fork on GitHub
+  Pages when code forks are off here (`BoidsExamples.Fork.on?/0`).
+  """
+  def page(module) do
+    if Fork.scripts(module) do
+      link = ~s(<a class="button" href="#{Fork.address(module.info().slug)}" data-fork>Fork</a>)
+
+      String.replace(
+        module.page(),
+        ~r{<h1>(.*?)</h1>},
+        ~s(<div class="flex flex-wrap items-center justify-between gap-3"><h1>\\1</h1>#{link}</div>),
+        global: false
+      )
+    else
+      module.page()
+    end
+  end
+
+  @doc """
+  The page of the playground, with the forks of the games as data: the
+  slug and the title of each one, the setting of the forks here, and the
+  site of GitHub Pages.
+  """
+  def playground do
+    forks =
+      for game <- BoidsExamples.Game.all(), Fork.scripts(game) do
+        %{slug: game.info().slug, title: game.info().title}
+      end
+
+    data = :json.encode(%{forks: forks, on: Fork.on?(), pages: Fork.pages()})
+    # JSON in a script element: no "<" can end the element.
+    data = data |> IO.iodata_to_binary() |> String.replace("<", "\\u003c")
+
+    Path.join(:code.priv_dir(:boids_examples), "playground.html")
+    |> File.read!()
+    |> String.replace("<!-- forks -->", ~s(<script type="application/json" id="forks">#{data}</script>))
   end
 
   @doc """
@@ -39,11 +107,13 @@ defmodule BoidsExamples.Showcase do
   """
   def index do
     template = File.read!(Path.join(:code.priv_dir(:boids_examples), "examples.html"))
-    cards = Enum.map(BoidsExamples.Game.all(), &game(&1.info())) ++ [own()]
+    cards = Enum.map(BoidsExamples.Game.all(), &game/1) ++ [own()]
     String.replace(template, "<!-- games -->", Card.grid(cards))
   end
 
-  defp game(%{slug: slug, title: title, tag: tag, pitch: pitch, shows: shows, icon: icon}) do
+  defp game(module) do
+    %{slug: slug, title: title, tag: tag, pitch: pitch, shows: shows, icon: icon} = module.info()
+
     Card.card(%{
       href: "/examples/#{slug}",
       title: title,
@@ -51,7 +121,8 @@ defmodule BoidsExamples.Showcase do
       icon: icon,
       tag: tag,
       shows: shows,
-      action: "Play"
+      action: "Play",
+      fork: if(Fork.scripts(module), do: Fork.address(slug))
     })
   end
 

@@ -48,7 +48,8 @@
 //   The controllers of `gamepad.js` (next to this file) give these keys:
 //   the scene loads that file, and gives it `scene.keys` (the option)
 //   and `scene.hold(id, down)` (a key of the pad, "pad-up", or of an
-//   action).
+//   action). `scene.showKeys(false)` hides the keys and stops them, and
+//   `scene.label(id, text)` gives the key of an action a new label.
 // - `scene.direction("left")` gives the direction of the world for a
 //   direction of the screen.
 // - `sense`: the gestures and the motion of the person, for a game that
@@ -293,6 +294,7 @@
     // --- The keys of a game --------------------------------------------
 
     var down = {};      // the keys that are down: "pad-up" for an arrow, or the name of a key
+    var keysOn = true;  // the keys work and show (showKeys)
     var buttons = {};
     var all = [];       // the keys in the order of the page
     var corners = { left: [], right: [] };
@@ -311,7 +313,7 @@
     }
 
     function setKey(id, on) {
-      if (!id || !!down[id] === on) { return; }
+      if (!id || !!down[id] === on || (on && !keysOn)) { return; }
       if (on) { down[id] = true; } else { delete down[id]; }
       if (buttons[id]) { buttons[id].classList.toggle("down", on); }
       sendKeys();
@@ -377,7 +379,7 @@
 
       window.addEventListener("keydown", function (event) {
         var code = codes[event.code];
-        if (!code || event.target.closest("textarea, input, select")) { return; }
+        if (!code || !keysOn || event.target.closest("textarea, input, select")) { return; }
         event.preventDefault();
         if (code.hold) { setKey(code.hold, true); } else if (!event.repeat) { send(code.send); }
       });
@@ -1137,6 +1139,15 @@
         ready: false, motion: "wait", device: "computer", tilt: { x: 0, y: 0 }, heading: 0, aim: null, face: "up", spin: 0, pointer: null,
         sticks: { left: { x: 0, y: 0, down: false }, right: { x: 0, y: 0, down: false } }
       } : null,
+      // The keys work and show, or not: the playground has keys only for
+      // a fork of a game.
+      showKeys: function (on) {
+        keysOn = !!on;
+        thumbs.hidden = !keysOn;
+        if (!keysOn) { Object.keys(down).forEach(function (id) { setKey(id, false); }); }
+      },
+      // A new label for the key of an action.
+      label: function (id, text) { if (buttons[id]) { buttons[id].textContent = text; } },
       // The view now: the turn, the pixels of the screen for one unit of
       // the world, and the box of the world (null before the start).
       view: function () {

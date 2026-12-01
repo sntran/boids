@@ -192,13 +192,13 @@ defmodule BoidsExamples.Fork.Allow do
           )
 
   # The operators and the guard functions of erlang.
-  @erlang_ops (for {function, arity} <- :erlang.module_info(:exports),
-                   :erl_internal.arith_op(function, arity) or :erl_internal.comp_op(function, arity) or
-                     :erl_internal.bool_op(function, arity) or :erl_internal.list_op(function, arity) or
-                     :erl_internal.guard_bif(function, arity),
-                   function not in [:!],
-                   into: %{},
-                   do: {{function, arity}, true})
+  @erlang_ops for {function, arity} <- :erlang.module_info(:exports),
+                  :erl_internal.arith_op(function, arity) or :erl_internal.comp_op(function, arity) or
+                    :erl_internal.bool_op(function, arity) or :erl_internal.list_op(function, arity) or
+                    :erl_internal.guard_bif(function, arity),
+                  function not in [:!],
+                  into: %{},
+                  do: {{function, arity}, true}
 
   # The functions of erlang with a check of the size of the result.
   @erlang_sized %{
@@ -328,7 +328,8 @@ defmodule BoidsExamples.Fork.Allow do
   defp rule(module, function, arity) when is_map_key(@modules, module) do
     cond do
       is_map_key(@refused, {module, function}) ->
-        {:refused, "The function #{name(module, function, arity)} is not allowed in a fork: it #{@refused[{module, function}]}."}
+        {:refused,
+         "The function #{name(module, function, arity)} is not allowed in a fork: it #{@refused[{module, function}]}."}
 
       module in [:maps, Map] ->
         {:check, :no_struct}
@@ -364,7 +365,8 @@ defmodule BoidsExamples.Fork.Allow do
         module == :erlang and function in [:spawn, :spawn_link, :spawn_monitor, :spawn_opt] ->
           " A fork starts no processes: boids:add/2 starts a boid."
 
-        module == :erlang and function in [:list_to_atom, :binary_to_atom, :list_to_existing_atom, :binary_to_existing_atom] ->
+        module == :erlang and
+            function in [:list_to_atom, :binary_to_atom, :list_to_existing_atom, :binary_to_existing_atom] ->
           " A fork makes no atom from a text."
 
         module == :erlang and function in [:put, :get, :erase, :get_keys] ->
@@ -398,7 +400,8 @@ defmodule BoidsExamples.Fork.Allow do
         if function == :add, do: {:instead, fn ^world, options -> Fork.Boid.add(session, options) end}, else: :ok
 
       nil ->
-        {:refused, "boids:#{function}/#{length(args)} needs the world, and the script has no world yet: call it in a fun of the fork (step, decide or act)."}
+        {:refused,
+         "boids:#{function}/#{length(args)} needs the world, and the script has no world yet: call it in a fun of the fork (step, decide or act)."}
 
       _session ->
         {:refused, "boids:#{function}/#{length(args)} gets only the world of this fork."}
@@ -455,9 +458,14 @@ defmodule BoidsExamples.Fork.Allow do
       end
 
     case size do
-      {cols, rows} when is_integer(cols) and is_integer(rows) and cols * rows <= @max_cells -> :ok
-      {cols, rows} when is_integer(cols) and is_integer(rows) -> {:refused, "A grid of a fork has #{@max_cells} cells at most."}
-      _ -> :ok
+      {cols, rows} when is_integer(cols) and is_integer(rows) and cols * rows <= @max_cells ->
+        :ok
+
+      {cols, rows} when is_integer(cols) and is_integer(rows) ->
+        {:refused, "A grid of a fork has #{@max_cells} cells at most."}
+
+      _ ->
+        :ok
     end
   end
 
@@ -621,9 +629,14 @@ defmodule BoidsExamples.Fork.Allow do
     acc = walk(value, acc)
 
     case size do
-      :default -> acc
-      {:integer, _, bits} when bits <= @max_segment -> acc
-      _ -> [error(anno, "A segment of a binary in a fork has a size that is a number of #{@max_segment} or less.") | acc]
+      :default ->
+        acc
+
+      {:integer, _, bits} when bits <= @max_segment ->
+        acc
+
+      _ ->
+        [error(anno, "A segment of a binary in a fork has a size that is a number of #{@max_segment} or less.") | acc]
     end
   end
 

@@ -287,25 +287,38 @@ defmodule BoidsExamples.Fork do
          :ok <- check(is_list(spec.boids), "boids is a list of the options of each boid."),
          :ok <- check(is_map(spec.grids) and Enum.all?(spec.grids, fn {_, g} -> grid?(g) end), @grids),
          :ok <- check(is_map(spec.fields) and map_size(spec.fields) <= 16, "fields is a map, with 16 fields at most."),
-         :ok <- check(points?(spec.obstacles, 3) and length(spec.obstacles) <= 64, "obstacles is [{X, Y, Radius}], 64 at most."),
+         :ok <-
+           check(
+             points?(spec.obstacles, 3) and length(spec.obstacles) <= 64,
+             "obstacles is [{X, Y, Radius}], 64 at most."
+           ),
          :ok <- check(is_list(spec.relations) and Enum.all?(spec.relations, &match?({_, _, _}, &1)), @relations),
-         :ok <- check(is_list(spec.paths) and Enum.all?(spec.paths, &points?(&1, 2)), "paths is a list of lists of {X, Y}."),
+         :ok <-
+           check(is_list(spec.paths) and Enum.all?(spec.paths, &points?(&1, 2)), "paths is a list of lists of {X, Y}."),
          :ok <- check(is_map(spec.keys), "keys is #{"#"}{a => Label, b => Label}."),
-         :ok <- check(Enum.all?(spec.step, &is_function(&1, 2)), "step is fun(Tick, Game) -> Game end, or a list of them.") do
+         :ok <-
+           check(Enum.all?(spec.step, &is_function(&1, 2)), "step is fun(Tick, Game) -> Game end, or a list of them.") do
       {:ok, %{spec | kinds: kinds, keys: labels(spec.keys)}}
     end
   end
 
-  def spec(value) when is_map(value), do: {:error, "The spec of a fork has box => {Width, Height}, each from 40 to 400."}
+  def spec(value) when is_map(value),
+    do: {:error, "The spec of a fork has box => {Width, Height}, each from 40 to 400."}
+
   def spec(value), do: {:error, "The script gives #{inspect(value, limit: 3)}, and not the map of a fork."}
 
   defp check(true, _text), do: :ok
   defp check(false, text), do: {:error, "The spec of the fork: " <> text}
 
-  defp grid?(grid), do: :boids_grid.is_grid(grid) and elem(:boids_grid.size(grid), 0) * elem(:boids_grid.size(grid), 1) <= 65_536
+  defp grid?(grid),
+    do: :boids_grid.is_grid(grid) and elem(:boids_grid.size(grid), 0) * elem(:boids_grid.size(grid), 1) <= 65_536
 
   defp points?(list, size) when is_list(list),
-    do: Enum.all?(list, &(is_tuple(&1) and tuple_size(&1) == size and Enum.all?(Tuple.to_list(&1), fn n -> is_number(n) end)))
+    do:
+      Enum.all?(
+        list,
+        &(is_tuple(&1) and tuple_size(&1) == size and Enum.all?(Tuple.to_list(&1), fn n -> is_number(n) end))
+      )
 
   defp points?(_list, _size), do: false
 
@@ -359,9 +372,14 @@ defmodule BoidsExamples.Fork do
     marks
     |> Enum.take(@max_marks)
     |> Enum.flat_map(fn
-      {x, y, color} when is_number(x) and is_number(y) -> [[round1(x), round1(y), one_of(color, @colors, "ink"), 1]]
-      {x, y, color, s} when is_number(x) and is_number(y) and is_number(s) -> [[round1(x), round1(y), one_of(color, @colors, "ink"), round1(s)]]
-      _ -> []
+      {x, y, color} when is_number(x) and is_number(y) ->
+        [[round1(x), round1(y), one_of(color, @colors, "ink"), 1]]
+
+      {x, y, color, s} when is_number(x) and is_number(y) and is_number(s) ->
+        [[round1(x), round1(y), one_of(color, @colors, "ink"), round1(s)]]
+
+      _ ->
+        []
     end)
   end
 

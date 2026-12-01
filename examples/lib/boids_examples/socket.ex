@@ -5,8 +5,9 @@ defmodule BoidsExamples.Socket do
   The server sends `{"start": HEADER}` when a scene starts, then
   `{"m": MOMENT}` at each tick, or `{"error": TEXT}`. The page sends
   `{"keys": [NAME]}` for the keys that are down (the game), `{"scene":
-  DEFINITION}` to start a scene of its own (the playground), or
-  `{"pick": N}`, `{"order": [NAME]}` and `{"go": true}` (the flight).
+  DEFINITION}` to start a scene of its own (the playground) and
+  `{"stop": true}` to stop it, or `{"pick": N}`, `{"order": [NAME]}` and
+  `{"go": true}` (the flight).
 
   The life of the socket:
 
@@ -69,6 +70,16 @@ defmodule BoidsExamples.Socket do
       %{"bye" => true} ->
         if scene, do: BoidsExamples.Scene.stop(scene)
         {[{:close, 1000, "bye"}], %{state | scene: nil}}
+
+      # Stop: the scene of a page with a definition stops, and the page
+      # keeps its socket for its next definition.
+      %{"stop" => true} when scene != nil ->
+        if BoidsExamples.Scene.waits?(module) do
+          BoidsExamples.Scene.stop(scene)
+          {[text(%{stopped: true})], %{state | scene: nil}}
+        else
+          {[], state}
+        end
 
       %{"scene" => definition} = message ->
         cond do

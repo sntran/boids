@@ -20,7 +20,7 @@
 
   <div class="flex flex-col gap-2.5">
     <h1>Playground</h1>
-    <p class="max-w-[66ch] text-lg text-muted">Define kinds of boids and their rules, then run the scene. The server starts one process for each boid of your definition.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Define kinds of boids and their rules, then run the scene. The server starts one process for each boid of your definition. Or fork a game: read its code in Erlang or in Elixir, change it, and run it.</p>
   </div>
 
   <section class="two">
@@ -28,10 +28,19 @@
       <div class="flex flex-wrap items-center gap-2">
         <label for="preset">Start from</label>
         <select id="preset"></select>
+        <select id="language" aria-label="The language of the code" hidden>
+          <option value="erlang">Erlang</option>
+          <option value="elixir">Elixir</option>
+        </select>
         <button class="main" id="run" type="button">Run</button>
+        <button id="stop" type="button">Stop</button>
+        <button id="reset" type="button" hidden>Reset</button>
+        <button id="share" type="button" hidden>Share</button>
       </div>
+      <p class="text-md text-muted" id="note" hidden></p>
+      <input class="w-full font-data text-sm" id="link" type="text" readonly aria-label="The link of this fork" hidden>
       <textarea id="definition" spellcheck="false" aria-label="The definition of the scene, in JSON"></textarea>
-      <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+      <div class="flex min-h-[1.5em] flex-col items-start gap-1 text-md text-warm" id="error" role="alert"></div>
     </div>
     <div>
       <div class="field">
@@ -44,6 +53,11 @@
           <button id="pause" type="button" aria-pressed="false">Pause</button>
           <button id="links" type="button" aria-pressed="true">Relations</button>
         </div>
+      </div>
+      <p class="text-md" id="message" hidden></p>
+      <div class="flex flex-col items-start gap-1 text-md text-warm" id="stops" role="status"></div>
+      <div class="keys" id="keys" data-phone="tools" hidden>
+        <p>Play the fork with the arrows (or W, A, S and D), Space for A, K for B, a controller, or the pointer on the field.</p>
       </div>
     </div>
   </section>
@@ -95,12 +109,26 @@
     </div>
   </section>
 
+  <section class="two">
+    <div>
+      <h2>A code fork</h2>
+      <p class="max-w-[66ch] text-lg text-muted">A fork is the core of a game as a script, in Erlang or in Elixir. Its value is a map: the box, the kinds, the boids with their rules (a rule can be a fun), the grids, the fields, and the step of the game. The script runs in a restricted evaluation: it can call only the functions of a list (the modules of data, the helpers of the library, and the functions of <code>boids</code> for its own world). It has no file, no network, no message, no process and no module.</p>
+      <p class="max-w-[66ch] text-lg text-muted">The evaluation has 5 seconds and 32 MB. A step of a boid has 200,000 reductions and 200 ms: a boid that goes over stops, and the page tells it. A link of Share has the code in its address; a page that opens such a link does not run the code before you press Run.</p>
+    </div>
+    <div>
+      <h2>Where a fork runs</h2>
+      <p class="max-w-[66ch] text-lg text-muted">A fork runs only where the VM is your own: in your browser, on the site of GitHub Pages. On the site of Cloudflare Workers, all the visitors share one VM, so the button Fork opens the same fork on GitHub Pages.</p>
+    </div>
+  </section>
+
   <footer>
     This site is the library itself: one Erlang VM in WebAssembly, made with
     <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
   </footer>
 </div>
+<!-- forks -->
 <script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
 <script>
   var el = function (id) { return document.getElementById(id); };
   var presets = {
@@ -144,33 +172,288 @@
     }
   };
 
-  var select = el("preset");
-  Object.keys(presets).forEach(function (name) { select.appendChild(document.createElement("option")).textContent = name; });
-  function show(name) { el("definition").value = JSON.stringify(presets[name], null, 2); }
+  // The forks of the games (the server gives them), the setting of the
+  // forks here, and the site of GitHub Pages.
+  var data = el("forks") ? JSON.parse(el("forks").textContent) : { forks: [], on: false, pages: "" };
+  // The base path of the app (GitHub Pages): the prefix of scene.js.
+  var base = document.querySelector('script[src$="/assets/scene.js"]').getAttribute("src").replace(/\/assets\/scene\.js$/, "");
+  var mode = "json";      // "json" (a definition) or "code" (a fork)
+  var fork = null;        // the fork of a game: {slug, title, erlang, elixir}
+  var drafts = {};        // the code in each language, with the changes
+  var header = null;      // the header of the scene that runs
+  var marks = [];         // the marks of the game of the fork
+  var autorun = true;     // the code runs when the socket opens: not the code of a link
 
-  function run() {
-    var definition;
-    el("error").textContent = "";
-    try {
-      definition = JSON.parse(el("definition").value);
-    } catch (error) {
-      el("error").textContent = "The definition is not JSON: " + error.message;
-      return;
+  var select = el("preset");
+  var definitions = select.appendChild(document.createElement("optgroup"));
+  definitions.label = "Definitions";
+  Object.keys(presets).forEach(function (name) {
+    var option = definitions.appendChild(document.createElement("option"));
+    option.textContent = name;
+    option.value = "json:" + name;
+  });
+  if (data.forks.length > 0) {
+    var forks = select.appendChild(document.createElement("optgroup"));
+    forks.label = data.on ? "Forks of the games" : "Forks of the games (on GitHub Pages)";
+    data.forks.forEach(function (one) {
+      var option = forks.appendChild(document.createElement("option"));
+      option.textContent = "Fork: " + one.title;
+      option.value = "fork:" + one.slug;
+    });
+  }
+
+  function say(id, text) { el(id).textContent = text || ""; el(id).hidden = !text; }
+
+  // The errors: one line for each, and a button that selects its line of
+  // the code.
+  function errors(id, texts) {
+    var box = el(id);
+    box.textContent = "";
+    texts.forEach(function (text) {
+      var row = box.appendChild(document.createElement("p"));
+      var m = /^(?:[^:]*: )?Line (\d+): /.exec(text);
+      if (m && mode === "code") {
+        var go = row.appendChild(document.createElement("button"));
+        go.type = "button";
+        go.textContent = "Line " + m[1];
+        go.addEventListener("click", function () { line(Number(m[1])); });
+        row.appendChild(document.createTextNode(" " + text.replace("Line " + m[1] + ": ", "")));
+      } else {
+        row.textContent = text;
+      }
+    });
+  }
+
+  // Select a line of the code.
+  function line(n) {
+    var area = el("definition"), lines = area.value.split("\n"), start = 0;
+    for (var i = 0; i < n - 1 && i < lines.length; i++) { start += lines[i].length + 1; }
+    area.focus();
+    area.setSelectionRange(start, start + (lines[n - 1] || "").length);
+  }
+
+  function setMode(next) {
+    mode = next;
+    var code = mode === "code";
+    el("language").hidden = el("reset").hidden = el("share").hidden = !code;
+    el("keys").hidden = !code;
+    el("definition").setAttribute("aria-label", code ? "The code of the fork" : "The definition of the scene, in JSON");
+    scene.showKeys(code);
+    if (!code) { say("message", ""); errors("stops", []); say("link", ""); }
+  }
+
+  function language() { return el("language").value; }
+
+  // The address of this page on the site of GitHub Pages.
+  function onPages() { return data.pages + "#/examples/playground" + location.search + location.hash; }
+
+  function off(text) {
+    say("note", "");
+    var note = el("note");
+    note.hidden = false;
+    note.appendChild(document.createTextNode(text + " "));
+    var a = note.appendChild(document.createElement("a"));
+    a.href = onPages();
+    a.textContent = "Open this fork on GitHub Pages.";
+  }
+
+  function show(value) {
+    errors("error", []);
+    say("link", "");
+    if (value.indexOf("json:") === 0) {
+      setMode("json");
+      say("note", "");
+      el("definition").value = JSON.stringify(presets[value.slice(5)], null, 2);
+      autorun = true;
+      run(true);
+    } else {
+      load(value.slice(5));
     }
-    if (!scene.send({scene: definition})) { el("error").textContent = "There is no connection to the server. Load the page again."; }
+  }
+
+  // The fork of a game: its scripts, from the server.
+  function load(slug) {
+    if (!data.on) { off("Code forks run only where the VM is your own."); return; }
+    fetch(base + "/examples/" + slug + "/fork").then(function (r) { return r.json(); }).then(function (one) {
+      fork = one;
+      drafts = { erlang: one.erlang, elixir: one.elixir };
+      select.value = "fork:" + slug;
+      setMode("code");
+      say("note", "The fork of " + one.title + ". Change the code, then press Run.");
+      el("definition").value = drafts[language()];
+      autorun = true;
+      run(true);
+    }).catch(function () { errors("error", ["There is no fork of this game."]); });
+  }
+
+  // Send the code or the definition. With quiet, no text when the page
+  // has no connection yet: it sends when the socket opens.
+  function run(quiet) {
+    var message;
+    errors("error", []);
+    errors("stops", []);
+    if (mode === "code") {
+      drafts[language()] = el("definition").value;
+      message = {scene: {code: el("definition").value, language: language()}};
+    } else {
+      try {
+        message = {scene: JSON.parse(el("definition").value)};
+      } catch (error) {
+        errors("error", ["The definition is not JSON: " + error.message]);
+        return;
+      }
+    }
+    if (!scene.send(message) && quiet !== true) { errors("error", ["There is no connection to the server. Load the page again."]); }
+  }
+
+  // --- A link with the code: deflate, then base64url ------------------
+
+  function pack(text) {
+    var stream = new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return new Response(stream).arrayBuffer().then(function (buffer) {
+      var bytes = new Uint8Array(buffer), chars = "";
+      for (var i = 0; i < bytes.length; i++) { chars += String.fromCharCode(bytes[i]); }
+      return btoa(chars).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    });
+  }
+
+  function unpack(packed) {
+    var chars = atob(packed.replace(/-/g, "+").replace(/_/g, "/"));
+    var bytes = new Uint8Array(chars.length);
+    for (var i = 0; i < chars.length; i++) { bytes[i] = chars.charCodeAt(i); }
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Response(stream).text();
+  }
+
+  // The link of the fork: on GitHub Pages, the address of the start page
+  // with the page of the frame in its fragment.
+  function share() {
+    pack(el("definition").value).then(function (packed) {
+      var page = "/examples/playground#code=" + language() + "." + packed;
+      var link = base ? location.origin + base.replace(/\/app$/, "/") + "#" + page : location.origin + page;
+      var input = el("link");
+      input.value = link;
+      input.hidden = false;
+      input.select();
+      if (navigator.clipboard) { navigator.clipboard.writeText(link).catch(function () {}); }
+      say("note", "The link of this fork is below: anyone who opens it gets this code.");
+    });
+  }
+
+  // A fork from a link: the page does not run it before the visitor
+  // presses Run.
+  function fromLink(lang, packed) {
+    if (!data.on) { off("Code forks run only where the VM is your own."); return; }
+    unpack(packed).then(function (code) {
+      if (code.length > 20000) { throw new Error("long"); }
+      el("language").value = lang;
+      drafts = { erlang: "", elixir: "" };
+      drafts[lang] = code;
+      fork = null;
+      autorun = false;
+      setMode("code");
+      el("definition").value = code;
+      say("note", "This fork came from a link. Read the code, then press Run.");
+    }).catch(function () { errors("error", ["The link of this fork is not good."]); });
+  }
+
+  // --- The drawings of a fork -----------------------------------------
+
+  // The grids of the fork (their blocked cells), its paths, and the marks
+  // of its game, under the boids.
+  function beneath(ctx, scale, height, c) {
+    if (mode !== "code" || !header) { return; }
+    (header.grids || []).forEach(function (grid) {
+      var n = grid.rows.length, side = grid.cell * scale;
+      ctx.fillStyle = c.leaf;
+      ctx.globalAlpha = 0.85;
+      grid.rows.forEach(function (row, r) {
+        for (var i = 0; i < row.length; i++) {
+          if (row.charAt(i) !== "#") { continue; }
+          var x = (grid.origin[0] + i * grid.cell) * scale, y = (height - grid.origin[1] - (n - r) * grid.cell) * scale;
+          ctx.fillRect(x + side * 0.06, y + side * 0.06, side * 0.88, side * 0.88);
+        }
+      });
+      ctx.globalAlpha = 1;
+    });
+    ctx.strokeStyle = c.cool;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.45;
+    ctx.setLineDash([7, 9]);
+    (header.paths || []).forEach(function (path) {
+      ctx.beginPath();
+      path.forEach(function (p) { ctx.lineTo(p[0] * scale, (height - p[1]) * scale); });
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    marks.forEach(function (m) {
+      ctx.fillStyle = c[m[2]] || c.ink;
+      ctx.beginPath();
+      ctx.arc(m[0] * scale, (height - m[1]) * scale, Math.max(m[3] * scale, 1), 0, 2 * Math.PI);
+      ctx.fill();
+    });
   }
 
   var scene = Boids.scene({
-    name: "playground", turn: false,
+    name: "playground", turn: false, message: el("message"),
+    keys: { into: el("keys"), pad: true, actions: [{key: "a", label: "A", codes: ["Space", "KeyJ"]}, {key: "b", label: "B", codes: ["KeyK"]}] },
     canvas: el("field"), readings: el("readings"), source: el("source"),
-    onOpen: run,
-    onError: function (text) { el("error").textContent = text; }
+    beneath: beneath, shapes: Boids.shapes,
+    onStart: function (h) {
+      header = h;
+      marks = [];
+      scene.label("a", (h.keys && h.keys.a) || "A");
+      scene.label("b", (h.keys && h.keys.b) || "B");
+    },
+    onMore: function (x) {
+      if (mode !== "code") { return; }
+      marks = x.marks || [];
+      say("message", x.message);
+      errors("stops", (x.error ? [x.error] : []).concat(x.stops || []));
+    },
+    onOpen: function () { if (autorun) { run(true); } },
+    onError: function (text) { errors("error", text.split("\n")); }
   });
-  select.addEventListener("change", function () { show(select.value); run(); });
-  el("run").addEventListener("click", run);
+
+  select.addEventListener("change", function () { show(select.value); });
+  el("language").addEventListener("change", function () {
+    var other = language() === "erlang" ? "elixir" : "erlang";
+    drafts[other] = el("definition").value;
+    el("definition").value = drafts[language()] || "";
+  });
+  el("run").addEventListener("click", function () { autorun = true; run(); });
+  el("stop").addEventListener("click", function () { scene.send({stop: true}); errors("stops", []); });
+  el("reset").addEventListener("click", function () {
+    if (fork) { drafts[language()] = fork[language()]; el("definition").value = fork[language()]; run(); }
+    else { errors("error", ["This code has no game to go back to."]); }
+  });
+  el("share").addEventListener("click", share);
+  // The pointer on the field, for a fork: at most 10 times in a second.
+  var pointed = 0;
+  ["pointermove", "pointerdown"].forEach(function (type) {
+    el("field").addEventListener(type, function (event) {
+      var now = performance.now();
+      if (mode !== "code" || (type === "pointermove" && now - pointed < 100)) { return; }
+      pointed = now;
+      var p = scene.toWorld(event);
+      if (p) { scene.send({point: p}); }
+    });
+  });
   Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
   Boids.toggle(el("links"), scene.links);
-  show(select.value);
+  setMode("json");
+
+  // The fork of the address: ?fork=SLUG, or #code=LANGUAGE.PACKED (a link).
+  var wanted = new URLSearchParams(location.search).get("fork");
+  var linked = /^#code=(erlang|elixir)\.([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (linked) {
+    fromLink(linked[1], linked[2]);
+  } else if (wanted && data.forks.some(function (one) { return one.slug === wanted; })) {
+    if (data.on) { load(wanted); } else { off("Code forks run only where the VM is your own."); }
+  } else {
+    el("definition").value = JSON.stringify(presets[Object.keys(presets)[0]], null, 2);
+  }
 </script>
 </body>
 </html>

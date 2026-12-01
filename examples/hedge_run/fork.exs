@@ -206,7 +206,9 @@ hunt = fn %{game: game, fields: fs} = seen, %{pos: pos, data: %{cat: k, mode: mo
   else
     {r, speed} = rules.(new, k)
     look = Map.get(%{flee: :afraid, home: :home}, new, k)
-    :boids_boid.update(boid, %{rules: r, max_speed: speed, data: %{kind: look, cat: k, mode: new}})
+    # The size 1 shows a cat that chases the mouse.
+    size = if new == :chase, do: 1, else: 0
+    :boids_boid.update(boid, %{rules: r, max_speed: speed, data: %{kind: look, cat: k, mode: new, size: size}})
   end
 end
 

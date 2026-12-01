@@ -123,8 +123,11 @@ defmodule BoidsExamples.Fork.Eval do
     with {:ok, tokens} <- scan(code),
          {:ok, exprs} <- parse_exprs(tokens) do
       case :erl_lint.exprs(exprs, []) do
-        {:ok, _warnings} -> {:ok, exprs}
-        {:error, errors, _warnings} -> {:error, for({_file, list} <- errors, {anno, module, text} <- list, do: located(anno, module, text))}
+        {:ok, _warnings} ->
+          {:ok, exprs}
+
+        {:error, errors, _warnings} ->
+          {:error, for({_file, list} <- errors, {anno, module, text} <- list, do: located(anno, module, text))}
       end
     end
   end
@@ -185,7 +188,8 @@ defmodule BoidsExamples.Fork.Eval do
           {node, [%{line: meta[:line], text: "#{form} is not allowed in a fork."} | errors]}
 
         {:%, meta, [_name, _fields]} = node, errors ->
-          {node, [%{line: meta[:line], text: "A struct is not allowed in a fork (only a range, a..b): use a map."} | errors]}
+          {node,
+           [%{line: meta[:line], text: "A struct is not allowed in a fork (only a range, a..b): use a map."} | errors]}
 
         node, errors ->
           {node, errors}

@@ -87,6 +87,7 @@
   </footer>
 </div>
 <script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
 <script>
   var el = function (id) { return document.getElementById(id); };
 
@@ -126,78 +127,6 @@
       seen = e[0];
     });
     if (seen < 0) { seen = 0; }
-  }
-
-  // The ship, with its nose to the sky. Its size is 0 for a wreck, which
-  // the page does not show, and 2 while it is safe: it blinks, in a ring.
-  function drawSkiff(ctx, boid, s, c, now) {
-    if (boid.size <= 0) { return; }
-    var safe = boid.size === 2;
-    if (safe && Math.floor(now / 120) % 2 === 1) { ctx.globalAlpha = 0.35; }
-    ctx.rotate(-boid.angle);
-    var f = 0.8 + 0.2 * Math.sin(now * 0.04);
-    ctx.fillStyle = c.gold;
-    ctx.beginPath(); ctx.moveTo(-s * 0.45, s * 0.22); ctx.lineTo(-s * (0.9 + 0.25 * f), 0); ctx.lineTo(-s * 0.45, -s * 0.22); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(s, 0); ctx.lineTo(s * 0.1, s * 0.3); ctx.lineTo(-s * 0.45, s); ctx.lineTo(-s * 0.62, s * 0.92);
-    ctx.lineTo(-s * 0.5, 0); ctx.lineTo(-s * 0.62, -s * 0.92); ctx.lineTo(-s * 0.45, -s); ctx.lineTo(s * 0.1, -s * 0.3);
-    ctx.closePath();
-    ctx.fillStyle = c.warm; ctx.fill();
-    ctx.lineWidth = Math.max(1, s * 0.06); ctx.strokeStyle = c.edge; ctx.stroke();
-    ctx.fillStyle = c.wool;
-    ctx.beginPath(); ctx.ellipse(s * 0.25, 0, s * 0.28, s * 0.11, 0, 0, 2 * Math.PI); ctx.fill();
-    ctx.globalAlpha = 1;
-    if (safe) {
-      ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1.5, s * 0.07); ctx.setLineDash([s * 0.3, s * 0.3]);
-      ctx.beginPath(); ctx.arc(0, 0, s * 1.5, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
-    }
-  }
-
-  // A swift: long curved wings and a forked tail. Its size is its mode:
-  // 0 in the formation (the wings beat), 1 in a dive (the wings are
-  // swept back), 2 in a scatter (the wings beat fast). A leader is gold,
-  // with a crest and a glow.
-  function drawSwift(ctx, boid, s, c, now) {
-    var leader = boid.kind.name === "leaders";
-    var p = (boid.number % 97) / 97 * 2 * Math.PI;
-    var beat = boid.size === 1 ? 0.3 : (boid.size === 2 ? 0.6 + 0.4 * Math.sin(now * 0.05 + p) : 0.72 + 0.28 * Math.sin(now * 0.014 + p));
-    var sweep = boid.size === 1 ? 0.8 : 0.35;
-    if (leader) {
-      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 1.8);
-      g.addColorStop(0, "rgba(240, 192, 74, 0.35)"); g.addColorStop(1, "rgba(240, 192, 74, 0)");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, s * 1.8, 0, 2 * Math.PI); ctx.fill();
-    }
-    ctx.rotate(-boid.angle);
-    ctx.fillStyle = leader ? c.gold : c.wool;
-    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.05);
-    [-1, 1].forEach(function (side) {
-      var tipX = -s * (0.35 + sweep), tipY = side * s * (0.35 + 0.95 * beat);
-      ctx.beginPath();
-      ctx.moveTo(s * 0.25, side * s * 0.08);
-      ctx.quadraticCurveTo(s * 0.1, tipY * 0.95, tipX, tipY);
-      ctx.quadraticCurveTo(-s * 0.12, side * s * 0.35 * beat, -s * 0.3, side * s * 0.06);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-    });
-    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.5, s * 0.15, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.4, 0); ctx.lineTo(-s * 0.95, s * 0.22); ctx.lineTo(-s * 0.7, 0); ctx.lineTo(-s * 0.95, -s * 0.22);
-    ctx.closePath(); ctx.fill();
-    if (leader) {
-      ctx.fillStyle = c.warm;
-      ctx.beginPath(); ctx.moveTo(s * 0.42, 0); ctx.lineTo(s * 0.12, s * 0.2); ctx.lineTo(s * 0.2, 0); ctx.lineTo(s * 0.12, -s * 0.2); ctx.closePath(); ctx.fill();
-    }
-  }
-
-  // A quill: a sharp feather, with its point to its way.
-  function drawQuill(ctx, boid, s, c) {
-    ctx.rotate(-boid.angle);
-    ctx.fillStyle = c.plum; ctx.globalAlpha = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(s * 0.7, 0); ctx.quadraticCurveTo(-s * 0.2, s * 0.45, -s * 1.1, s * 0.14);
-    ctx.lineTo(-s * 1.1, -s * 0.14); ctx.quadraticCurveTo(-s * 0.2, -s * 0.45, s * 0.7, 0);
-    ctx.fill();
-    ctx.globalAlpha = 1; ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, s * 0.08);
-    ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 1.3, 0); ctx.stroke();
   }
 
   // A text over the field, upright on a phone, that goes up and fades.
@@ -274,7 +203,7 @@
   var scene = Boids.scene({
     name: "swoop-wing", message: el("message"),
     keys: {into: el("keys"), pad: true, actions: [{key: "fire", label: "Shoot", codes: ["Space", "KeyK"]}], mirror: [el("go")]},
-    shapes: {skiff: drawSkiff, swift: drawSwift, quill: drawQuill}, beneath: beneath, above: above,
+    shapes: {skiff: Boids.shapes.skiff, swift: Boids.shapes.swift, quill: Boids.shapes.quill}, beneath: beneath, above: above,
     canvas: el("field"), readings: el("readings"), source: el("source"),
     onStart: function () { more = null; seen = -1; effects = []; },
     onMore: show,

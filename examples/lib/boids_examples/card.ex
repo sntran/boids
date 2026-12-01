@@ -23,8 +23,8 @@ defmodule BoidsExamples.Card do
   @doc """
   A card: its link (`href`), its `title` and its `text`, and if given an
   `icon` (the SVG of 56 by 56), a `tag`, the text `shows`, an `action`
-  (a word at the bottom: "Play"), and more classes (`class`). The texts
-  are escaped; the icon is not.
+  (a word at the bottom: "Play"), a link to the fork of a game (`fork`),
+  and more classes (`class`). The texts are escaped; the icon is not.
   """
   def card(%{href: href, title: title, text: text} = card) do
     icon =
@@ -38,6 +38,14 @@ defmodule BoidsExamples.Card do
       if card[:action],
         do: ~s(\n  <span class="mt-auto pt-1 font-medium text-cool" aria-hidden="true">#{escape(card.action)} →</span>),
         else: ""
+
+    # A second link over the link of the card: the fork of a game.
+    action =
+      if card[:fork],
+        do:
+          ~s(\n  <div class="mt-auto flex items-baseline justify-between pt-1">#{String.replace(action, ~s(class="mt-auto pt-1 ), ~s(class="))}) <>
+            ~s(<a class="relative z-10 text-sm" href="#{card.fork}">Fork the code</a></div>),
+        else: action
 
     ~s(<li class="#{@card} #{card[:class]}">#{head}\n  <h2 class="m-0 text-lg"><a class="#{@link}" href="#{href}">) <>
       ~s(#{escape(title)}</a></h2>\n  <p class="mt-0">#{escape(text)}</p>#{shows}#{action}\n</li>)
