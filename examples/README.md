@@ -47,6 +47,7 @@ a part of the library: the Hex package does not have them.
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
 | [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways. | Fields of directions where a wall is a cost and not a block: a squad goes around a wall, or stops and breaks through it. A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
 | [Sky Gallery](sky_gallery/sky_gallery.ex) | A light gun at a fair: point your phone to move the sight, tap to fire, and turn the phone face down and up again to load the gun (on a computer, the mouse and a click). Flocks of balloon drones fly over the fair, and each drone dodges the sight. Make the points of each round in 60 seconds, and do not hit the decoys. | The rule dodge of a boid that the person moves (the sight), flee from a shot, a leader that holds its place with arrive while its flock comes back with the rule leader and the target {related, follows}, wander of a lost flock, decoys that arrive at the sight, and the inputs aim, tap and face of `sense.js`. |
+| [Flock Wall](flock_wall/flock_wall.ex) | Tilt your phone to move a paddle, and break a wall of birds with a ball. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. A swipe as the ball meets the paddle curves the ball. | The rule arrive at a place that moves (each bird of the wall, and the paddle), flee and separation in a scatter, alignment and cohesion that keep the scattered birds together, a rule of its own (the curve of the ball), and the tilt and a swipe of a phone (see [Gestures and motion](#gestures-and-motion)). |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -1061,6 +1062,90 @@ the permission there on an iPhone yet.
     3 runs; in the first round (12 to 13 boids), 1.03 to 1.10 million.
     Rock Patrol, measured in the same way, does 1.39 to 1.49 million. A
     round has 56 boids at most.
+- Flock Wall is the example for the tilt and the gestures of a phone
+  (see [Gestures and motion](#gestures-and-motion)), and for a formation
+  that keeps its shape when it loses boids:
+  [`flock_wall.ex`](flock_wall/flock_wall.ex). The rules of each kind of
+  boid (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | A bird of the wall | `hold`, `back` | `arrive` 3 at its place (slow radius 6), `separation` 1 (radius 2.6). The place moves with the wall, and the target of `arrive` is the place 0.2 seconds later. Speed 30 |
+  | | `scatter`: 0.9 seconds after a hit on a bird 9 or less from it | `flee` 3 from the point where the ball touched the bird (radius 14), `separation` 2.5 (radius 6), `alignment` 1 and `cohesion` 0.4 (radius 9), `contain` 2 (margin 6). Speed 34 |
+  | | `away`: the ball hit it two times | `flee` 3 from the point of the hit, `separation` 1 from the other birds that fly away. It stops out of the box |
+  | The paddle | | `arrive` at the place of the person, on the ground, with the weight 1 / step and the slow radius 130 × step (a step is 0.05 or 0.1 second). Speed 130 |
+  | The ball | | `Ball.curve/3` 1, a rule of its own: the spin times the velocity turned by 90 degrees, a force across the way. Speed 60, 64, 68 and 72 in the four levels |
+
+  The decisions:
+
+  - **The tilt gives a place, as the knob of a paddle.** The place of
+    the paddle is 80 + 92 × the tilt (a full tilt of 25 degrees is a
+    little more than the side), and the mouse gives the place under it.
+    A tilt as a speed is slow to turn back, and a ball is fast. The keys
+    and the left stick of a controller go back to 0 when the person lets
+    go, so they give a speed (100 units in a second): the page reads
+    `tilt.from` of `sense.js`. A phone with no motion (no sensors, or a
+    "no" on iOS): the paddle goes to the finger on the field.
+  - **On a phone in landscape,** the paddle is at the bottom of the
+    screen, and the tilt across the screen (level is 0, with no
+    calibration) moves it. In portrait the world turns: the paddle is
+    along the long side of the screen, and the tilt along the screen
+    moves it. Its 0 is the first reading; the button "Reset the tilt"
+    makes the pose now the 0.
+  - **The spin is a swipe at the time of the bounce:** 0.45 seconds
+    before the ball meets the paddle (or a launch), or 0.3 seconds after.
+    A flick ends when the finger goes up, and its message goes with the
+    next moment. The speed of the swipe along the ground gives a spin of
+    -1 to 1, and a spin of 1 turns the ball 1.5 radians in a second,
+    less with the time (to 1/e in 1.2 seconds). In the tests, the ball
+    turns 0.54 to 0.61 radians in 0.5 seconds. A hit of a ball that
+    curves gives two times more points. On a computer, a fast drag is a
+    swipe, and Z and X curve the ball too.
+  - **The wall closes its gaps.** A wall of N birds has the first N
+    places of its shape. The first places are the front line and the
+    outer rings, and the last places are the back and the middle. One
+    second after the first hit of a group of hits, the director gives
+    places again: a bird that did not scatter keeps its place, and the
+    scattered birds and a bird out of the first N places take the free
+    places, the nearest pair first. So a bird of the back flies to the
+    gap of a bird that flew away, and the wall keeps its outline and its
+    front, and becomes thin from the back. In a first version, the
+    middle of a shape came first: the wall became narrow from its ends,
+    and the ball missed it more often.
+  - **The weight of the paddle is 1 / step.** The force of a rule changes
+    the velocity by the force times the time of the step. With the
+    weight 1, the paddle took 0.9 seconds to its full speed, and a
+    program that aims lost its 3 balls in 15 seconds. With 1 / step, it comes
+    to its place in one or two steps (40 units in 0.36 seconds).
+  - **The ball checks all of its way in a step:** the first touch of a
+    circle of a bird (the radius 2.3 + 1.2), the top of the paddle, or a
+    side of the box. It bounces there, and goes on in its new direction
+    for the rest of the step. After a bounce, the part of the speed up
+    or down is 0.3 or more, and the paddle adds a random angle of 2.4
+    degrees at most: with no random part, a player that aims well made
+    the same loop for 80 seconds. The middle of the paddle sends the
+    ball up, and an end at 60 degrees.
+  - **The scatter:** in the tests, the scattered birds go from 8.3 to
+    19.4 to 20.0 units from the bird of the hit in 0.64 seconds, and the
+    closest two stay 3.5 or more apart (4.5 or more in 4 runs of a check
+    with 8 birds). With `alignment` and `cohesion`, the order of their
+    directions (the length of the mean direction) is 0.80 to 0.81, and
+    their spread (the mean distance to the nearest bird) is 6.8 to 7.0;
+    with no such rules, 0.66 to 0.68 and 8.0 to 8.4.
+  - **A level is about 1.5 to 2 minutes** for a player that aims at the
+    middle of the wall: a program that does it cleared the first level
+    in 92 seconds and the third in 103, with no ball lost.
+  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
+    one moment for the page at each tick, and a player that moves the
+    paddle at each tick) for 10 seconds: the first wall (24 birds, 26
+    boids) 2.10 to 2.15 million reductions, and the last wall (38 birds,
+    40 boids at most) 3.6 to 3.7 million. The moments are 9.5 KB/s and
+    13.5 KB/s. A bird does about 850 reductions in a step. The birds
+    search their neighbors at one step of 2, and give `arrive` a new
+    target only when their place moved 0.25 or more: a change of the
+    rules is about a third of a step, because the library checks the
+    rules. Rock Patrol, measured in the same way, does 0.94 to 1.53
+    million, and Swoop Wing at its start 1.12 million.
 
 ## The limit of the scenes
 
