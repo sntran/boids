@@ -355,6 +355,12 @@ loads as before.
   twist, a spin, a pull, two sticks), in the directions of the world. Each input has a
   way with the mouse and the keys, and the sticks come from a controller too. A check in
   Chromium with fake sensors runs in CI (`examples/sense_check.js`).
+- Code forks: the button Fork of a game opens the core of the game as a script in Erlang or in
+  Elixir in the playground (Hedge Run, Swoop Wing and Night Fold). The visitor changes the code
+  and runs it, through a restricted evaluation with an allowlist (`erl_eval`, and Elixir
+  expanded to the same Erlang forms), with budgets of time, reductions and memory. A fork runs
+  only where the VM is the visitor's own (GitHub Pages, or `BOIDS_FORKS=code`); on Workers, the
+  button goes to GitHub Pages. A link of Share has the code, and does not run it before Run.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of

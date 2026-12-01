@@ -58,8 +58,9 @@ follow each other.
 | `/docs` | The pages of the documentation (the files of [`docs/`](../docs)), as a grid of cards. |
 | `/docs/NAME` | The page `docs/NAME.md` (see [The documentation on the site](#the-documentation-on-the-site)). |
 | `/examples` | The games as a grid of cards, with what each one shows of the library. The last card, "Create your own", goes to the playground. |
-| `/examples/SLUG` | The page of one game. |
-| `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
+| `/examples/SLUG` | The page of one game. A game with a fork has the button Fork (see [Code forks](#code-forks)). |
+| `/examples/SLUG/fork` | The scripts of the fork of a game, as JSON. |
+| `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move, or runs the fork of a game (`?fork=SLUG`). |
 | `/ws/SCENE`, `/assets/...` | The socket of a scene, and the files of the pages. |
 
 The addresses of the versions of the site before go to the new
@@ -219,6 +220,9 @@ Make a folder `my_game` here, with three files:
    components and utility classes, with no `<style>` (see
    [The styles](#the-styles)).
 3. `my_game_test.exs`: its tests.
+
+A game can also have a fork: `fork.erl` and `fork.exs` in its folder
+(see [Add the fork of a game](#add-the-fork-of-a-game)).
 
 The site finds the new game with no other change: the list of the
 examples, the address of its page (`/examples/SLUG`) and its socket come
@@ -1501,6 +1505,255 @@ keys.
 - The library checks the options and the rules. A bad definition gives a
   text for the visitor, and starts no world.
 
+## Code forks
+
+A visitor can fork a game into the playground: the core of the game as
+a script in Erlang or in Elixir, which the visitor reads, changes and
+runs. The button Fork is on the page of each game with a fork, and on
+its card in `/examples`. Hedge Run, Swoop Wing and Night Fold have a
+fork. The model is the restricted shell of
+[BEAM.com](https://github.com/sntran/BEAM.com)
+(`examples/worker/src/worker_shell.erl`): `erl_eval` evaluates the code,
+and an allowlist checks each call.
+
+### How it works
+
+- **The script of a fork** is in the folder of its game: `fork.erl` and
+  `fork.exs`. `use BoidsExamples.Game` puts them in the module (the
+  callback `fork/0`), and `/examples/SLUG/fork` gives them as JSON. A
+  script is not the module of the game: it is shorter, and it shows how
+  the game uses the library. Its value is a map, the spec of the fork:
+
+  | Key | Value |
+  |---|---|
+  | `box`, `wrap`, `ground` | The world: `{Width, Height}` (each from 40 to 400), `true` for a world that wraps, and the ground of the page |
+  | `kinds` | How the page draws the boids: `#{name, shape, color, size}`. The page draws a boid with the kind of `kind` in its data, else with the kind of the name of its group |
+  | `boids` | The boids at the start: the options of `boids_boid`, with rules that can be funs, and `kind`, `decide` (`fun(Seen, Boid) -> Boid`, before the forces) and `act` (`fun(Boid) -> Boid`, after the movement) |
+  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`), the fields (`boids_field`), the obstacles and the relations of the world |
+  | `paths`, `zones`, `keys` | For the page: lines, zones, and the labels of the actions A and B |
+  | `game`, `step` | The state of the game, and a fun (or a list of small funs) `fun(Tick, Game) -> Game` for each step of the game: the score, the waves, a win and a loss |
+
+  `Tick` has the world, the seconds, the keys that are down (`up`,
+  `down`, `left`, `right`, `a`, `b`) and the pointer. The boids see the
+  game, the keys and the pointer in `Seen`. The page shows the keys
+  `readings`, `message`, `marks` and `zones` of the game.
+- **The player still plays a fork:** a boid of the script reads the keys
+  in a rule or in `decide` (the mouse of Hedge Run, the dog of Night
+  Fold, the ship of Swoop Wing). The keys come from the keyboard, from
+  the keys on the field of a phone, from a controller (`gamepad.js`),
+  and the pointer from the mouse or a finger on the field. The motion
+  layer (`sense.js`) is not in this branch.
+- **The page** sends `{"scene": {"code": TEXT, "language": "erlang"}}`
+  to the socket of the playground, and `{"stop": true}`. The server
+  evaluates the code, checks the spec, and starts the world of the fork
+  ([`fork.ex`](lib/boids_examples/fork.ex)). A fork gives the page data
+  only, and no HTML and no script: the page draws the boids with the
+  shapes of `scene.js` and of [`shapes.js`](priv/assets/shapes.js) (the
+  shapes of Hedge Run and Swoop Wing, which their pages use too), the
+  grids of squares, the paths and the marks, and puts each text in the
+  page as text. An error has its line: the page shows "Line 12: ...",
+  with a button that selects that line of the code.
+- **The processes of a fork:** the world, a boid process for each boid
+  ([`fork/boid.ex`](lib/boids_examples/fork/boid.ex)), the game
+  ([`fork/director.ex`](lib/boids_examples/fork/director.ex)), and the
+  warden ([`fork/warden.ex`](lib/boids_examples/fork/warden.ex)), which
+  keeps the budgets and has the table of the fork. At the end of a
+  session (the page closes its socket, or sends a new code or Stop), the
+  world stops, and the boids, the game and the warden stop with it.
+- **Share** gives a link with the code in its fragment: the code,
+  compressed (deflate) and in base64url. The fragment does not go to a
+  server. A page that opens such a link shows the code and does not run
+  it: the visitor reads it and presses Run. Then the code runs only
+  through the restricted evaluation, as each code.
+
+### The allowlist
+
+[`fork/allow.ex`](lib/boids_examples/fork/allow.ex) has one allowlist
+and two checks:
+
+- **The check of the forms**, before the evaluation. It refuses a call
+  of a function that is not in the list (when the code names the module
+  and the function), a reference to a named function (`fun M:F/A`,
+  `fun F/A`, `&M.f/1`: such a fun calls its function with no check), a
+  local call (a fork has no module), `receive`, a record, a map
+  generator, the name of an Elixir module that is not in the list, a
+  struct (the atom `__struct__`, but the struct of a range), and a
+  segment of a binary with a size that is not a number in the code.
+- **The check of each call**, while the code runs: each call, each
+  operator, and each call of a fun that does not come from the code.
+  `erl_eval` gives it the line of the call: an error gets that line.
+
+The list:
+
+| Part | What |
+|---|---|
+| The data modules of `worker_shell.erl` | `lists`, `maps`, `string`, `binary`, `unicode`, `math`, `proplists`, `sets`, `gb_sets`, `gb_trees`, `orddict`, `ordsets`, `dict`, `queue`, `array`, `calendar`, `base64`, `uri_string`, `json`, `rand`; from `io_lib` only `format/2` and `fwrite/2` |
+| `erlang` | The operators, the guard functions, and the functions of data (`element`, `setelement`, `tuple_to_list`, `integer_to_binary`, `error`, `throw`, `exit/1`, ...) |
+| The library | `boids_vec`, `boids_steer`, `boids_grid`, `boids_field`, `boids_hex`, `boids_hex_field` and `boids_boid`: values only, with no process |
+| The boids API | `snapshot`, `lookup`, `near`, `count`, `related`, `related_to`, `relations`, `flocks`, `graph`, `grid`, `field`, `obstacles`, `which_rules`, `set_field`, `remove_field`, `set_grid`, `remove_grid`, `relate`, `unrelate`, `remove`, `update`, `add_rule`, `delete_rule`, `set_obstacle`, `remove_obstacle`, `set_time_scale` and `add`: each one only for the world of the fork |
+| Elixir | `Enum`, `Map`, `List`, `Keyword`, `Tuple`, `Integer`, `Float`, `MapSet`, `Range`, a part of `String`, `Access.get/2,3`, `Kernel.inspect/1`, `Kernel.**/2`, `String.Chars.to_string/1`, and the exceptions of `raise` |
+
+- **The world of the session.** The process of each boid and of the game
+  has the world of its fork in its process dictionary, which the code
+  cannot read or change (no `get/1`, no `put/2`). A call of the boids API
+  with another world is refused, as a message to another process is in
+  `worker_shell.erl`. The script itself has no world: it runs before the
+  world starts. `boids:add/2` starts a boid of the fork, with the budgets
+  of its steps, and with the limit of the boids.
+- **A fun of the code keeps the check.** `erl_eval` evaluates its body
+  with the same checks, also when a boid calls it as a rule, in the
+  process of the boid. The funs `lookup` and `related` of `Seen` come
+  from the library: the code can call them, and no other fun that does
+  not come from the code.
+- **No new atom from a text:** no `list_to_atom`, `binary_to_atom`,
+  `list_to_existing_atom`, `binary_to_existing_atom` or
+  `String.to_atom`, and no `io_lib:fread/2` (it makes atoms).
+- **No struct that the code makes.** A protocol of Elixir (`Enumerable`,
+  `Collectable`, `String.Chars`, `Access`) calls the module of a struct.
+  A struct of `File.Stream` or `IO.Stream` reads or writes a file or a
+  device, so the code cannot make the key `__struct__`: not as an atom
+  in the code, not from the keys of a struct (`maps` and `Map` get no
+  struct, and there is no map generator), and not from a text. And an
+  Elixir module that is not in the list is not a value of the code. A
+  sorter of `Enum` (an atom there is a module with `compare/2`) is a fun,
+  `:asc` or `:desc`.
+- **The changes from `worker_shell.erl`:** no message and no process at
+  all (a fork does not need them), no `filename` (it reads the
+  environment and the current folder), no `gen_tcp`, `crypto` or
+  `timer`, and no function that makes a large value from a small one in
+  one call (`binary:copy/2`, `binary:replace/3,4`, `string:copies/2`,
+  `Enum.join`, `List.to_string`). A function that joins many parts
+  (`iolist_to_binary/1`, `list_to_binary/1`, `term_to_binary/1`,
+  `unicode:characters_to_binary/1`) makes 1 MB at most, a tuple has
+  100,000 elements at most, and a grid 65,536 cells at most.
+
+**Elixir** goes through the same checks: the compiler of Elixir expands
+the code to Erlang forms, as `Code.eval_quoted/3` does
+(`:elixir.quoted_to_erl/2`), and the forms go to the same check and to
+`erl_eval` with the same handler. There is no second list for Elixir.
+But the expansion runs macros before the check of the forms, so it has
+three limits that act before a macro or a module runs:
+
+- the code has no `require`, no `import` and no struct (`%Name{}`):
+  these load a module when they expand (a short walk of the quoted code
+  refuses them);
+- a tracer of the compiler ([`fork/eval.ex`](lib/boids_examples/fork/eval.ex))
+  allows only some macros of `Kernel` (`if`, `unless`, `|>`, `..`,
+  `raise`, `in`, `then`, the sigils of text, ...): no `defmodule`, no
+  `def`, no `use`, no `@`, no `Application.compile_env`;
+- the expansion is as in a function, so the compiler does not load the
+  module of a call to check for a deprecation.
+
+### The budgets
+
+Also in the visitor's own VM, a script must not freeze the page.
+
+| Process | Time | Reductions | Memory |
+|---|---|---|---|
+| The evaluation of the script | 5 s | | 32 MB |
+| A step of a boid (from its sense to its act, with its rules) | 200 ms | 200,000 | 16 MB |
+| A step of the game | 500 ms | 2,000,000 | 32 MB |
+
+- A fork has `BOIDS_MAX` boids at most (120, 80 on Workers), and a
+  script 20,000 bytes at most.
+- A boid checks its step at its end. A step that does not end (a loop
+  in a rule) has a mark in the table of the fork: the warden reads the
+  marks each 20 ms, and stops the process of a step over its budget.
+- A boid that goes over stops, and the other boids continue. The page
+  tells it: "The boid {cat, tracker} stopped: its step used more than
+  200000 reductions." A boid that gives an error stops in the same way,
+  with the line of the error.
+- A step of the game that goes over, or that gives an error, stops the
+  game: the boids continue, and the page shows the error.
+- The memory is the limit `max_heap_size` of the process, with its
+  binaries (`include_shared_binaries`). The process stops above it.
+
+### Where it runs, and why
+
+Code forks run only where the VM is the visitor's own:
+
+- in the browser of the visitor: the static site of GitHub Pages
+  (`beam.com --page`), where `beam.com` sets `BEAM_HOST=browser`;
+- on a computer with `BOIDS_FORKS=code`
+  (`BOIDS_FORKS=code mix run --no-halt`).
+
+`BOIDS_FORKS=off` turns them off. On Cloudflare Workers, all the
+visitors share one VM, and the restricted shell "is no sandbox"
+(`SECURITY.md` of BEAM.com): a mistake in the allowlist would be a
+mistake for all the visitors. So [`wrangler.jsonc`](../wrangler.jsonc)
+has `BOIDS_FORKS=off` (also in `previews`). When forks are off, the
+server refuses each code, the playground does not show the editor of
+code, and the button Fork goes to the same fork on GitHub Pages
+(`https://sntran.github.io/boids/#/examples/playground?fork=SLUG`). In
+the visitor's own VM, the allowlist protects the visitor from the code
+of a link of another person, and the budgets keep the page alive.
+
+### What a fork can do, and what it cannot do
+
+A fork can: make a world with its grids, fields, obstacles and
+relations; start boids whose rules, decisions and acts are funs; read
+the world and change it (fields, grids, relations, the boids, the time)
+in its steps; start boids in its steps (`boids:add/2`); read the keys
+and the pointer; give the page readings, a message, marks and zones.
+
+A fork cannot: define a module, load or compile code, read or write a
+file, use the network, send a message or start a process, read or
+change another world, make an atom from a text, make a struct, use the
+process dictionary, give the page HTML or a script, or run on the site
+on Workers. A grid of hexagons runs, but the page draws only a grid of
+squares.
+
+### Add the fork of a game
+
+1. Write `fork.erl` in the folder of the game: the expressions of a
+   script, with comments, and a map as the last value (the spec above).
+   Take the core of the game: its world, its kinds, its rules, its
+   decisions as funs, and a small step fun for each part of its logic.
+   Use the keys and the shapes of the game: a shape that the page of
+   the game draws goes into `priv/assets/shapes.js`, and the page of the
+   game takes it from there.
+2. Write `fork.exs`: the same script in Elixir. `mix format` formats it.
+3. Compile: `use BoidsExamples.Game` finds the two files. The button
+   Fork shows on the page of the game and on its card, and the
+   playground lists the fork.
+4. Run it: `BOIDS_FORKS=code mix run --no-halt`, then the button Fork.
+   `test/fork_test.exs` starts each fork in the two languages, and
+   checks that its boids move and that no boid stops.
+
+### Measurements
+
+On a computer (`BOIDS_TICK=50`, the JIT of the BEAM), with the fork
+and the game of Hedge Run:
+
+| What | The compiled game | The fork in Erlang | The fork in Elixir |
+|---|---|---|---|
+| A rule that is a function: the force of the mouse, for each call | 0.4 to 0.7 µs, 28 reductions | 56 to 59 µs, 9,500 reductions | 63 to 74 µs, 10,700 reductions |
+| A step of the tracker (sense, decide, rules, act) | 700 reductions | 8,500 reductions | 10,200 reductions |
+| A step of the game (each tick) | | 41,000 reductions | 43,000 reductions |
+
+- A rule that is a function is about 100 to 140 times slower in the
+  restricted evaluation, and a step of a boid 12 to 15 times (a step
+  has the rules of the library too, which are compiled). `erl_eval`
+  interprets each expression, and the allowlist checks each call and
+  each operator. The budget of a step (200,000 reductions) is about 20
+  times the step of a cat of the fork.
+- The first fork of Hedge Run made the marks of the seeds again at each
+  tick: 278,000 reductions for a step of the game. It makes them now
+  only when the mouse eats: 41,000. In a fork, do a work again only when
+  its data changes.
+- A step of the game of Swoop Wing (11 boids, each step reads all the
+  boids several times) takes about 180,000 reductions, and of Night Fold
+  (15 boids) 39,000 to 43,000. The budget is 2,000,000.
+- An edit of a weight changes the boids: the warden of Hedge Run, with
+  `follow` 4.0, walks 12 to 13 units on its loop in 1.5 seconds; with
+  `follow` 0.0, it does not move (`test/fork_test.exs` checks it in the
+  two languages, and a check in Chromium measured 12.3 and 0.0).
+- A link of Share for the fork of Hedge Run in Elixir has about 5,800
+  characters.
+
+The VM in WebAssembly has no JIT: there, each number of time is larger,
+but the reductions are the same.
+
 ## The settings
 
 | Variable | Default | On Workers | What |
@@ -1508,7 +1761,8 @@ keys.
 | `PORT` | `4000` | | The port of the server. |
 | `BOIDS_TICK` | `50` | `100` | The milliseconds between two steps of a boid, and between two moments for the page. |
 | `BOIDS_SCENES` | `8` | `4` | The scenes at one time. A visitor above this limit waits in a line (see [The limit of the scenes](#the-limit-of-the-scenes)). |
-| `BOIDS_MAX` | `120` | `80` | The boids of a scene of the playground. |
+| `BOIDS_MAX` | `120` | `80` | The boids of a scene of the playground, and of a fork. |
+| `BOIDS_FORKS` | `code` in a browser, else `off` | `off` | `code`: code forks run here (see [Code forks](#code-forks)). |
 
 The VM in WebAssembly has one processor and no JIT, so the values on
 Workers are lower. In `workerd` on a computer, four scenes with 231
@@ -1672,7 +1926,10 @@ navigation of each page, the pages of the documentation and each of
 their links (`test/docs_test.exs`), the base path of each page, the
 scenes (`test/scenes_test.exs`), the demo of each row of the table of
 the rules, the pointer as their target, the hawk and the blocks, and
-the hawk that follows the cursor (`test/rules_test.exs`), and the CSS:
+the hawk that follows the cursor (`test/rules_test.exs`), the code
+forks: the allowlist in Erlang and in Elixir, the budgets, the setting,
+and the fork of each game in the two languages (`test/fork_test.exs`),
+and the CSS:
 no mixin and no function left after the optimizer, the steps of the
 scale of the text, no class that no page uses, and no `<style>` in a
 page (`test/styles_test.exs`).
