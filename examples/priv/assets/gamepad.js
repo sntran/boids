@@ -28,8 +28,8 @@
 //
 // For a scene with the option `sense` (sense.js), the two sticks of the
 // first controller are the two sticks of the game (`scene.sense.sticks`),
-// and the right stick turns the heading: a full circle of the stick is a
-// full turn.
+// the right stick turns the heading (a full circle of the stick is a full
+// turn), and the left stick moves the aim.
 (function () {
   "use strict";
   // The buttons of the standard map of a controller.

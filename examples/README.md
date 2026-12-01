@@ -491,7 +491,7 @@ there from then on (the functions of `on` and `send` run only then).
 |---|---|---|---|
 | `tilt` | `sense.tilt` | Tilt the phone. Across the screen, 0 is level (the gravity). Along the screen, 0 is the pose of the calibration: the first reading, or `calibrate()`. 25 degrees is a full tilt (1). | The arrows (1 while a key is down), or the place of the mouse on the field (0 at the middle, 1 at a side). |
 | `heading` | `sense.heading` | Turn the phone flat on a table, as a dial (the angle alpha of the event `deviceorientation`). | The wheel on the field (15 degrees for one step), Q and E (half a turn in a second). A controller: a full circle of the right stick is a full turn. |
-| `aim` | `sense.aim`, the event `calibrate` | Point the phone. First the field shows "Hold the phone at the middle, and tap": that tap is the middle, and the game gets no event `tap` for it. The long side of the field is 50 degrees. | The point under the mouse. |
+| `aim` | `sense.aim`, the event `calibrate` | Point the phone. First the field shows "Hold the phone at the middle, and tap": that tap is the middle, and the game gets no event `tap` for it. The long side of the field is 50 degrees. | The point under the mouse. A controller: the left stick moves the aim from where it is, 0.7 of the width of the world in a second at a full tilt. |
 | `shake` | the event `shake` `{strength}` | Shake the phone. An acceleration of 12 m/s² or more (with no gravity) starts a shake, and 150 ms later the event gives the peak / 30 m/s², at most 1. The next shake can start 350 ms later. | N gives 0.4, and more when you hold it longer: 1 at 0.6 seconds. |
 | `face` | `sense.face`, the event `face` `{down}` | Turn the phone face down, and face up again. | Hold F. |
 | `tap` | the event `tap` `{count, point, side}` | A touch of one finger or more, shorter than 0.3 seconds, that moves 10 pixels or less. `count` is the most fingers on the field at one time. | A click (1), a right click (2). |
@@ -569,7 +569,9 @@ keys do (Crab Crossing closes a socket that sends too many messages: see
 `gamepad.js` gives the two sticks of the first controller to the scene
 (the left stick and the right stick of the standard map, with a dead
 zone of 0.15), for `sticks`. The right stick also turns `heading`: a full
-circle of the stick is a full turn. The buttons give the keys of the
+circle of the stick is a full turn. The left stick also moves `aim`, as
+a cursor (a light gun with a controller): a phone that points after its
+calibration keeps the aim. The buttons give the keys of the
 option `keys`, as for the other games (see [Controllers](#controllers)).
 
 ### Fake sensors for the checks

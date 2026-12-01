@@ -60,6 +60,7 @@
   var DEAD = 0.15;      // a stick nearer than this to its middle is at rest
   var PULL = 0.35;      // a pull of this part of the short side of the field has the strength 1
   var WAIT = 2000;      // with no reading of the motion in this time, the browser has no sensors
+  var CURSOR = 0.7;     // the left stick of a controller moves the aim this part of the width of the world in a second
 
   // The keys of a computer for each input. A game can change them with the
   // option `codes`.
@@ -536,8 +537,9 @@
     var fingers = {};         // by pointerId
     var gesture = null;       // from the first finger down to the last finger up
     var mouseTilt = [0, 0];   // the tilt of the mouse, on the screen
-    var aimSource = null;     // "motion" or "mouse": the last source of the aim
+    var aimSource = null;     // "motion", "mouse" or "pad": the last source of the aim
     var mouseAim = null;
+    var padAim = null;        // the aim that the left stick of a controller moves
     var mouseStick = null;    // the mouse button that holds the right stick: [clientX, clientY]
     var sticks = { left: null, right: null };   // the finger of each stick
     var rings = {};
@@ -867,13 +869,23 @@
       // (half a turn in a second), and the right stick of a controller.
       manual += ((isDown("heading.left") ? 1 : 0) - (isDown("heading.right") ? 1 : 0)) * Math.PI * dt;
       state.heading = smooth.heading(gyro, dt) + manual;
-      // The aim: the motion after the calibration, or the mouse.
+      // The aim: the motion after the calibration, the mouse, or the left
+      // stick of a controller. The stick moves the aim as a cursor, from
+      // where it is; a phone that points (after the calibration) keeps
+      // the aim.
       var fx = smooth.fx(raw.fx, dt), fy = smooth.fy(raw.fy, dt);
+      if (use.aim && !aimFrom && v.box && (pad.left[0] || pad.left[1])) {
+        var from = state.aim || middle(), cursor = toWorldVector(pad.left[0], pad.left[1], v.turn), far = CURSOR * v.box[0] * dt;
+        padAim = [clamp(from[0] + cursor[0] * far, 0, v.box[0]), clamp(from[1] + cursor[1] * far, 0, v.box[1])];
+        aimSource = "pad";
+      }
       if (aimSource === "motion" && aimFrom) {
         var rect = canvas.getBoundingClientRect();
         state.aim = point(rect.left + fx * rect.width, rect.top + fy * rect.height);
       } else if (aimSource === "mouse" && mouseAim) {
         state.aim = mouseAim;
+      } else if (aimSource === "pad" && padAim) {
+        state.aim = padAim;
       } else if (!state.aim) {
         state.aim = middle();
       }

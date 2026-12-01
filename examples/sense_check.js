@@ -195,6 +195,10 @@ async function onComputer(browser) {
   // The aim: the point under the mouse.
   await p.page.mouse.move(b.x + b.width * 0.25, b.y + b.height * 0.25, { steps: 4 });
   await holds(t, "computer: the aim is the point under the mouse", "Math.abs(s.aim[0] - 40) < 1 && Math.abs(s.aim[1] - 67.5) < 1");
+  // The left stick of a controller moves the aim from there, as a cursor.
+  await t.evaluate(() => { window.__pads = [{ index: 0, connected: true, axes: [1, 0, 0, 0], buttons: [] }]; });
+  await holds(t, "computer: the left stick of a controller moves the aim", "s.aim[0] > 60 && Math.abs(s.aim[1] - 67.5) < 1");
+  await t.evaluate(() => { window.__pads = []; });
   // The heading: the wheel (15 degrees for 100), and Q.
   let h0 = (await sense(t)).heading;
   await p.page.mouse.move(cx, cy);
