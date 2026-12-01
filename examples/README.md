@@ -1288,10 +1288,11 @@ the permission there on an iPhone yet.
     the lane, so a part of it is higher than the middle of the lane.
   - **The rim gives no more points.** With two times more points at the
     rim, a lantern that stayed at one lane and shot the creatures that
-    came to it got more points than a lantern that hunted them. Now a bot
-    that never turns clears the ring with a flame lost, and loses in the
-    square; a bot that turns to the creature nearest to the rim clears
-    the 3 wells in 75 seconds with no flame lost.
+    came to it got more points in the ring than a lantern that hunted
+    them. Now a bot that holds the fire and never turns clears the ring
+    and the star with a flame lost in each, and loses in the square (4,850
+    points). A bot that turns to the creature nearest to the rim clears
+    the 3 wells in 77 seconds with no flame lost (12,920 points).
   - **The wells:** the ring (5 groups, 26 creatures), the star (6
     groups, 38) and the square (8 groups, 54), with 52 creatures at most
     at one time. A well is clear when its creatures are gone. Then the
