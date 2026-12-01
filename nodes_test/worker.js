@@ -16,10 +16,27 @@ import { NODES, toNode } from './nodes.js';
 // its front: each request names its node.
 serve(app, { binding: 'NODE' });
 
+// workerd and Cloudflare evict an object after 70 to 140 s with no
+// request. An outgoing WebSocket is not a request: with no alarm, the
+// object of n2 went 130 s after its last request, with its VM and its
+// boids. An alarm is an event of the object: one each KEEP ms keeps the
+// object in memory while its VM runs.
+const KEEP = 30000;
+
 export class Node extends Beam {
   async fetch(request) {
     this.node ??= request.headers.get('x-node');
+    if (!this.keeping) {
+      this.keeping = true;
+      await this.ctx.storage.setAlarm(Date.now() + KEEP);
+    }
     return super.fetch(request);
+  }
+
+  // Not the alarm of Beam, which is the end of an instance (BEAM_INSTANCES).
+  // An object that starts again for its alarm has no VM: no new alarm.
+  async alarm() {
+    if (this.vm) await this.ctx.storage.setAlarm(Date.now() + KEEP);
   }
 
   // The environment of the VM of this object: its own node name. Each

@@ -9,6 +9,25 @@ import { env } from 'cloudflare:workers';
 import { EventEmitter } from 'node:events';
 import { toNode } from './nodes.js';
 
+// The messages and the bytes of the connections of this isolate, in the
+// log each 10 s while they change: the cost of the distribution.
+const counts = { out: 0, outBytes: 0, in: 0, inBytes: 0 };
+let logging = false;
+
+function count(direction, bytes) {
+  counts[direction] += 1;
+  counts[direction + 'Bytes'] += bytes.length;
+  if (logging) return;
+  logging = true;
+  let last = 0;
+  const timer = setInterval(() => {
+    const total = counts.out + counts.in;
+    if (total === last) { clearInterval(timer); logging = false; return; }
+    last = total;
+    console.log(`net.js: ${counts.out} messages out (${counts.outBytes} bytes), ${counts.in} in (${counts.inBytes} bytes)`);
+  }, 10000);
+}
+
 class Socket extends EventEmitter {
   constructor() {
     super();
@@ -24,6 +43,7 @@ class Socket extends EventEmitter {
   }
 
   write(bytes, done) {
+    count('out', bytes);
     try { this.ws.send(bytes); } catch (e) { this.fail(e); }
     done?.();
     return true;
@@ -56,6 +76,7 @@ class Socket extends EventEmitter {
   }
 
   deliver(bytes) {
+    count('in', bytes);
     if (this.listenerCount('data')) this.emit('data', bytes);
     else this.waiting.push(bytes);
   }
