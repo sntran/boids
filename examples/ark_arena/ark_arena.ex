@@ -48,7 +48,7 @@ defmodule BoidsExamples.Games.ArkArena do
       shows:
         "pursue in packs with separation and cohesion, evade of a boid that moves (the sight of the rover), herds that flee and keep together with cohesion and alignment, a boid that starts boids (a hit splits a splitter), a relation to the boid that made it with the rule leader, and boids that a person controls with rules that are functions.",
       icon:
-        ~S(<circle class="stroke-cool" cx="22" cy="31" r="16" fill="none" stroke-width="2" opacity="0.45"/><circle class="fill-cool" cx="22" cy="31" r="7"/><path class="stroke-cool" d="M22 31 L33 22" stroke-width="4" stroke-linecap="round"/><circle class="fill-gold" cx="39" cy="17" r="2"/><circle class="fill-gold" cx="45" cy="12" r="2"/><path class="fill-warm" d="M46 36 L48 40 L52 39 L50 43 L53 46 L49 47 L48 51 L45 48 L41 50 L42 46 L39 43 L43 42 Z"/><ellipse class="fill-fur" cx="9" cy="48" rx="5" ry="3.2"/><circle class="fill-fur" cx="14.5" cy="45.5" r="2.2"/>),
+        ~S(<circle class="fill-cool" cx="22" cy="31" r="17" opacity="0.15"/><circle class="fill-cool" cx="22" cy="31" r="7"/><path class="fill-cool" d="M20.5 29 L31.5 20.5 L34 23.5 L23.5 32.5 Z"/><circle class="fill-gold" cx="39" cy="17" r="2"/><circle class="fill-gold" cx="45" cy="12" r="2"/><path class="fill-warm" d="M46 36 L48 40 L52 39 L50 43 L53 46 L49 47 L48 51 L45 48 L41 50 L42 46 L39 43 L43 42 Z"/><ellipse class="fill-fur" cx="9" cy="48" rx="5" ry="3.2"/><circle class="fill-fur" cx="14.5" cy="45.5" r="2.2"/>),
       order: 190
     }
   end

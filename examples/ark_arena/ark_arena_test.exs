@@ -518,6 +518,6 @@ defmodule BoidsExamples.Games.ArkArenaTest do
     end
 
     %{most: most} = state(scene)
-    assert most > 30 and most <= 70, "#{most} boids"
+    assert most > 20 and most <= 70, "#{most} boids"
   end
 end

@@ -1369,7 +1369,7 @@ the permission there on an iPhone yet.
     room for it: 36 hordes at most, and 10 goats. With the splits, the
     shots (about 6), the rover, its sight and the shockwaves, a scene has
     70 boids at most. A test of the last wave, with a rover that fires all
-    the time in a direction that turns, found 31 to 35.
+    the time in a direction that turns, found 30 to 39 (6 runs).
   - **The controls.** On a computer, the sight follows the mouse, and the
     mouse button fires. Space is the shake (the option `codes` of
     `sense`): hold it longer for a larger shockwave. The page has no key
