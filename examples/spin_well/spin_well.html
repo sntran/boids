@@ -111,7 +111,7 @@
     if (x.state === "play") {
       text = "Well " + x.level + " of " + x.levels + ": " + x.name + ". Shoot the creatures down the lanes before they reach the rim. A beetle with a gold shell leads its flock.";
     } else if (x.state === "dive") {
-      text = "The well is clear. Your lantern dives to the next well: " + (names[x.next] || "the next shape") + ".";
+      text = x.next ? "The well is clear. Your lantern dives to the next well: " + names[x.next] + "." : "The last well is clear. Your lantern dives to the deep water.";
     } else if (x.state === "won") {
       text = "All " + x.levels + " wells are clear, with " + x.score + " points. You win!";
     } else {

@@ -3,6 +3,7 @@
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
 22 games in `/examples`, and a playground. The site runs at
+20 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -49,6 +50,7 @@ a part of the library: the Hex package does not have them.
 | [Sky Gallery](sky_gallery/sky_gallery.ex) | A light gun at a fair: point your phone to move the sight, tap to fire, and turn the phone face down and up again to load the gun (on a computer, the mouse and a click). Flocks of balloon drones fly over the fair, and each drone dodges the sight. Make the points of each round in 60 seconds, and do not hit the decoys. | The rule dodge of a boid that the person moves (the sight), flee from a shot, a leader that holds its place with arrive while its flock comes back with the rule leader and the target {related, follows}, wander of a lost flock, decoys that arrive at the sight, and the inputs aim, tap and face of `sense.js`. |
 | [Flock Wall](flock_wall/flock_wall.ex) | Tilt your phone to move a paddle, and break a wall of birds with a ball. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. A swipe as the ball meets the paddle curves the ball. | The rule arrive at a place that moves (each bird of the wall, and the paddle), flee and separation in a scatter, alignment and cohesion that keep the scattered birds together, a rule of its own (the curve of the ball), and the tilt and a swipe of a phone (see [Gestures and motion](#gestures-and-motion)). |
 | [Swarm Table](swarm_table/swarm_table.ex) | A pinball. Pull back the plunger and let go, keep the ball up with the two flippers (a touch on each half of the field), and shake the phone to nudge the table. Swarms of wasps live on the table: a ball that crosses a swarm scores, and a nest that the ball hits three times opens. Open the three nests before the three balls drain. | A boid with a physics of its own: the slope is a rule that is a function, and the ball checks its way along each step, so that it does not go through a wall or a flipper with a step of 100 ms. Swarms that wander near their nests, flee the ball, and build their nests again with arrive and cohesion. The gestures and the motion of `sense.js`: a press, a pull and a shake. |
+| [Spin Well](spin_well/spin_well.ex) | Ride the rim of a deep well with a lantern, and shoot sparks down the lanes. Turn the lantern with a finger that circles the well, or with the phone flat on a table as a dial (on a computer, the wheel or the arrows). Flocks of beetles climb behind their leaders, bats fly up the dark lanes, and a creature at the rim walks to you. | The rule follow along a lane and along the rim, the rule leader with a relation to the leader of a flock (a leader that jumps to the next lane takes its flock with it), relations that change while the game runs (a new leader), the rule flow with a field that is a function, and separation. The control is the spinner of `sense.js`: the spin of a finger and the heading of the phone. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -1232,6 +1234,83 @@ the permission there on an iPhone yet.
     rules is about a third of a step, because the library checks the
     rules. Rock Patrol, measured in the same way, does 0.94 to 1.53
     million, and Swoop Wing at its start 1.12 million.
+- Spin Well is the example for a spinner, a control of an arcade
+  machine, with the gestures and the motion of a phone:
+  [`spin_well.ex`](spin_well/spin_well.ex). A well, seen from above, has
+  16 lanes from the deep water in the middle to the rim, in three shapes:
+  a ring, a star and a square. The lantern of the person rides the rim,
+  a lane at a time, and shoots sparks down its lane. The rules of each
+  kind of boid (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | The lantern | | No rule: at each step it goes at most 2 lanes to the lane of the spinner, the short way. While the fire is on, it shoots a spark each 0.2 second, with 3 sparks in the well at most. A creature at 3 or less puts out one of its 3 flames; then the lantern is safe for 2 seconds |
+  | The leader of a flock of beetles | `climb` | `follow` 3 with its lane as the path (ahead 4), `separation` 1 of the beetles (radius 2). When the lantern stands over its lane, the leader jumps to the next lane (a new path), and then waits 3 seconds (2 in the last well) before the next jump |
+  | The other beetles of a flock | `trail` | `leader` 3 with the target `{related, follows}` (distance 2.5, slow radius 1.5), `separation` 1.5 of the beetles (radius 2.2). They are 1.5 times as fast as the leader |
+  | A bat of a swarm | `swarm` | `flow` 2.5 with the field of the dark lanes, `separation` 2 of the bats (radius 2.6) |
+  | A beetle or a bat at the rim (the group `rim`) | `rim` | `follow` 4 with the rim as the path, to the lane of the lantern the short way (ahead 3), `separation` 1 of the creatures at the rim (radius 2) |
+  | A spark | | No rule: it flies down its lane at 80, and hits the first creature of its lane on its way in each step |
+
+  The decisions:
+
+  - **The spinner is an angle with no limit.** The page adds the turn of
+    a finger that circles the well (`spin` of `sense.js`) and the turn of
+    the heading (the phone flat on a table, the wheel, Q and E, the right
+    stick of a controller), and sends the sum (`dial`) when it changes.
+    The server moves the lantern one lane for each 1/16 of a turn. A
+    spinner is relative: the lantern does not jump to the finger, it
+    turns as the finger turns. On a computer, the arrows (or A and D)
+    and the d-pad of a controller move the lantern one lane at a press,
+    then one lane each 0.13 second; Space and the button A shoot. The
+    left arrow turns the lantern counter-clockwise, as a knob, so the
+    lantern starts near the top of the well.
+  - **The heading counts only while no finger touches the field,** and a
+    change of one radian or more in one moment does not count: a phone in
+    the hand turns too, and the heading of the gyroscope can jump.
+  - **The fire.** A finger on the field that does not turn the spinner
+    shoots ("Touch and hold"), and so does a second finger while the
+    first one turns. A touch also shoots one spark at once (`shot`), so a
+    short tap shoots. The page reads each finger with `press`. For this
+    game, `sense.js` got two small changes: the spin follows its finger
+    while other fingers touch the field, and an input of `use` with
+    `false` (here `press`) has no part in the line of the controls.
+  - **The light of the lantern moves the creatures.** A leader jumps out
+    of a lit lane, and the field of the bats (`SpinWell.dark/1`, a
+    function of a point) turns a bat near the light to the dark lanes at
+    its side, up to 5 lanes away. Each creature reads the row of the
+    lantern from the world, and a bat makes its field again only when the
+    lantern changes its lane. In the tests, a swarm in the light goes
+    1.75 to 2.25 lanes from its lane in 2 seconds, with no bat in the lit
+    lane; a swarm far from the light stays 0.4 to 0.75 lanes from it.
+  - **A spark checks all of its way** in a step (8 units in a step of 100
+    ms), in its lane only. At its first step it also hits a creature on
+    the rim of its lane: on a star and on a square, the rim is not across
+    the lane, so a part of it is higher than the middle of the lane.
+  - **The rim gives no more points.** With two times more points at the
+    rim, a lantern that stayed at one lane and shot the creatures that
+    came to it got more points than a lantern that hunted them. Now a bot
+    that never turns clears the ring with a flame lost, and loses in the
+    square; a bot that turns to the creature nearest to the rim clears
+    the 3 wells in 75 seconds with no flame lost.
+  - **The wells:** the ring (5 groups, 26 creatures), the star (6
+    groups, 38) and the square (8 groups, 54), with 52 creatures at most
+    at one time. A well is clear when its creatures are gone. Then the
+    lantern dives down its lane for 2.5 seconds, and the next well grows
+    from the deep water.
+  - **The path along the rim has only the corners between its ends:** the
+    middle of a lane is on the straight edge between two corners. The
+    rule `follow` reads each segment of its path at each step, so a path
+    with fewer points costs less. In a measurement, a creature at the rim
+    still did about 3 times the reductions of a beetle that climbs (7,000
+    and 2,700 in a second).
+  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
+    one scheduler, a moment for the page at each tick) for 10 seconds,
+    with a person that holds the fire and turns the lantern one lane each
+    0.3 second (and back each 3 seconds): in the ring, 1.05 to 1.50
+    million reductions in 5 runs (median 1.40 million, 16 to 24 boids at
+    most); in the square, the last well, 2.02 to 3.27 million (median
+    2.46 million, 30 to 40 boids at most). Rock Patrol, measured in the
+    same way at the same time, did 1.04 to 1.68 million.
 
 ## The limit of the scenes
 

@@ -360,6 +360,12 @@ loads as before.
     each half of the field for the flippers, a shake to nudge the table). The ball has a
     physics of its own and checks its way along each step; swarms of wasps flee it, and
     build their nests again with `arrive` and `cohesion`.
+  - Spin Well: a tube shooter with a spinner. A lantern rides the rim of a well of 16
+    lanes: a finger that circles the well, or the phone flat on a table as a dial, turns
+    it. Flocks of beetles climb the lanes behind their leaders (`follow`, `leader` and a
+    relation), a leader jumps out of the light and its flock follows it, bats flow to
+    the dark lanes (`flow` with a field that is a function), and a creature at the rim
+    walks along the rim to the lantern.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
 - A game of the site can use the gestures and the motion of the person
@@ -379,6 +385,10 @@ loads as before.
   tells the input that moved it last (`tilt.from`), and in a game with no sticks the left
   stick of a controller gives the tilt. A check in Chromium with fake sensors runs in CI
   (`examples/sense_check.js`).
+  way with the mouse and the keys, and the sticks come from a controller too. A check in
+  Chromium with fake sensors runs in CI (`examples/sense_check.js`). The spin follows its
+  finger also while other fingers touch the field, and an input of `use` with `false`
+  gives its events with no part in the line of the controls.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
