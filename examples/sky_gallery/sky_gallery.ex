@@ -641,8 +641,9 @@ defmodule BoidsExamples.Games.SkyGallery do
       director removes that boid, and counts its points. A shot that
       misses costs a shot too.
     - A shot scatters the drones near it (`{scatter, Point}`), and their
-      leader calls them back (`call`, then `go` when 3 of 4 are back).
-      A hit on a leader scatters all its flock, and the flock is lost.
+      leader calls them back (`call`, then `go` when 3 of 4 are back, after
+      1.2 seconds at least). A hit on a leader scatters all its flock, and
+      the flock is lost.
     - After the time of a round, the flocks leave. The person made the
       goal of the round, or the game is over.
     """
