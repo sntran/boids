@@ -2,8 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-16 games in `/examples`, and a playground. The site runs at
-15 games in `/examples`, and a playground. The site runs at
+18 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -42,9 +41,9 @@ a part of the library: the Hex package does not have them.
 | [Ant Trail](ant_trail/ant_trail.ex) | Ants search for food, and an ant with food leaves a scent on its way home. Place food and rocks, and see the ants make a trail. | The rule flow with a field that is a function, a grid of scent that the boids read and write, and a trail that no ant knows. |
 | [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
 | [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
+| [Swoop Wing](swoop_wing/swoop_wing.ex) | Move your ship along the ground and shoot at the sky. Wings of swifts fly in and take their places in a formation, then a wing dives at you behind its leader. Shoot a leader, and its wing scatters until a new leader takes it. | The rule follow along a curved path, arrive at a place that moves, pursue of a boid, the rule leader with the target {related, follows}, separation and flee, and relations that change while the game runs (a new leader for a wing). |
 | [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
-| [Swoop Wing](swoop_wing/swoop_wing.ex) | Move your ship along the ground and shoot at the sky. Wings of swifts fly in and take their places in a formation, then a wing dives at you behind its leader. Shoot a leader, and its wing scatters until a new leader takes it. | The rule follow along a curved path, arrive at a place that moves, pursue of a boid, the rule leader with the target {related, follows}, separation and flee, and relations that change while the game runs (a new leader for a wing). |
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
 
 **The playground** (`/examples/playground`) starts boids from a
@@ -409,6 +408,18 @@ merge to `main` deploys the site.
   animal give the weights of its rules, its speed and its sight. An
   animal starts its young as a new process, and a hunter calls the
   process of the grazer that it catches.
+- Swoop Wing is the example for relations that change while the game
+  runs: [`swoop_wing.ex`](swoop_wing/swoop_wing.ex). The mode of a swift
+  gives its rules: `follow` along the path of its wing, `arrive` at its
+  place, `pursue` of the ship (the leader of a dive), `leader` with the
+  target `{related, follows}` (the swifts that dive with it), and `flee`
+  with `separation` when the leader falls. The place of a swift moves
+  with the formation, so the swift gives `arrive` a new target at each
+  step. When a leader falls, the director of the game removes the
+  relations of its wing and makes new ones to a new leader. On the
+  settings of Workers (`BOIDS_TICK=100`), the largest wave (36 swifts,
+  48 boids at most) used about 375,000 reductions in a second on a
+  computer, about the same for each boid as Rock Patrol.
 - Hedge Run is the example for fields of directions whose goal moves:
   [`hedge_run.ex`](hedge_run/hedge_run.ex). The maze is a grid of the
   world (`boids:set_grid/3`) of 27 by 15 cells of 6 units, and each
@@ -482,18 +493,6 @@ merge to `main` deploys the site.
   keep a chain tight with a step of 50 ms and of 100 ms: with a larger
   ratio of the speed to the slow radius, a chain swings with a step of
   100 ms.
-- Swoop Wing is the example for relations that change while the game
-  runs: [`swoop_wing.ex`](swoop_wing/swoop_wing.ex). The mode of a swift
-  gives its rules: `follow` along the path of its wing, `arrive` at its
-  place, `pursue` of the ship (the leader of a dive), `leader` with the
-  target `{related, follows}` (the swifts that dive with it), and `flee`
-  with `separation` when the leader falls. The place of a swift moves
-  with the formation, so the swift gives `arrive` a new target at each
-  step. When a leader falls, the director of the game removes the
-  relations of its wing and makes new ones to a new leader. On the
-  settings of Workers (`BOIDS_TICK=100`), the largest wave (36 swifts,
-  48 boids at most) used about 375,000 reductions in a second on a
-  computer, about the same for each boid as Rock Patrol.
 - Crab Crossing is the example for a world that the visitors share:
   [`crab_crossing.ex`](crab_crossing/crab_crossing.ex). Its director has
   the rounds (a count from 3, the race, and 5 seconds with the winner),

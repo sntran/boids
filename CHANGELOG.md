@@ -329,13 +329,13 @@ loads as before.
   - Ant Trail: ants make a trail to food with a scent.
   - Tag Yard: children play tag, and the child that is "it" changes.
   - Firefly Field: fireflies that see each other come to flash together.
+  - Swoop Wing: a formation shooter. Wings of swifts dive behind their leaders, and a
+    wing that loses its leader scatters, then gets a new leader.
   - Hedge Run: a mouse eats the seeds of a hedge maze, and four cats hunt it, each in its own
     way: fields of directions that follow the mouse, `wander` and `pursue`, `follow`, and
     `evade` after a berry.
   - Caterpillar Drop: a chain shooter, where a hit splits a chain of segments, and
     the segment behind the hit becomes a head.
-  - Swoop Wing: a formation shooter. Wings of swifts dive behind their leaders, and a
-    wing that loses its leader scatters, then gets a new leader.
   - Crab Crossing: a race of crabs across lanes of fish, in one world that
     all the visitors of the page share.
 - On a phone in portrait, the site turns the world of a game by 90
