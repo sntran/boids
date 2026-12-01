@@ -349,6 +349,12 @@ loads as before.
     broken wall is a new grid, and only the fields that it changes are made again.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
+- A game of the site can use the gestures and the motion of the person
+  (`examples/priv/assets/sense.js`): the tilt, the heading, the aim and a shake of the
+  phone, face down, and gestures with many fingers (a tap, a drag, a flick, a pinch, a
+  twist, a spin, a pull, two sticks), in the directions of the world. Each input has a
+  way with the mouse and the keys, and the sticks come from a controller too. A check in
+  Chromium with fake sensors runs in CI (`examples/sense_check.js`).
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
