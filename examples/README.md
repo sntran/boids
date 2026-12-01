@@ -256,6 +256,11 @@ turn, but its page must do these things:
 6. **The tools are just below the field**: an element with the tools of
    the game has the attribute `data-phone="tools"`.
 
+A game with gestures on the field or with the motion of the phone (a
+tilt, a shake) gives the option `sense` to `Boids.scene`, and gets the
+values in the directions of the world: see
+[Gestures and motion](#gestures-and-motion).
+
 The common test checks the parts that need no browser: no key in the
 markup of the page, no point from the rectangle of the canvas, no canvas
 over the field, no text that names a direction, a text of `beneath` or
@@ -310,6 +315,7 @@ A page tells `Boids.scene` what it needs:
 | `turn: "down"`, `turn: false` | The +x of the world is down on the screen, or no turn. |
 | `server`, `onClose(event, opened)` | `server` is the origin of the socket, for example `"wss://boids.mkfifo.workers.dev"`, or a function that gives it or null: the socket then goes to another site. With no `server`, the socket goes to the site of the page. `onClose` tells the page that its socket closed, and if it was open. Crab Crossing uses them on GitHub Pages. |
 | `crop: {shape, follow}` | No turn: the field shows all the height of the world and a part of its width, and follows the boids of these kinds. |
+| `sense: {use, on, send}` | The gestures and the motion of the person, in the directions of the world (see [Gestures and motion](#gestures-and-motion)). |
 
 - Hive Guard uses `turn: "down"`: the hive is at the bottom, near the
   tools, and the beetles come down to it.
@@ -400,6 +406,283 @@ keys, so a game needs no change.
   frame, and `navigator.getGamepads()` works there. A check with two
   fake controllers in the frame moved the two tanks of Hill Fort, and
   they shot.
+
+## Gestures and motion
+
+A game can use the controls of a phone in place of keys: the motion of
+the phone (tilt it, turn it, point it, shake it, turn it face down) and
+gestures on the field with many fingers at one time.
+[`sense.js`](priv/assets/sense.js) gives them to the page as one API.
+`scene.js` loads it only for a scene with the option `sense`, as it
+loads `gamepad.js`. Each input also has a way with the mouse and the
+keys of a computer, and the sticks come from a controller too.
+
+All the values and the events are in the directions of the world, also
+when the scene turns the world on a phone in portrait: a tilt to the top
+of the screen of a phone in portrait is a tilt to +x. A point is a point
+of the world (`[x, y]`, as `scene.toWorld` gives it), a vector is in
+units of the world, and an angle is in radians, counter-clockwise.
+
+### Use it in a game
+
+The page gives the option `sense` to `Boids.scene`:
+
+```js
+var scene = Boids.scene({
+  name: "flock-wall", canvas: el("field"), source: el("source"), readings: el("readings"),
+  message: el("message"),
+  sense: {
+    // The inputs of the game, and what each one does.
+    use: {tilt: "move the paddle", flick: "spin the ball", tap: "launch the ball"},
+    // The line of the controls for the device goes in this element.
+    help: el("help"),
+    on: {
+      flick: function (flick) { scene.sense.post({spin: Math.round(flick.velocity[0])}); },
+      tap: function () { scene.sense.post({launch: true}); },
+      motion: function (event) { if (event.state === "denied") { /* show the keys of the game */ } }
+    },
+    // At each moment of the scene: the values that the server needs.
+    send: function (sense) { return {paddle: Math.round(sense.tilt.x * 100) / 100}; }
+  }
+});
+```
+
+The module of the game reads the keys of the message in `input/2`, for
+example `%{"paddle" => x}`.
+
+| Option | What |
+|---|---|
+| `use` | The inputs of the game (the table below), and what each one does: `{tilt: "move the paddle"}`, or a list of names. For `tap`, a list gives the text of a tap of one finger and of two fingers: `tap: ["fire", "a large burst"]`. For `sticks`, a list gives the text of the left stick and of the right stick. An input that is not in `use` gives no event, and its keys do nothing. |
+| `on` | A function for each event: `on: {shake: function (shake) { ... }}`. |
+| `send(sense)` | At each moment of the scene, the values for the server as an object, or null. |
+| `help` | The element for the line of the controls. With no element, the line shows on the field for 6 seconds. |
+| `codes` | Other keys for an input, as the codes of `KeyboardEvent.code`: `codes: {shake: ["KeyB"]}`, or `{tilt: {left: [...], right: [...], up: [...], down: [...]}}`. The defaults are in `BoidsSense.codes`. |
+| `spin: {center}` | The point of the world that a finger circles for `spin`, or a function that gives it. The default is the middle of the world. |
+| `sticks: {from}` | The point of the world from which the mouse aims the right stick (the ship of the person), or a function that gives it. The default is the middle of the world. |
+
+`scene.sense` has the values at once, with their defaults: the page can
+read them in `beneath` and `above`. `scene.sense.ready` is true when
+`sense.js` runs; the functions `post`, `calibrate`, `ask` and `help` are
+there from then on (the functions of `on` and `send` run only then).
+
+| Value of `scene.sense` | What |
+|---|---|
+| `tilt` | `{x, y}`, each from -1 to 1. |
+| `heading` | An angle with no limit: the game uses the change between two moments (a spinner), or the angle modulo 2π (a dial). |
+| `aim` | The point of the world where the phone or the mouse points (a light gun). The middle of the world before the first aim. |
+| `face` | `"up"` or `"down"`. |
+| `spin` | The angle of a finger that circles a point, with no limit. |
+| `sticks.left`, `sticks.right` | `{x, y, down}`: a vector of the length 1 or less, and `down` while a thumb, a key, the mouse or a controller holds the stick. |
+| `pointer` | The point of the world under the mouse or the last finger, or null. |
+| `motion` | The state of the motion: `"wait"` (no reading yet), `"ask"` (the button shows), `"on"`, `"denied"` (the person said no), `"none"` (no motion sensors), or `"off"` (the game uses no motion). |
+| `device` | `"phone"` or `"computer"`: the last input (a touch, or the mouse and the keys). The line of the controls follows it. |
+| `post(part)` | Adds the keys of `part` to the next message (see below). |
+| `calibrate()` | The pose of the phone now is the middle: the tilt along the screen is 0, and the aim is at the middle of the field. |
+| `ask()` | Asks for the motion from a tap of the page (for example the button Start of the game), on iOS. |
+| `help()` | The line of the controls for the device now. |
+
+### The inputs
+
+| Input | Gives | On a phone | On a computer |
+|---|---|---|---|
+| `tilt` | `sense.tilt` | Tilt the phone. Across the screen, 0 is level (the gravity). Along the screen, 0 is the pose of the calibration: the first reading, or `calibrate()`. 25 degrees is a full tilt (1). | The arrows (1 while a key is down), or the place of the mouse on the field (0 at the middle, 1 at a side). |
+| `heading` | `sense.heading` | Turn the phone flat on a table, as a dial (the angle alpha of the event `deviceorientation`). | The wheel on the field (15 degrees for one step), Q and E (half a turn in a second). A controller: a full circle of the right stick is a full turn. |
+| `aim` | `sense.aim`, the event `calibrate` | Point the phone. First the field shows "Hold the phone at the middle, and tap": that tap is the middle, and the game gets no event `tap` for it. The long side of the field is 50 degrees. | The point under the mouse. |
+| `shake` | the event `shake` `{strength}` | Shake the phone. An acceleration of 12 m/s² or more (with no gravity) starts a shake, and 150 ms later the event gives the peak / 30 m/s², at most 1. The next shake can start 350 ms later. | N gives 0.4, and more when you hold it longer: 1 at 0.6 seconds. |
+| `face` | `sense.face`, the event `face` `{down}` | Turn the phone face down, and face up again. | Hold F. |
+| `tap` | the event `tap` `{count, point, side}` | A touch of one finger or more, shorter than 0.3 seconds, that moves 10 pixels or less. `count` is the most fingers on the field at one time. | A click (1), a right click (2). |
+| `hold` | the event `hold` `{point, side}` | Touch and hold for 0.5 seconds. Then the touch is not a tap. | Click and hold. |
+| `press` | the event `press` `{down, side, point, id}` | Each finger that touches the field (`down: true`) and goes up. `side` is the half of the field on the screen: `"left"` or `"right"`. | The mouse button. Z or Left Shift (left), / or Right Shift (right): `point` is null. |
+| `drag` | the event `drag` `{phase, point, start, change}` | One finger that moves. `change` is the vector since the last event. | Drag with the mouse. |
+| `flick` | the event `flick` `{velocity, speed, point}` | A drag that is fast at the release: 0.5 pixels in a millisecond or more, in its last 100 ms. `velocity` is in units of the world in a second. | Drag fast, and let go. |
+| `pinch` | the event `pinch` `{phase, scale, change, point}` | Two fingers. `scale` is from the start of the pinch, `change` from the last event: multiply a size by `change`. | Ctrl and the wheel (also a pinch of a trackpad), - and +. |
+| `twist` | the event `twist` `{phase, angle, change}` | Two fingers that turn. | Shift and the wheel. |
+| `spin` | `sense.spin`, the event `spin` `{angle, change}` | A finger that circles the point `spin.center`. Near that point (0.08 of the short side of the world), the finger turns nothing. | Drag in a circle. |
+| `pull` | the event `pull` `{phase, strength, vector, point}` | Pull a finger, and let go. `vector` goes from the start to the finger; `strength` is 1 at 0.35 of the short side of the field. A pull is also a drag: the game checks the direction of `vector`. | Drag, or hold Space (1 after one second). The vector of Space is down the screen. |
+| `sticks` | `sense.sticks` | A thumb on each half of the field: a stick starts where the thumb touches, with a radius of 0.12 of the short side of the field (40 pixels or more). A ring shows under each thumb. Less than 0.15 is 0. | W, A, S and D (the left stick); the arrows, or the mouse button (the right stick, to the mouse from the point `sticks.from`). A controller: its two sticks. |
+
+`phase` is `"start"`, `"move"` or `"end"`. A wheel and a key give one
+event with the phase `"move"`. A drag and a pull stop when a second
+finger comes (then a pinch and a twist start), and a pull that stops so,
+or that the browser cancels, ends with the strength 0. Each gesture sends its events at one time: a fast drag
+gives `drag`, `pull` and `flick`, and the game uses the ones of `use`.
+Do not give one key to two inputs of a game, and do not give a key of
+the sense to the option `keys` of the scene too (the arrows are `tilt`
+and the right stick).
+
+The field of a game with a gesture does not scroll the page and does not
+zoom: the canvas has `touch-action: none`, and no menu opens on a long
+press. A game with only motion lets the page scroll.
+
+**The filter.** The tilt, the heading and the aim of the motion go
+through a One Euro filter (Casiez, Roussel and Vogel, 2012): a value
+that changes slowly changes little, and a fast change comes with a short
+delay. In the check, readings that go 1 degree up and 1 degree down at
+each frame (0.08 of a full tilt from one to the next) change the tilt by
+0.0065 (3 runs).
+
+### The permission of the motion
+
+- **iOS** needs `DeviceOrientationEvent.requestPermission()` and
+  `DeviceMotionEvent.requestPermission()` from a tap. The layer calls
+  the first one with no tap: iOS rejects it while the person has not
+  answered, and then the field shows one button, "Tap to start the
+  motion". The tap asks with the two functions, one time. A page can ask
+  from its own button with `scene.sense.ask()`.
+- **The answer.** Yes: the state is `"wait"`, then `"on"` at the first
+  reading. No: the state is `"denied"`, the button goes, and the page
+  gets the event `motion` `{state: "denied"}`. Then the game uses its
+  other controls (its keys, or the gestures), and the line of the
+  controls has no motion.
+- **Android and the other browsers** answer with no tap, or have no such
+  function. A browser with no reading in 2 seconds has no motion sensors
+  (a computer): the state is `"none"`, with the event `motion`. A later
+  reading makes it `"on"`.
+
+### The messages to the server
+
+The layer gives the values to the page, and the page sends what its
+game needs, at most one message for each moment of the scene, as the
+keys do (a shared world closes a socket that sends too fast: see
+[A world that the visitors share](#a-world-that-the-visitors-share)):
+
+- At each moment, the layer calls `send(sense)`. It sends the result
+  when it is not the same as the last result that it sent: a value that
+  does not change goes one time.
+- `scene.sense.post(part)` adds the keys of `part` to the next message,
+  also when the value of `send` did not change: an event (a tap, a
+  flick) goes with the next moment. A later part with the same key
+  replaces the earlier one in that message, so count a key that can
+  come two times in one moment (`{taps: n}`).
+- Round the numbers: a message is JSON, and the tilt changes at each
+  frame.
+- `scene.onMoment(function (moment) { ... })` gets each moment, for a
+  page that sends its messages itself.
+
+### The sticks of a controller
+
+`gamepad.js` gives the two sticks of the first controller to the scene
+(the left stick and the right stick of the standard map, with a dead
+zone of 0.15), for `sticks`. The right stick also turns `heading`: a full
+circle of the stick is a full turn. The buttons give the keys of the
+option `keys`, as for the other games (see [Controllers](#controllers)).
+
+### Fake sensors for the checks
+
+A check in a browser gives the sensors with an object `window.__sense`
+before the page loads. `sense.js` then adds functions to it that send
+the events `deviceorientation` and `devicemotion` of the browser:
+
+```js
+await context.addInitScript(() => { window.__sense = {}; });
+// ...open the page of the game...
+await page.evaluate(() => window.__sense.pose(0, 45, 0));   // alpha, beta, gamma in degrees: the state is "on"
+await page.evaluate(() => window.__sense.tilt(1, 0));       // a full tilt to the right of the screen
+await page.evaluate(() => window.__sense.turn(30));         // turn the phone 30 degrees counter-clockwise
+await page.evaluate(() => window.__sense.shake(0.8));       // a shake of the strength 0.8
+await page.evaluate(() => window.__sense.face("down"));     // face down; face("up") again
+await page.waitForFunction(() => window.Boids.scenes[0].sense.tilt.y < -0.97);
+```
+
+- `window.__sense = {permission: "granted"}` (or `"denied"`) is iOS: the
+  button shows, and a tap on it gives that answer.
+- `window.__sense = {sensors: false}` is a browser with no motion
+  sensors.
+- With `window.__sense`, the layer does not change the state to `"none"`
+  after 2 seconds.
+- The filter needs some frames: wait for a value
+  (`page.waitForFunction`), and do not read it at once.
+- Many fingers at one time: in Chromium, `Input.dispatchTouchEvent` of
+  CDP, with a context with `hasTouch: true` (each point has an `id`):
+
+  ```js
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x: 100, y: 600, id: 0}, {x: 300, y: 600, id: 1}]});
+  await cdp.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x: 100, y: 530, id: 0}, {x: 370, y: 600, id: 1}]});
+  await cdp.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+  ```
+- The virtual sensors of Chromium also work, with the real events of the
+  browser: `context.grantPermissions(["accelerometer", "gyroscope",
+  "magnetometer"])`, then before the page opens
+  `Emulation.setSensorOverrideEnabled` and
+  `Emulation.setSensorOverrideReadings` of CDP for `relative-orientation`
+  (a quaternion), `accelerometer`, `linear-acceleration` and
+  `gyroscope`.
+
+[`sense_check.js`](sense_check.js) checks the layer with these fakes. It
+has a demo page of its own (the scene of the playground and all the
+inputs), which the site does not have. At the root of the repository,
+with the site on port 4000:
+
+```sh
+npm run sense -- http://localhost:4000
+```
+
+It checks each input on a computer (the mouse, the keys, the wheel, a
+fake controller), on a phone in portrait with the world turned (touch
+with many fingers, the fake sensors, the permission of iOS with a yes
+and a no, no sensors), with `turn: "down"`, and with the virtual sensors
+of Chromium on the page and in a frame. It checks the messages too: at
+most one for each moment. CI runs it after the check of the pages on a
+phone.
+
+### On GitHub Pages
+
+The site runs in a frame at `/boids/app`, of the same origin as the
+start page of beam.com. The frame has `allow="clipboard-read;
+clipboard-write; fullscreen"`, with no `accelerometer`, `gyroscope` or
+`magnetometer`. These features of the permission policy have the default
+`self`: a frame of the same origin gets them with no change of the
+start page. In Chromium, `document.featurePolicy.allowsFeature()` is
+true for the three in such a frame, and the events of the virtual
+sensors reach it: the tilt, the heading and a shake of the check work
+there. iOS asks for the permission in the frame (the tap is in the
+frame); nobody checked this on an iPhone yet.
+
+### The decisions
+
+- **One layer, loaded only on request.** The values have their defaults
+  in `scene.sense` at once, so a page can draw before the file loads.
+- **The world, not the screen.** The layer turns each vector and angle
+  with the turn of the scene, so a game does not know the turn. The
+  sticks and the sides of `press` are halves of the screen (the thumbs),
+  and their vectors are in the world.
+- **The tilt.** Across the screen, the gravity gives 0, so a paddle
+  needs no calibration. Along the screen, a person holds the phone at an
+  angle, so the first reading (or `calibrate()`) is 0. The layer computes
+  the tilt from the vector "up" of the phone in the frame of the screen,
+  so it works at all angles and in landscape (`screen.orientation`).
+- **The aim** is the rotation of the phone since the calibration: the
+  back of the phone in the frame of the phone at the calibration, then
+  two angles. The calibration is a tap, because the person must hold the
+  phone at a good place first.
+- **The heading** is relative (the gyroscope of iOS has no north for
+  `deviceorientation`). It has no limit, so a spinner counts its turns.
+- **The shake and face down** use the acceleration with no gravity, and
+  the vector "up" of the orientation. The signs of
+  `accelerationIncludingGravity` can be different on iOS and Android: the
+  layer uses only the size of an acceleration.
+- **The events of a gesture all come.** The layer does not choose
+  between a drag, a pull and a flick: the game names the ones that it
+  uses.
+- **The messages** go with the moments of the scene, as the keys, so a
+  game sends at most one message for each moment.
+- **The fake sensors send the events of the browser**, so a check goes
+  through all the code: the permission, the filter and the turn.
+
+### Not checked
+
+- A real phone: no check on Android or on iOS with real sensors. The
+  numbers (25 degrees for a full tilt, 12 m/s² for a shake, 50 degrees
+  for the aim, the cutoffs of the filter) are first values: change them
+  after a test with persons on phones.
+- iOS Safari: the rejection of `requestPermission()` with no tap, the
+  permission in the frame of GitHub Pages, and the event
+  `gesturestart`.
+- Firefox and Safari on a computer: the check runs only in Chromium.
+- A phone in landscape: the angle of `screen.orientation` turns the tilt
+  and the aim, with the sign of three.js (`DeviceOrientationControls`).
+  The check has the fake sensors in portrait only.
 
 ## How it works
 

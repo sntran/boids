@@ -273,7 +273,7 @@
 
     // --- The motion ------------------------------------------------------
 
-    var pose = null;          // the last reading: {alpha, beta, gamma, matrix, up}
+    var pose = null;          // the last reading: {alpha, beta, gamma, matrix, pitch}
     var neutral = null;       // the pitch of the tilt 0, in degrees
     var aimFrom = null;       // the rotation of the phone at the middle of the field
     var lastAlpha = null;
