@@ -8,7 +8,8 @@ defmodule BoidsExamples.Game do
   (`rock_patrol/rock_patrol.ex`), its page (`rock_patrol.html`) and its
   tests (`rock_patrol_test.exs`). The module has `use BoidsExamples.Game`,
   which puts the page in the module (`page/0`): the page is then a part
-  of the release, also on Cloudflare Workers.
+  of the release, also on Cloudflare Workers. A game with a fork also has
+  the scripts of its fork, `fork.erl` and `fork.exs` (`c:fork/0`).
 
   The site and the tests find the games with `all/0`: a new game needs
   only its folder. The common test (`test/games_test.exs`) starts each
@@ -18,6 +19,27 @@ defmodule BoidsExamples.Game do
   @doc false
   defmacro __using__(_options) do
     page = Path.rootname(__CALLER__.file) <> ".html"
+    folder = Path.dirname(__CALLER__.file)
+    forks = for language <- ["erlang", "elixir"], do: {language, Path.join(folder, fork_file(language))}
+
+    fork =
+      case Enum.filter(forks, fn {_language, path} -> File.regular?(path) end) do
+        [] ->
+          nil
+
+        [_, _] ->
+          quote do
+            for {_language, path} <- unquote(forks), do: @external_resource(path)
+            @boids_examples_fork Map.new(unquote(forks), fn {language, path} -> {language, File.read!(path)} end)
+
+            @doc "The fork of the game: its script in Erlang (`fork.erl`) and in Elixir (`fork.exs`)."
+            @impl BoidsExamples.Game
+            def fork, do: @boids_examples_fork
+          end
+
+        _one ->
+          raise CompileError, description: "A fork has two scripts: fork.erl and fork.exs, in #{folder}."
+      end
 
     quote do
       @behaviour BoidsExamples.Game
@@ -27,8 +49,14 @@ defmodule BoidsExamples.Game do
       @doc "The page of the game: the file next to its module, with the extension `.html`."
       @impl BoidsExamples.Game
       def page, do: @boids_examples_page
+
+      unquote(fork)
     end
   end
+
+  @doc "The file of the script of a fork in a language, in the folder of its game."
+  def fork_file("erlang"), do: "fork.erl"
+  def fork_file("elixir"), do: "fork.exs"
 
   @typedoc """
   What a game is:
@@ -65,7 +93,16 @@ defmodule BoidsExamples.Game do
   """
   @callback sample() :: term()
 
-  @optional_callbacks sample: 0
+  @doc """
+  The fork of the game (`BoidsExamples.Fork`): the core of the game as a
+  script that a visitor reads, changes and runs in the playground, in
+  Erlang and in Elixir: `%{"erlang" => TEXT, "elixir" => TEXT}`. `use
+  BoidsExamples.Game` gives it, from the files `fork.erl` and `fork.exs`
+  in the folder of the game.
+  """
+  @callback fork() :: %{String.t() => String.t()}
+
+  @optional_callbacks sample: 0, fork: 0
 
   @doc "The modules of the games, in the order of the list of the examples."
   @spec all() :: [module()]

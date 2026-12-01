@@ -67,10 +67,10 @@ defmodule BoidsExamples.Fork.Director do
 
     cond do
       later - before > budget.reductions ->
-        stop(table, %{line: nil, text: "The step of the game used more than #{budget.reductions} reductions."})
+        stop(table, %{line: nil, text: "its step used more than #{budget.reductions} reductions."})
 
       time > budget.time ->
-        stop(table, %{line: nil, text: "The step of the game took more than #{budget.time} ms."})
+        stop(table, %{line: nil, text: "its step took more than #{budget.time} ms."})
 
       true ->
         :ets.insert(table, {:game, game})
@@ -82,7 +82,7 @@ defmodule BoidsExamples.Fork.Director do
   # The game stops: the page shows the error.
   defp stop(table, error) do
     :ets.delete(table, {:step, self()})
-    :ets.insert(table, {:error, "The game stopped. " <> BoidsExamples.Fork.text([error])})
+    :ets.insert(table, {:error, "The game stopped: " <> BoidsExamples.Fork.text([error])})
     exit(:normal)
   end
 end

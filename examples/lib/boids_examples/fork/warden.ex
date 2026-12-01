@@ -95,7 +95,7 @@ defmodule BoidsExamples.Fork.Warden do
         state
 
       {{:game, _budget}, text} ->
-        :ets.insert(table, {:error, "The game stopped. " <> text})
+        :ets.insert(table, {:error, "The game stopped: " <> text})
         state
 
       {{{:boid, id, kind}, _budget}, text} ->
