@@ -217,7 +217,7 @@ defmodule BoidsExamples.Games.SpinWell do
         every: 4000,
         climb: 5.0,
         bats: 7.0,
-        rim: 6.0,
+        rim: 11.0,
         jump: 3000
       },
       %{
@@ -227,7 +227,7 @@ defmodule BoidsExamples.Games.SpinWell do
         every: 3500,
         climb: 6.0,
         bats: 8.0,
-        rim: 7.0,
+        rim: 13.0,
         jump: 2500
       },
       %{
@@ -237,7 +237,7 @@ defmodule BoidsExamples.Games.SpinWell do
         every: 3000,
         climb: 7.0,
         bats: 9.0,
-        rim: 8.0,
+        rim: 15.0,
         jump: 2000
       }
     ]
@@ -288,14 +288,14 @@ defmodule BoidsExamples.Games.SpinWell do
 
     def rules(:trail, _),
       do: [
-        {:leader, 3.0, %{target: {:related, :follows}, distance: 3.0, slow_radius: 3.0}},
+        {:leader, 3.0, %{target: {:related, :follows}, distance: 2.5, slow_radius: 1.5}},
         {:separation, 1.5, %{radius: 2.2, groups: [:beetles]}}
       ]
 
     def rules(:swarm, field),
       do: [
         {:flow, 2.5, %{field: field, predict: 0.3}},
-        {:separation, 1.5, %{radius: 2.6, groups: [:bats]}}
+        {:separation, 2.0, %{radius: 2.6, groups: [:bats]}}
       ]
 
     def rules(:rim, path),
@@ -341,7 +341,7 @@ defmodule BoidsExamples.Games.SpinWell do
 
     @doc "The speed of a creature in a mode: a beetle that follows is faster, to keep up with its leader."
     def speed(:climb, level), do: level.climb
-    def speed(:trail, level), do: level.climb * 1.4
+    def speed(:trail, level), do: level.climb * 1.5
     def speed(:swarm, level), do: level.bats
     def speed(:rim, level), do: level.rim
 
@@ -519,7 +519,7 @@ defmodule BoidsExamples.Games.SpinWell do
     The lantern of the person. It rides the rim of the well: at each step
     it goes at most 2 lanes to the lane that the `Director` gives it
     (`{control, Lane, Fire}`), the short way around. While the fire is on,
-    it shoots a spark down its lane each 0.18 seconds, with 4 sparks in
+    it shoots a spark down its lane each 0.2 seconds, with 3 sparks in
     the well at most. `shot` shoots one spark.
 
     A creature that touches the lantern burns, and the lantern loses a
@@ -533,8 +533,8 @@ defmodule BoidsExamples.Games.SpinWell do
 
     @touch 3.0
     @stride 2
-    @every 180
-    @sparks 4
+    @every 200
+    @sparks 3
     @safe 2000
     @dive 2000
 
@@ -630,8 +630,8 @@ defmodule BoidsExamples.Games.SpinWell do
 
     def handle_cast(_request, boid), do: {:noreply, boid}
 
-    # A spark each 0.18 seconds while the fire is on (or one for `shot`),
-    # with 4 sparks in the well at most.
+    # A spark each 0.2 seconds while the fire is on (or one for `shot`),
+    # with 3 sparks in the well at most: a spark that misses costs time.
     defp fire(%{data: %{lane: lane}, state: state} = boid, once) do
       sparks = Enum.filter(state.sparks, &Process.alive?/1)
       now = Game.now()
