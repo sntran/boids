@@ -178,7 +178,9 @@ defmodule BoidsExamples.NightFoldTest do
     assert [[0, 0, 160, 90, "rock"], _] = status(scene).h.zones
 
     wait(fn -> status(scene).x.lost == 1 end, "sheep that a wolf takes")
-    assert group(scene, :sheep) == []
+    # The count changes before the world removes the taken sheep: on a
+    # busy computer, the sheep is there for a moment after the count.
+    wait(fn -> group(scene, :sheep) == [] end, "the taken sheep goes from the world")
     assert [_] = group(scene, :penned)
 
     # No sheep is outside the fold: the field is done, and the wolves go.
