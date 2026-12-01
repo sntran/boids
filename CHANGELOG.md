@@ -338,8 +338,9 @@ loads as before.
     the segment behind the hit becomes a head.
   - Crab Crossing: a race of crabs across lanes of fish, in one world that
     all the visitors of the page share.
-  - Hill Fort: a tank battle for one or two players on one device. Squads of tanks with a
-    leader (`leader`, a relation and `separation`) cross a river of hexagons to a fort; a
+  - Hill Fort: a tank battle for one or two players on one device, in a maze of hexagons.
+    Squads of tanks with a leader (`leader`, a relation and `separation`) come to a fort;
+    in their fields a wall is a cost, so a squad goes around a wall or breaks through it. A
     broken wall is a new grid, and only the fields that it changes are made again.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.

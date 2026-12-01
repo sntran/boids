@@ -45,7 +45,7 @@ a part of the library: the Hex package does not have them.
 | [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
-| [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads cross a river to the fort, and each shot can break a wall of timber or of stone. | A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields of directions that are made again only where the new open cell changes them, a field with costs of its own, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
+| [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways. | Fields of directions where a wall is a cost and not a block: a squad goes around a wall, or stops and breaks through it. A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -546,80 +546,119 @@ keys, so a game needs no change.
   crab, and fish pass at the two sides of it; with no `dodge` and no
   `separation`, at 0.1 to 0.2. A fast school (11 to 12.5) looks only 0.3
   second ahead: it hits the crab, and the crab goes back to the beach.
-- Hill Fort is the example for a grid that changes while the world runs,
+- Hill Fort is the example for fields of directions where a wall is a
+  cost and not a block, for a grid that changes while the world runs,
   and for two players on one device: [`hill_fort.ex`](hill_fort/hill_fort.ex).
-  The battlefield is a grid of 26 by 17 pointy hexagons of the width 6
-  (`{hex, pointy, odd}`), with walls of timber (one hit), walls of stone
-  (two hits), water, and the keep of the fort. Each tank has the option
-  `walkable` with the grid `land` (the walls, the keep and the water). A
-  shell has the option `walkable` with the grid `shots` (the walls and
-  the keep, not the water): it gets that grid at each step, and it flies
-  over the river. The rules of each kind of boid (`combine => sum`):
+  The battlefield is a maze of 26 by 17 pointy hexagons of the width 6
+  (`{hex, pointy, odd}`): a lattice of rooms of 2 by 2 hexagons with
+  walls of one hexagon between them, so each way is 2 hexagons wide or
+  more (a tank that steers freely sticks in a way of one hexagon). The
+  walls are rock (67 hexagons: no shot breaks it), timber (25: one hit)
+  and stone (16: two hits), with a river of 20 hexagons and three fords.
+  The lower half and the upper half are mirrors. The keep is at the
+  edge, with rock behind it and a palisade of timber in front of it, in
+  a bailey with a gate of timber and two gates of stone. Each tank has
+  the option `walkable` with the grid `land` (all the walls, the keep
+  and the water), and each shell with the grid `shots` (the walls and
+  the keep, not the water). The rules of each kind of boid
+  (`combine => sum`):
 
   | Boid | Mode | Rules and weights |
   |---|---|---|
-  | The tank of a player | | `Tank.tracks/3` 1, a rule of its own: the velocity of its keys in one step. Speed 11 forward and 6 back, a turn of 2.8 radians in a second, a shell each 0.45 second |
+  | The tank of a player | | `Tank.tracks/3` 1, a rule of its own: the velocity of its keys in one step. Speed 11 forward and 6 back, a turn of 2.8 radians in a second, a shell each 0.45 second, 3 parts of armor. A shell of a player hits only the enemy |
   | The leader of a squad | `lead` | `flow` 3 with the field of its squad, `separation` 1.5 (radius 5), `walls` 1 |
-  | The other tanks of a squad | `follow` | `leader` 3 with the target `{related, follows}` (distance 4), `separation` 2 in the squad (radius 4.5), `flow` 0.5 with the field of the squad, `walls` 1. They are 1.3 times as fast as the leader, so they keep up with it |
-  | A tank of a squad that hunts | `chase`: it sees a player at 24 or less, with no wall between them | `pursue` 3 of that player, `separation` 1.5 (radius 5), `walls` 1 |
+  | The other tanks of a squad | `follow`: it sees its leader | `leader` 3 with the target `{related, follows}` (distance 4), `separation` 2 in the squad (radius 4.5), `flow` 0.5, `walls` 1. They are 1.3 times as fast as the leader, so they keep up with it, and in a narrow way they go in a line behind it |
+  | | `rejoin`: a wall between it and its leader | `flow` 3 with the field of its squad, `separation` 2 in the squad, `walls` 1 |
+  | Each tank of the enemy | `breach`: a wall of timber or of stone in front of it, on its way | `flow` 1 (it pushes the tank to the wall, which stops it), `separation` 1.5. The turret aims at the wall, and the tank shoots it. It goes on when the wall breaks |
+  | A tank of a squad that hunts | `chase`: it sees a player at 24 or less, with no wall between them | `pursue` 3 of that player, `separation` 1.5, `walls` 1 |
   | A shell | | No rule: it flies straight, at 40 for 1.4 seconds (a player) or at 26 for 1.6 seconds (the enemy) |
 
-  The fields: `fort` goes to the open hexagons at 2 hexagons or less
-  from the keep; `flank` goes to the same goals on a grid where the
-  middle of the battlefield costs 6, so its way goes around the middle
-  and across a ford at a side; `{hunt, N}` goes to the cell of player N,
-  with `limit => 10`. A squad that hunts follows the field of the player
-  nearest to its leader, or the field of the fort when its leader is out
-  of the limit. The turret of a tank of the enemy aims at a player that
-  it sees, or at the keep when it is at 28 or less, and the tank shoots
-  when the turret is on the target.
+  The fields: `fort` goes to the palisade (the cells next to the keep
+  that are not rock); `flank` goes to the same goals on a grid where
+  each cell of the middle costs 5 more, so its way goes around the
+  middle; `{hunt, N}` goes to the cell of player N. A squad that hunts
+  follows the field of the player nearest to its leader when the way to
+  that player costs 10 or less, and else the field of the fort.
 
   The decisions:
 
-  - **A broken wall is a new grid for the same names.** A shell that
-    meets a wall tells the director, and the director makes the grids
-    `land` and `shots` again with `boids:set_grid/3` while the world
-    runs. A wall of stone cracks at the first hit, and breaks at the
-    second.
+  - **A wall is a cost in the fields of the enemy:** timber 4, stone 7.
+    That is about the hexagons that a tank crosses in the time to break
+    the wall: a tank shoots each 2.4 seconds and goes 7 units (1.2
+    hexagons) in a second, so one shot is 2.8 hexagons, and the wall
+    itself is one more (timber: 1 + 2.8; stone: 1 + 5.6). A squad then
+    goes around a wall when the way around costs less, and through it
+    when not. From the middle of the camp, the way to the fort goes
+    around the gate of timber of the camp (with no cost, the way through
+    it is 0.4 shorter, but the timber costs 3 more than the ground), and
+    through the gate of timber of the bailey and the palisade. The squads that go around the middle
+    break the fence of timber at the edge and a gate of stone of the
+    bailey.
+  - **Rock, water and the keep cost 100 in the fields, and are not
+    blocked.** On a grid of hexagons, a way of a field goes along the
+    edge between a blocked hexagon and a hexagon with a cost, and pays
+    only the cost of the ground: behind a wall of stone between rock,
+    the cost was 2.7 in place of 8.1 (`hill_fort_test.exs` checks it).
+    With no blocked hexagon in the grid of a field, each way pays the
+    walls that it crosses. No way crosses a hexagon of the cost 100: the
+    longest way around costs less. The field to a player has no limit:
+    with the cost 100 near the goal, the window of a field with a limit
+    is all the grid, and the march goes farther (a field with
+    `limit => 10` took 78,000 reductions, and with no limit 52,000).
+  - **A tank stops at the wall in front of it:** a cell next to its cell
+    that is blocked for the tank, in the direction of its field (60
+    degrees or less from it), with its center 4.5 or less from the tank,
+    and that is not rock. The tank shoots it, and goes on when it
+    breaks. A tank checks its way at one step of 2.
   - **A field is made again only when the new open cell changes it:**
-    when the way through the new cell, from one of the open cells next to
-    it to another one, costs less than the way of the field by more than
-    a quarter of a hexagon, in the limit of the field
-    (`Director.shorter?/4`). The costs of a field are 0 to 8 % more than
-    the costs of the shortest ways, so a smaller change is not a change.
-    A wall of the palisade changes the goals, so the fields `fort` and
-    `flank` are made again. Of the 26 walls of the map, 12 change the
-    field `fort` (6 of them are the palisade) and 18 the field `flank`;
-    2 change no field. A field takes 72,000 to 84,000 reductions, about
-    0.9 ms on a computer (`hill_fort_test.exs` measures it).
+    when the way through the broken wall, from one cell next to it to
+    another one, costs less than the way of the field by more than a
+    quarter of a hexagon (`Director.shorter?/4`). In the maze, where the
+    walls are costs, nearly each broken wall changes the fields: 37 of
+    the 41 walls change the field `fort`, 38 the field `flank`, and none
+    changes no field. So the director makes the changed fields at once,
+    and then at most once in 2 seconds: the walls that break in that
+    time share one field. Until then, the old field leads through the
+    broken wall with its old cost. A field takes 52,000 to 71,000
+    reductions, about 0.8 ms on a computer.
   - **The field to a player is made again only when the player is 2
-    hexagons or more from its goal,** and only for a player that a squad
-    hunts. A squad near the player sees it, and chases it with `pursue`.
+    hexagons or more from its goal, and 1.5 seconds after the last
+    one,** and only for a player that a squad hunts. A squad near the
+    player sees it, and chases it with `pursue`.
+  - **No squad stays stuck:** a tank that follows and has a wall between
+    it and its leader follows the field of its squad (`rejoin`). A test
+    sends each kind of squad from each place of the camp, and each one
+    comes into the bailey in 60 seconds, with no tank that stays at one
+    place for 8 seconds when no tank of its squad shoots a wall.
   - **A squad forms again under a new leader:** when the leader is gone,
     the director gives the squad the tank nearest to its goal as the new
     leader (the message `lead`), and relates the other tank to it
     (`boids:relate/4`). The relations of a tank go with the tank.
   - **The tanks of the enemy search for their neighbors at one step of
     3** (`search => 3`): the search is the largest part of a step.
-  - **Two players on one device (couch co-op):** the two tanks are in
-    the scene of one visitor, so the game needs no server of its own and
-    works on GitHub Pages too. The keys of player 2 end with `2`, and a
-    key of player 2 brings the second tank into the battle. Their
-    actions have `phone: false` and `player: 2`: on a phone there is one
-    player, and the second controller is player 2.
+  - **Two players on one device (couch co-op), together against the
+    tanks of the computer:** a shell of a player hits only the enemy.
+    The two tanks are in the scene of one visitor, so the game needs no
+    server of its own and works on GitHub Pages too. The keys of player
+    2 end with `2`, and a key of player 2 brings the second tank into
+    the battle. Their actions have `phone: false` and `player: 2`: on a
+    phone there is one player, and the second controller is player 2.
+    The players shoot through timber and stone to open short ways.
   - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
     one scheduler, a moment for the page at each tick) for 10 seconds,
     with two players that drive, turn and shoot all the time, and the 4
-    squads of the last wave on the battlefield: 2.15 to 3.02 million
-    reductions in 5 runs (median 2.54 million), with 7 to 19 fields made
-    (0.28 to 1.14 million reductions). The moments are 7.3 KB/s. The
-    first wave with one player: 1.00 to 1.35 million. The heaviest part
-    is the step of each tank (about 1,000 reductions), then the fields.
-    Rock Patrol, measured in the same way, does 1.39 to 1.49 million.
+    squads of the last wave in the maze: 2.91 to 3.43 million reductions
+    in 5 runs (median 3.07 million). Of these, 16 to 24 fields made
+    (0.90 to 1.37 million reductions); 4 to 8 walls broke, and each one
+    changed the 4 fields. The moments are 7.2 KB/s. The first wave with
+    one player: 1.31 to 1.74 million. Rock Patrol, measured in the same
+    way, does 1.39 to 1.49 million. Before the maze (an open field with
+    walls as blocks), the last wave did 2.15 to 3.02 million.
   - **The page draws the hull of a tank of the enemy in the direction of
     its way** (from the moments), and its turret in the direction of the
-    boid. The state of the walls goes to the page as one digit for each
-    wall (26 characters), and the map is in the header of the scene.
+    boid. Rock is in the header with the map; the state of the walls of
+    timber and of stone goes to the page as one digit for each wall (41
+    characters).
 
 ## The limit of the scenes
 
