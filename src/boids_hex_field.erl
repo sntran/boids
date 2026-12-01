@@ -182,7 +182,7 @@ rings(Value) -> ceil(Value / ?HALF_SQRT3).
 %%
 %% The reason: think that this is false, and take the cell X with the
 %% least value on all the grid for which it is false. A cell gets its
-%% value from a triangle (tri/3) or an unfolded triangle (unfold/3): from
+%% value from a triangle (tri/3) or an unfolded triangle (unfold/4): from
 %% one or two cells with smaller values, a neighbor or a cell across a
 %% corner. These cells are in the inner part, with their values of all
 %% the grid, and they are at 2 columns and 2 rows or less from X. So X is
@@ -516,7 +516,8 @@ start(Ix, {Value, _To}, Buckets, Values) ->
 %% and the blocked neighbor). The unfolded triangle is in the open
 %% hexagons: the line from the cell to D is the edge between N and the
 %% blocked neighbor. So a front along a wall goes at each angle, also
-%% beside a zigzag of hexagons. When the two neighbors are blocked, the
+%% beside a zigzag of hexagons. Its cost is the larger of the costs of
+%% the cell and of N (unfold/4). When the two neighbors are blocked, the
 %% triangle has no value.
 %%
 %% The order of the cells. A cell that the march takes gives a value to
@@ -641,7 +642,7 @@ walled(Ix, Value, Own, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}
 %% other corners of its two triangles with the cell. When one of them is
 %% blocked, its triangle unfolds to the next neighbor of the cell (Vll or
 %% Vrr): the cell across the blocked one from Ix. The cell is then the
-%% near corner of the unfolded triangle (see crossed/2).
+%% near corner of the unfolded triangle (see unfold/4).
 update({From, _Own}, _Ix, Old, _Cost, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) when Old =< From ->
     Buckets;
 update(_From, _Ix, _Old, 0, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) ->

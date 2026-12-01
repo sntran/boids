@@ -71,7 +71,12 @@ loads as before.
   integers, the buckets, the exact start, the margin and the limit of
   the fields on squares. The values are the same in each order of the
   march: the value of a triangle is the floor of the value of its
-  equation, with an exact integer square root. `exact` and `margin` are
+  equation, with an exact integer square root. An unfolded triangle has
+  the larger of the costs of the cell and of its open neighbor, so a way
+  pays the cost of a gate in a wall of blocked hexagons: a gate of the
+  cost 7 adds 5.3 to 6, as in a wall of the cost 100 (before the fix, a
+  way went along the edge between the gate and a blocked hexagon, and
+  the gate added 0 to 0.7). `exact` and `margin` are
   in rings of hexagons. `direction/2` is the mean of the 3 hexagons whose
   centers make the triangle around a position (barycentric), and near a
   wall it goes to the center of the next cell of the way: the steepest

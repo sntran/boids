@@ -922,7 +922,18 @@ blocked cell. With the value `A` of `N`, the value `B` of `D`, and
 - else it is a plane front through `N` and `D`:
   `T = A + (sqrt(3 * (h^2 * F^2 - G^2)) - G) / 2`.
 
-The formulas are equal at the two limits. With no unfolding, such a
+The formulas are equal at the two limits. `F` of an unfolded triangle
+is the larger of the costs of `X` and of `N`: the triangle is in the
+hexagons of `X`, `N` and `D`, so a way from `X` to a point between `N`
+and `D` crosses the hexagon of `N`, or goes along its edge. The way
+straight to `N` keeps the cost of `X`: `T` is not more than
+`A + h * F` with the cost of `X`, as in a triangle with one open corner.
+With the cost of `X` alone, a way went along the edge between a
+blocked cell and a cell of a high cost, and paid almost nothing for
+it: a gate of the cost 7 in a wall of blocked hexagons added 0 to 0.7
+to a way, and now adds 5.3 to 6, as in a wall of the cost 100.
+
+With no unfolding, such a
 triangle gives only the value along its open edge, at 30 degrees from a
 wall along a column of pointy hexagons (a row of flat ones): the side
 of that wall is a zigzag, and the front beside it goes 15 % slower.
