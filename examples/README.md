@@ -459,7 +459,7 @@ example `%{"paddle" => x}`.
 
 | Option | What |
 |---|---|
-| `use` | The inputs of the game (the table below), and what each one does: `{tilt: "move the paddle"}`, or a list of names. For `tap`, a list gives the text of a tap of one finger and of two fingers: `tap: ["fire", "a large burst"]`. For `sticks`, a list gives the text of the left stick and of the right stick. An input that is not in `use` gives no event, and its keys do nothing. |
+| `use` | The inputs of the game (the table below), and what each one does: `{tilt: "move the paddle"}`, or a list of names. For `tap`, a list gives the text of a tap of one finger and of two fingers: `tap: ["fire", "a large burst"]`. For `sticks`, a list gives the text of the left stick and of the right stick. An input with `false` gives its events, and has no part in the line of the controls: for example `{hold: "fire", press: false}`, where the game reads each finger with `press`, and the line tells "Touch and hold: fire". An input that is not in `use` gives no event, and its keys do nothing. |
 | `on` | A function for each event: `on: {shake: function (shake) { ... }}`. |
 | `send(sense)` | At each moment of the scene, the values for the server as an object, or null. |
 | `help` | The element for the line of the controls. With no element, the line shows on the field for 6 seconds. |

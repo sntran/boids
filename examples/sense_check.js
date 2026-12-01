@@ -64,6 +64,8 @@ const demo = `<!doctype html>
   (params.get("use") || "").split(",").filter(Boolean).forEach(function (name) { use[name] = "check " + name; });
   if (use.tap) { use.tap = ["check tap", "check burst"]; }
   if (use.sticks) { use.sticks = ["move", "aim"]; }
+  // The inputs of ?quiet= have no part in the line of the controls.
+  (params.get("quiet") || "").split(",").filter(Boolean).forEach(function (name) { use[name] = false; });
   window.got = [];
   var on = {};
   ["tap", "hold", "press", "drag", "flick", "pinch", "twist", "spin", "pull", "shake", "face", "motion", "calibrate"].forEach(function (name) {
@@ -316,6 +318,16 @@ async function onComputer(browser) {
   check("computer: Shift and the wheel is a twist counter-clockwise", twists.length === 1 && near(twists[0].change, 15 * Math.PI / 180, 0.001), twists);
   check("computer: Ctrl and the wheel do not zoom the page", (await p.page.evaluate(() => window.visualViewport.scale)) === 1);
   check("computer: no error on the page of the gestures", p.errors.length === 0, p.errors);
+  await p.page.close();
+
+  // An input with false gives its events, and has no part in the line.
+  p = await open(ctx, "use=hold,press&quiet=press");
+  t = p.target; b = p.box;
+  const quiet = await t.locator("#help").textContent();
+  check("computer: an input with false has no part in the line of the controls", quiet === "Click and hold: check hold.", quiet);
+  await clear(t);
+  await p.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  check("computer: an input with false gives its events", (await got(t, "press")).length === 2);
   await p.page.close();
 
   // The sticks: the keys, the mouse and a controller.

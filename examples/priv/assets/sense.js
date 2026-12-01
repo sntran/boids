@@ -10,7 +10,8 @@
 //   }});
 //
 // - `use`: the inputs of the game, and what each one does. The layer
-//   writes the line of the controls for the device from them.
+//   writes the line of the controls for the device from them. An input
+//   with `false` gives its events, and has no part in the line.
 // - `on`: a function for each event (tap, hold, press, drag, flick, pinch,
 //   twist, spin, pull, shake, face, motion, calibrate).
 // - `send(sense)`: at each moment of the scene, the values for the server,
@@ -244,7 +245,7 @@
       var phone = state.device === "phone";
       var parts = [];
       Object.keys(use).forEach(function (name) {
-        if (!WAYS[name]) { return; }
+        if (!WAYS[name] || purposes[name] === false) { return; }
         if (phone && MOTION.indexOf(name) >= 0 && (state.motion === "denied" || state.motion === "none")) { return; }
         var way = ways(name, phone), purpose = purposes[name];
         if (Array.isArray(way)) {
