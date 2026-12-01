@@ -20,8 +20,8 @@ defmodule BoidsExamples.Fork.Boid do
   `pointer`.
 
   The budgets of a step: a step (from the sense to the act, with the
-  rules) uses 200,000 reductions and 200 ms at most, and the process
-  16 MB of memory. A boid that goes over stops: the warden of the fork
+  rules) uses 200,000 reductions and 200 ms at most, the process 16 MB
+  of memory, and the data of the boid 10,000 words. A boid that goes over stops: the warden of the fork
   (`BoidsExamples.Fork.Warden`) stops a step that does not end, and the
   page tells it.
   """
@@ -121,6 +121,9 @@ defmodule BoidsExamples.Fork.Boid do
     end
   end
 
+  # The most words of the data of a boid.
+  @data 10_000
+
   # The end of a step: the act of the script, then the budget of the step.
   @impl true
   def handle_act(boid) do
@@ -139,9 +142,15 @@ defmodule BoidsExamples.Fork.Boid do
     cond do
       reductions - before > budget.reductions -> {:stop, {:shutdown, {:over, :reductions}}, boid}
       time > budget.time -> {:stop, {:shutdown, {:over, :time}}, boid}
+      big?(result) -> {:stop, {:shutdown, {:bad, "its data has more than #{@data} words"}}, boid}
       true -> result
     end
   end
+
+  # The data of a boid goes into its row of the world at each step, and
+  # each neighbor reads it: it is small.
+  defp big?({:ok, %{data: data}}), do: :erts_debug.flat_size(data) > @data
+  defp big?(_result), do: false
 
   # A fun of the script gives the boid back, with the same id.
   defp same(%{id: id} = new, %{id: id}, _what), do: {:ok, new}

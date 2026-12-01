@@ -248,6 +248,44 @@ defmodule BoidsExamples.ForkTest do
              end)
     end
 
+    test "a fork has a limit of the names that it writes in its world, of its grids, and of the data of a boid" do
+      fields =
+        ~S|F = boids_field:new(boids_grid:from_rows(["..", ".."], #{}), [{0, 0}]),| <>
+          "Step = fun(#\{world := W}, G) -> [boids:set_field(W, N, F) || N <- lists:seq(1, 40)], G end,"
+
+      scene = started("erlang", world("[]", fields, ", step => Step"))
+      assert within(2000, fn -> view(scene).error != nil end)
+      assert view(scene).error == "The game stopped: Line 1: A fork has 32 fields at most (names)."
+
+      grid =
+        "Step = fun(#\{world := W}, G) -> boids:set_grid(W, g, boids_grid:from_rows([lists:duplicate(300, $.) || _ <- lists:seq(1, 300)], #\{})), G end,"
+
+      scene = started("erlang", world("[]", grid, ", step => Step"))
+      assert within(2000, fn -> view(scene).error != nil end)
+      assert view(scene).error =~ "boids:set_grid/3 gets a grid of 65536 cells at most"
+
+      data = "Big = fun(B) -> B#\{data := lists:seq(1, 20000)} end,"
+      scene = started("erlang", world("[#\{id => big, pos => {5.0, 5.0}, act => Big}]", data))
+      assert within(2000, fn -> view(scene).stops != [] end)
+      assert view(scene).stops == ["The boid big stopped: its data has more than 10000 words."]
+
+      assert refused("erlang", "binary:list_to_bin(lists:duplicate(300000, $a)).") =~ "1000000 bytes at most"
+
+      assert refused("erlang", "binary_to_list(<< <<1:65536>> || _ <- lists:seq(1, 200) >>).") =~
+               "1000000 bytes at most"
+    end
+
+    test "a bad spec gives a text, and starts no world" do
+      assert {_pid, {:error, text}} =
+               start("erlang", ~S"#{box => {100, 100}, kinds => [#{name => a}], boids => [], fields => #{f => 1}}.")
+
+      assert text == "The spec of the fork: a grid, a field or an obstacle is not good for the library."
+      assert {_pid, {:error, text}} = start("erlang", ~S"#{box => {10, 100}}.")
+      assert text =~ "box => {Width, Height}, each from 40 to 400"
+      assert {_pid, {:error, text}} = start("elixir", "42")
+      assert text == "The script gives 42, and not the map of a fork."
+    end
+
     test "a fork has a limit of boids" do
       boids = "[#\{pos => {1.0, 1.0}} || _ <- lists:seq(1, 121)]"
       assert {_pid, {:error, text}} = start("erlang", world(boids))
@@ -322,7 +360,7 @@ defmodule BoidsExamples.ForkTest do
         assert moved >= 1
         moment = Scene.frame(scene, 40)
         assert is_binary(IO.iodata_to_binary(:json.encode(moment)))
-        assert moment.x.stops == [] and moment.x.error == nil
+        assert moment.x.stops == [] and moment.x.error == :null
         assert moment.r != [] and is_binary(moment.x.message)
       end
     end

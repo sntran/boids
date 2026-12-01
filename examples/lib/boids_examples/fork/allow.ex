@@ -168,8 +168,6 @@ defmodule BoidsExamples.Fork.Allow do
               {:binary_to_integer, 2},
               {:list_to_float, 1},
               {:binary_to_float, 1},
-              {:binary_to_list, 1},
-              {:binary_to_list, 3},
               {:iolist_size, 1},
               {:split_binary, 2},
               {:phash2, 1},
@@ -205,6 +203,8 @@ defmodule BoidsExamples.Fork.Allow do
     {:make_tuple, 2} => :tuple,
     {:iolist_to_binary, 1} => :binary,
     {:list_to_binary, 1} => :binary,
+    {:binary_to_list, 1} => :binary,
+    {:binary_to_list, 3} => :binary,
     {:term_to_binary, 1} => :term
   }
 
@@ -343,7 +343,11 @@ defmodule BoidsExamples.Fork.Allow do
       {module, function} in [{:boids_field, :new}, {:boids_hex_field, :new}] ->
         {:check, :grid}
 
-      {module, function, arity} in [{:binary, :list_to_bin, 1}, {:unicode, :characters_to_binary, 1}] ->
+      {module, function} in [
+        {:binary, :list_to_bin},
+        {:unicode, :characters_to_binary},
+        {:unicode, :characters_to_list}
+      ] ->
         {:check, :binary}
 
       true ->
@@ -394,10 +398,10 @@ defmodule BoidsExamples.Fork.Allow do
 
   # --- The checks of the arguments ---------------------------------------
 
-  defp check_args(:world, :boids, function, [world | _] = args) do
+  defp check_args(:world, :boids, function, [world | rest] = args) do
     case Process.get(key()) do
       %{world: ^world} = session ->
-        if function == :add, do: {:instead, fn ^world, options -> Fork.Boid.add(session, options) end}, else: :ok
+        world_args(session, function, rest)
 
       nil ->
         {:refused,
@@ -478,7 +482,7 @@ defmodule BoidsExamples.Fork.Allow do
       else: {:refused, "#{name(module, function, length(args))} gets a grid of #{@max_cells} cells at most in a fork."}
   end
 
-  defp check_args(:binary, module, function, [data]), do: binary_size_check(module, function, data)
+  defp check_args(:binary, module, function, [data | _]), do: binary_size_check(module, function, data)
 
   defp check_args(:term, :erlang, :term_to_binary, [term]) do
     if :erlang.external_size(term) <= @max_binary,
@@ -516,6 +520,40 @@ defmodule BoidsExamples.Fork.Allow do
 
   defp struct?(%{__struct__: _}), do: true
   defp struct?(_other), do: false
+
+  # A write of the world of the fork: a boid of the fork for add/2, a
+  # small grid, and a limit of the names of the fields, the grids, the
+  # obstacles and the labels of the relations. Their data is out of the
+  # memory of the processes of the fork, so a limit keeps it small.
+  defp world_args(session, :add, _rest),
+    do: {:instead, fn world, options when world == session.world -> Fork.Boid.add(session, options) end}
+
+  defp world_args(session, :set_grid, [name, grid]) do
+    if :boids_grid.is_grid(grid) and small_grid?(grid),
+      do: new_name(session, :grids, name),
+      else: {:refused, "boids:set_grid/3 gets a grid of #{@max_cells} cells at most in a fork."}
+  end
+
+  defp world_args(session, :set_field, [name, _field]), do: new_name(session, :fields, name)
+  defp world_args(session, :set_obstacle, [id | _]), do: new_name(session, :obstacles, id)
+  defp world_args(session, :relate, [_from, label, _to]), do: new_name(session, :labels, label)
+  defp world_args(_session, _function, _rest), do: :ok
+
+  @most_names %{grids: 32, fields: 32, obstacles: 256, labels: 16}
+
+  defp new_name(%{table: table}, kind, name) do
+    names =
+      case :ets.lookup(table, {:names, kind}) do
+        [{_, names}] -> names
+        [] -> MapSet.new()
+      end
+
+    cond do
+      MapSet.member?(names, name) -> :ok
+      MapSet.size(names) >= @most_names[kind] -> {:refused, "A fork has #{@most_names[kind]} #{kind} at most (names)."}
+      true -> :ets.insert(table, {{:names, kind}, MapSet.put(names, name)}) && :ok
+    end
+  end
 
   # --- The call, with the line of the code ------------------------------
 

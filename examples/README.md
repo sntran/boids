@@ -1656,6 +1656,10 @@ Also in the visitor's own VM, a script must not freeze the page.
 
 - A fork has `BOIDS_MAX` boids at most (120, 80 on Workers), and a
   script 20,000 bytes at most.
+- The world keeps some data out of the memory of the processes: the
+  fork writes 32 names of fields, 32 names of grids, 256 obstacles and
+  16 labels of relations at most, and the data of a boid (in its row,
+  which each neighbor reads) has 10,000 words at most.
 - A boid checks its step at its end. A step that does not end (a loop
   in a rule) has a mark in the table of the fork: the warden reads the
   marks each 20 ms, and stops the process of a step over its budget.
@@ -1702,6 +1706,20 @@ change another world, make an atom from a text, make a struct, use the
 process dictionary, give the page HTML or a script, or run on the site
 on Workers. A grid of hexagons runs, but the page draws only a grid of
 squares.
+
+The limits that stay:
+
+- The names in a code (its variables and its atoms) become atoms of the
+  VM when the parser reads them, as in each parser of Erlang. A code
+  has 20,000 bytes at most, and the server refuses a code when the VM
+  has used three quarters of its atoms.
+- The memory budget acts when a process collects its garbage: one call
+  that makes a very large term at once can still stop the VM. The list
+  has no function that makes a large value from a small one, but that
+  is not a proof.
+- The allowlist makes a fork hard to misuse, but it is no sandbox, as
+  the restricted shell of BEAM.com: this is why a fork runs only in the
+  VM of its visitor.
 
 ### Add the fork of a game
 

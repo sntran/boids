@@ -138,13 +138,12 @@ defmodule BoidsExamples.Fork do
     space = :boids.space(world)
     {warden, table} = Warden.start(space)
     session = %{world: space, table: table, warden: warden, budgets: budgets()}
-
-    for {name, grid} <- spec.grids, do: :ok = :boids.set_grid(space, name, grid)
-    for {name, field} <- spec.fields, do: :ok = :boids.set_field(space, name, field)
-    for {{x, y, r}, n} <- Enum.with_index(spec.obstacles), do: :ok = :boids.set_obstacle(space, {:rock, n}, {x, y}, r)
+    names = %{grids: Map.keys(spec.grids), fields: Map.keys(spec.fields), obstacles: [], labels: []}
+    for {kind, list} <- names, do: :ets.insert(table, {{:names, kind}, MapSet.new(list)})
     :ets.insert(table, [{:game, spec.game}, {:input, [], :undefined}])
 
-    with :ok <- boids(session, spec.boids),
+    with :ok <- facts(space, spec),
+         :ok <- boids(session, spec.boids),
          :ok <- relations(space, spec.relations) do
       director = if spec.step == [], do: nil, else: Director.start(session, spec.step, spec.game)
       Warden.view(table, spec.game)
@@ -164,6 +163,17 @@ defmodule BoidsExamples.Fork do
         :boids.stop_world(space)
         {:error, text}
     end
+  end
+
+  # The grids, the fields and the obstacles of the spec: the library
+  # refuses a bad one (badarg).
+  defp facts(space, spec) do
+    for {name, grid} <- spec.grids, do: :ok = :boids.set_grid(space, name, grid)
+    for {name, field} <- spec.fields, do: :ok = :boids.set_field(space, name, field)
+    for {{x, y, r}, n} <- Enum.with_index(spec.obstacles), do: :ok = :boids.set_obstacle(space, {:rock, n}, {x, y}, r)
+    :ok
+  catch
+    _kind, _reason -> {:error, "The spec of the fork: a grid, a field or an obstacle is not good for the library."}
   end
 
   defp boids(session, boids) do
