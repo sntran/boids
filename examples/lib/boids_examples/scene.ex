@@ -121,7 +121,9 @@ defmodule BoidsExamples.Scene do
           {:ok, scene} ->
             guard = guard(self(), scene.space)
             :ok = BoidsExamples.Line.hand(self(), guard)
-            {:ok, Map.merge(scene, %{module: module, guard: guard})}
+            # A scene can give another module for its callbacks: the
+            # playground gives the module of a fork (BoidsExamples.Fork).
+            {:ok, Map.merge(%{module: module}, Map.put(scene, :guard, guard))}
 
           {:error, _reason} = error ->
             :ok = BoidsExamples.Line.leave()
