@@ -347,13 +347,19 @@ loads as before.
     Squads of tanks with a leader (`leader`, a relation and `separation`) come to a fort;
     in their fields a wall is a cost, so a squad goes around a wall or breaks through it. A
     broken wall is a new grid, and only the fields that it changes are made again.
+  - Sky Gallery: a light gun at a fair. Point the phone to move the sight, tap to fire, and
+    turn the phone face down and up again to load the gun. Balloon drones dodge the sight
+    (`dodge`), a shot scatters them (`flee`), and their leader holds its place (`arrive`)
+    while they come back to it (`leader`). A flock with no leader wanders, and decoys come
+    to the sight.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
 - A game of the site can use the gestures and the motion of the person
   (`examples/priv/assets/sense.js`): the tilt, the heading, the aim and a shake of the
   phone, face down, and gestures with many fingers (a tap, a drag, a flick, a pinch, a
   twist, a spin, a pull, two sticks), in the directions of the world. Each input has a
-  way with the mouse and the keys, and the sticks come from a controller too. A check in
+  way with the mouse and the keys, and the sticks come from a controller too (the left
+  stick also moves the aim). A check in
   Chromium with fake sensors runs in CI (`examples/sense_check.js`).
 - Code forks: the button Fork of a game opens the core of the game as a script in Erlang or in
   Elixir in the playground (Hedge Run, Swoop Wing and Night Fold). The visitor changes the code

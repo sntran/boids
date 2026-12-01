@@ -2,7 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-19 games in `/examples`, and a playground. The site runs at
+20 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -46,6 +46,7 @@ a part of the library: the Hex package does not have them.
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
 | [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways. | Fields of directions where a wall is a cost and not a block: a squad goes around a wall, or stops and breaks through it. A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
+| [Sky Gallery](sky_gallery/sky_gallery.ex) | A light gun at a fair: point your phone to move the sight, tap to fire, and turn the phone face down and up again to load the gun (on a computer, the mouse and a click). Flocks of balloon drones fly over the fair, and each drone dodges the sight. Make the points of each round in 60 seconds, and do not hit the decoys. | The rule dodge of a boid that the person moves (the sight), flee from a shot, a leader that holds its place with arrive while its flock comes back with the rule leader and the target {related, follows}, wander of a lost flock, decoys that arrive at the sight, and the inputs aim, tap and face of `sense.js`. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -965,6 +966,92 @@ the permission there on an iPhone yet.
     boid. Rock is in the header with the map; the state of the walls of
     timber and of stone goes to the page as one digit for each wall (41
     characters).
+
+- Sky Gallery is the example for a light gun with `sense.js`, and for
+  `dodge` of a boid that the person moves: [`sky_gallery.ex`](sky_gallery/sky_gallery.ex).
+  The page sends the point of the sight (the input `aim`) at each
+  moment, and the boid `sight` goes there: its velocity is its move in
+  the last step, so the rule `dodge` of each drone sees where the sight
+  goes. A tap (the input `tap`) is a shot: the page gives each shot a
+  number, and sends its last 4 shots with each message
+  (`{"shots": [[n, x, y], ...]}`), so two shots in one moment are two
+  shots. The gun has 6 shots. The phone face down and up again (the
+  input `face`), a tap with two fingers, a right click, R or the button B
+  of a controller loads it. The rules of each kind of boid
+  (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | The sight | | No rule: it is at the point of the aim, and its velocity is its move in the last step (45 at most) |
+  | A leader | `cruise` | `arrive` 2 at its next point of the sky (slow radius 10), `wander` 0.6, `dodge` 6 of the group `sight` (radius 9, horizon 1 second), `separation` 1 from the other leaders (radius 10), `contain` 2 |
+  | | `call`: a shot scattered its flock | `arrive` 3 at its place (slow radius 6), `dodge` 6, `contain` 2 |
+  | | `leave`: after its last point, or at the end of the round | `arrive` 2 at a point out of the box, `wander` 0.3, `dodge` 6 |
+  | A drone of a flock | `flock` | `leader` 2.5 with the target `{related, follows}` (distance 3, slow radius 3), `separation` 1.5 (radius 3), `dodge` 6 of the sight (radius 8), `wander` 0.4, `contain` 2. It is 1.25 times as fast as its leader |
+  | | `scatter`: a shot at 16 or less, for 0.8 second | `flee` 3 from the point of the shot (radius 20), `separation` 2 (radius 5), `contain` 2 |
+  | | `rejoin`: after the scatter, until it is at 8 or less from its leader | `leader` 4 (slow radius 5), `separation` 1.5, `dodge` 6, `contain` 2 |
+  | | `lost`: its leader fell, for 5 seconds | `wander` 1.5 (jitter 3), `separation` 1.2, `dodge` 3, `contain` 2. It is 0.6 times as fast |
+  | | `leave` | `leader` 2, `arrive` 1 at a point out of the box, `separation` 1 |
+  | A racer of a bonus flock | | The first racer: `arrive` 2 at a point past the other side of the box, `dodge` 3 (radius 6). The other racers: `leader` 3 (distance 3), `arrive` 0.5 at that point, `separation` 1.5, `dodge` 3. The speed is 26 |
+  | A decoy | | `arrive` 2 with the target `{boid, sight}` (slow radius 8), `wander` 0.5, `separation` 1 from the other decoys. The speed is 7, and the life 5 seconds |
+
+  The weight of `dodge` above is for the first round: it is 6 times the
+  alert of the round (1, 1.1, 1.2 and 1.3). The speed of a flock is 8, 9,
+  10 and 11.
+
+  The decisions:
+
+  - **The sight is a boid,** so `dodge` of the library reads it as a
+    neighbor: its place and its velocity. A sight that waits in the way
+    of a flock seldom hits it. In 8 runs, the 5 boids of a flock passed a
+    still sight at about 6 on average (5.2 to 7.8), and 4 or 5 of them out
+    of the reach of a shot (3). With the weight 0 for `dodge`, they passed
+    at about 2 (1.2 to 3.5), the nearest at 0.1 to 1.7. A sight that comes
+    fast hits, because a shot is at once.
+  - **The page draws the sight** from `scene.sense.aim` at each frame,
+    and does not wait for the boid of the sight, which is one moment late.
+  - **A shot looks back.** The page draws a drone between the last two
+    moments, and its shot goes to the server with the next moment. So a
+    shot hits the boid nearest to it on the way of the boid in the last
+    `2 * BOIDS_TICK + 50` milliseconds (250 on Workers), at 3 (a drone),
+    3.6 (a leader), 2.8 (a racer) or 3.2 (a decoy) at most.
+  - **The point of a shot.** On a phone with the motion, a shot goes to
+    the sight, where the phone points, and not to the finger. On a
+    computer, and on a phone with no motion (the person said no, or the
+    phone has no sensors), it goes to the point of the click or of the
+    tap, and the sight shows there.
+  - **A leader calls its flock.** A shot, a hit or a miss, scatters the
+    drones at 16 or less (`flee`). Their leader holds its place (`arrive`
+    at its place) and calls them, for 1.2 seconds at least and 4 at most,
+    until 3 of 4 are at 9 or less from it. In 6 runs, the drones went from
+    7.8 to 12 from the shot in 0.6 second. The call took 1.3 to 1.6
+    seconds, and the leader moved 0.8 to 1.1 in that time (it flies 7.8
+    in a second). Its drones went from 9 to 11 to 4 to 5 from it. While
+    it calls, a leader is an easy target: a miss can be a good shot.
+  - **A flock with no leader is lost.** A hit on a leader stops it, and
+    the world removes its relations. Its drones scatter, then drift with
+    `wander` for 5 seconds, and leave the sky. In 4 runs, a lost drone
+    turned 77 to 104 degrees in 3 seconds, and 0 to 22 with no `wander`.
+    The last drone of a flock that the gun took all of gives 500 points
+    more.
+  - **Decoys.** A leader that sees the sight at 14 or less for 0.6
+    second asks the director for a decoy: a leader lets one go each 8 to
+    4 seconds at most, and the sky has 1 to 4 decoys at one time (by the
+    round). A decoy goes to the sight, and does not dodge it.
+  - **Face down,** the phone points at the floor: the page does not send
+    the aim, and the sight stays. Face up again, the gun loads.
+  - **The keys.** R is the key of `face` (`codes: {face: ["KeyR"]}`): press
+    R and let go to load the gun. The keys of the scene, Fire (the space
+    bar) and Load, are for a controller: A fires at the sight, and B
+    loads the gun. The left stick moves the aim (`sense.js`, see
+    [The sticks of a controller](#the-sticks-of-a-controller)).
+  - **The work of the scene** on the settings of Workers
+    (`BOIDS_TICK=100`, one scheduler, a moment for the page at each tick,
+    the aim at each moment and a shot each 0.5 second) for 10 seconds:
+    in the last round (4 flocks of 6, a bonus flock and decoys, 28 to 31
+    boids on average and 36 at most), 2.43 to 2.69 million reductions in
+    3 runs; in the first round (12 to 13 boids), 1.03 to 1.10 million.
+    Rock Patrol, measured in the same way, does 1.39 to 1.49 million. A
+    round has 56 boids at most.
 
 ## The limit of the scenes
 
