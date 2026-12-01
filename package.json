@@ -1,0 +1,16 @@
+{
+  "name": "boids-site",
+  "private": true,
+  "description": "The site of the examples of boids (examples/), on Cloudflare Workers and GitHub Pages. It is not a part of the library: the Hex package does not have this file.",
+  "scripts": {
+    "build": "beam.com examples -o app.com",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "phone": "node examples/phone.js"
+  },
+  "devDependencies": {
+    "beam.com": "0.1.0-rc.8",
+    "wrangler": "4.142.0",
+    "playwright": "1.63.0"
+  }
+}

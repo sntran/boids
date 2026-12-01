@@ -36,7 +36,7 @@ defmodule BoidsExamples.Games.DeepReef do
       shows:
         "a school that protects each fish with no fish that knows it: the confusion comes from the neighbors of the target. Also the rule evade, and the schools from flocks/2.",
       icon:
-        ~S(<circle class="mark-rock" cx="44" cy="42" r="9"/><path class="mark-ink" d="M14 12 L6 15 L8 12 L6 9 Z"/><path class="mark-ink" d="M22 16 L14 19 L16 16 L14 13 Z"/><path class="mark-ink" d="M16 22 L8 25 L10 22 L8 19 Z"/><path class="mark-ink" d="M24 26 L16 29 L18 26 L16 23 Z"/><path class="mark-warm" d="M30 44 L12 52 L17 44 L12 36 Z"/>),
+        ~S(<circle class="fill-rock" cx="44" cy="42" r="9"/><path class="fill-boid" d="M14 12 L6 15 L8 12 L6 9 Z"/><path class="fill-boid" d="M22 16 L14 19 L16 16 L14 13 Z"/><path class="fill-boid" d="M16 22 L8 25 L10 22 L8 19 Z"/><path class="fill-boid" d="M24 26 L16 29 L18 26 L16 23 Z"/><path class="fill-warm" d="M30 44 L12 52 L17 44 L12 36 Z"/>),
       order: 90
     }
   end

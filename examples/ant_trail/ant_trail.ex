@@ -42,7 +42,7 @@ defmodule BoidsExamples.Games.AntTrail do
       shows:
         "the rule flow with a field that is a function, a grid of scent that the boids read and write, and a trail that no ant knows.",
       icon:
-        ~S(<circle class="mark-rock" cx="14" cy="42" r="8"/><path class="mark-cool" d="M18 36 Q30 30 44 16" stroke-width="3" fill="none" opacity="0.5"/><circle class="mark-ink" cx="24" cy="31" r="3"/><circle class="mark-ink" cx="33" cy="25" r="3"/><circle class="mark-warm" cx="44" cy="15" r="4"/>),
+        ~S(<circle class="fill-rock" cx="14" cy="42" r="8"/><path class="fill-cool" d="M18 36 Q30 30 44 16" stroke-width="3" fill="none" opacity="0.5"/><circle class="fill-boid" cx="24" cy="31" r="3"/><circle class="fill-boid" cx="33" cy="25" r="3"/><circle class="fill-warm" cx="44" cy="15" r="4"/>),
       order: 110
     }
   end

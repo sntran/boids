@@ -1,9 +1,15 @@
 # The examples of boids
 
-Games made with the library, and a site that shows them. Each thing
-that moves in a game is a boid: one Erlang process with the behavior
-`gen_boid`. The site is one Cowboy app, and each boid on a page is a
-process of its VM.
+Games made with the library, and a site that shows them: a home page
+whose text is boids (the README of the library), the pages of `docs/`,
+14 games in `/examples`, and a playground. The site runs at
+<https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
+boid: one Erlang process with the behavior `gen_boid`. The site is one
+Cowboy app, and each boid on a page is a process of its VM.
+
+The examples and the files that deploy the site (`package.json`,
+`wrangler.jsonc` and `worker.js` at the root of the repository) are not
+a part of the library: the Hex package does not have them.
 
 - Each game is a folder here, with three files: its module, its page and
   its tests. For example [`rock_patrol`](rock_patrol) has
@@ -14,15 +20,49 @@ process of its VM.
   each game starts with the library of this repository, runs for two
   seconds, and stops. CI runs these tests at each push, so a change of
   the library that breaks an example fails CI.
-- `terminal.exs` and `speed.exs` are scripts of the library: run them
-  from the root of the repository with `mix run examples/terminal.exs`.
+- `terminal.exs` draws a flock of birds and a hawk in the terminal, and
+  `speed.exs` measures the speed of a flock on your computer. They are
+  scripts of the library: run them from the root of the repository with
+  `mix run examples/terminal.exs`.
 
-| Page | What it shows |
+| Game | What you do | What it shows of the library |
+|---|---|---|
+| [Rock Patrol](rock_patrol/rock_patrol.ex) | Fly a ship in a field of rocks. A queen makes drones, and the drones hunt you and shoot at you. Each hit damages your ship, and the third hit blows it up. | A boid that a person controls, a rule that is a function, messages between boids, boids that start other boids (the smaller rocks of a rock, and the pieces of a ship), a boid that changes its group (a wreck), and a relation from each drone to its queen. |
+| [Long Flight](long_flight/long_flight.ex) | Lead a flock to the exit of each land, past rocks and hawks. You never control a bird: after each land, you take a card and put the rules of the flock in an order. | Rules as data that change while the boids run, the priority order of the rules, and relations to elders. |
+| [Last Seen](last_seen/last_seen.ex) | Steal purses in a busy market, then leave through a gate. The police know only what the witnesses tell them: walk with the crowd, and change your coat. | Information that goes from boid to boid with delays (a witness, a call, officers that share), boids that act on old information, and a crowd as cover. |
+| [Flock Lab](flock_lab/flock_lab.ex) | Puzzles for young programmers. Snap rule blocks together to tell the sheep what to do, then press Run and see if they reach the pen. | A program as a list of rules, an order, numbers that change a behavior, "when" blocks, and the same program as Erlang and Elixir code. |
+| [Quiet Herd](quiet_herd/quiet_herd.ex) | Cross a field of grazing deer to reach the far side. A deer that sees you too near becomes afraid, and fear goes from deer to deer. Do not start a wave. | A state of each boid (its fear) that changes its rules, and a behavior of the herd that no boid has: the wave of fear. |
+| [Living Land](living_land/living_land.ex) | Grazers eat, have young, and die. Their young get the weights of their rules with small changes. Hunters do the same. Change the land, and see what evolves. | Processes that are born and die all the time, rule weights as genes, and a world that a person changes while it runs. |
+| [Night Fold](night_fold/night_fold.ex) | You are a sheepdog. Bring the scattered sheep into the fold before the night: they run from you, so come from the correct side. At night, wolves take the sheep that are outside. | One boid that a person controls moves a whole flock, because each sheep flees from it, and the flock is something that no sheep is (flocks/2). |
+| [Exit Plan](exit_plan/exit_plan.ex) | Place pillars and signs in a full hall, then sound the alarm. Bring all the people out fast, with no one hurt in the crush at the doors. | A crowd as boids, rules that are functions, obstacles that a person places while the world runs, and a crush that no person makes alone. |
+| [Hive Guard](hive_guard/hive_guard.ex) | Waves of beetles walk along a path to your hive. Place guard bees with your nectar. Each bee guards its post, chases the beetles that it sees, and stings them. | The rule follow along a path, pursue of a group, messages that change the state of another boid, and boids that the person starts while the world runs. |
+| [Deep Reef](deep_reef/deep_reef.ex) | Be the predator of a reef, and catch small fish for 90 seconds. A fish in a school is hard to catch, because its neighbors confuse you. Split a school, and catch the fish that stay alone. | A school that protects each fish with no fish that knows it: the confusion comes from the neighbors of the target. Also the rule evade, and the schools from flocks/2. |
+| [Duckling Line](duckling_line/duckling_line.ex) | Swim as a mother duck, and collect the lost ducklings into a line behind you. Lead the line around the rocks and the pikes to the nest. Do not go too fast, or the line breaks. | Relations that the boids make and remove while the game runs, a chain of leaders, and the rule leader with the target {related, follows}. |
+| [Ant Trail](ant_trail/ant_trail.ex) | Ants search for food, and an ant with food leaves a scent on its way home. Place food and rocks, and see the ants make a trail. | The rule flow with a field that is a function, a grid of scent that the boids read and write, and a trail that no ant knows. |
+| [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
+| [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
+
+**The playground** (`/examples/playground`) starts boids from a
+definition that you write: kinds of boids with their animals, their
+rules, what they do when they see another kind, and chains of boids that
+follow each other.
+
+| Address | Page |
 |---|---|
-| `/` | What the library is. All its text is boids: a hawk and a touch scatter the words, and the sentences form again (see [The home page](#the-home-page)). |
-| `/showcases` | The list of the games, with what each one shows of the library. |
-| `/showcases/SLUG` | The page of one game. |
-| `/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
+| `/` | The README of the library. All its text, but the tables and the code, is boids: a hawk and a touch scatter the words, and the sentences form again. Each row of the table of the rules acts out its rule (see [The home page](#the-home-page)). |
+| `/docs` | The list of the pages of the documentation: the files of [`docs/`](../docs). |
+| `/docs/NAME` | The page `docs/NAME.md` (see [The documentation on the site](#the-documentation-on-the-site)). |
+| `/examples` | The list of the games, with what each one shows of the library, and a link to the playground. |
+| `/examples/SLUG` | The page of one game. |
+| `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
+| `/ws/SCENE`, `/assets/...` | The socket of a scene, and the files of the pages. |
+
+The addresses of the versions of the site before go to the new
+addresses (301): `/showcases` to `/examples`, `/showcases/SLUG` to
+`/examples/SLUG`, `/playground` to `/examples/playground`, `/game` to
+`/examples/rock-patrol`, and `/flight` to `/examples/long-flight`. Each
+page has the same navigation: boids (the home page), Docs, Examples,
+Playground and GitHub.
 
 [beam.com](https://github.com/sntran/BEAM.com) makes one file of the
 app, `app.com`. That file runs on a computer, and on Cloudflare Workers
@@ -35,26 +75,30 @@ With Mix:
 ```sh
 cd examples
 mix deps.get
+mix assets.build
 mix run --no-halt
 ```
 
 Then open `http://localhost:4000`. `PORT` gives another port.
+`mix assets.build` makes the CSS of the site (see [The styles](#the-styles)).
 
 In the runtime of Cloudflare Workers (`workerd`), with the BEAM in
-WebAssembly:
+WebAssembly, at the root of the repository:
 
 ```sh
-cd examples
 npm install
 npm run build
 npm run dev
 ```
 
+`npm run build` runs `beam.com examples -o app.com`: it builds the app of
+this folder, and writes `app.com` at the root.
+
 ## Deploy it to Cloudflare Workers
 
-The Worker has the name `boids` ([`wrangler.jsonc`](wrangler.jsonc)). It
-needs no secret. It has one Durable Object, which runs the VM for all
-the visitors.
+The Worker has the name `boids` ([`wrangler.jsonc`](../wrangler.jsonc), at
+the root of the repository). It needs no secret. It has one Durable
+Object, which runs the VM for all the visitors.
 
 Cloudflare deploys the site with Workers Builds: the repository is
 connected to the Worker `boids` in the dashboard of Cloudflare, with
@@ -62,12 +106,18 @@ these settings (Settings, then Build):
 
 | Setting | Value |
 |---|---|
-| Root directory | `examples` |
+| Root directory | `/` (the root of the repository), for Production and for the Previews (the Base of each) |
 | Build command | `npm install --no-audit --no-fund && npm run build` |
 | Deploy command | `npx wrangler deploy` |
 | Preview command | `npx wrangler preview`, with the builds of the branches that are not `main` on |
 
-- **The build command installs the npm packages.** This folder has no
+- **The build is at the root of the repository.** `package.json`,
+  `wrangler.jsonc` and `worker.js` are at the root, and `npm run build`
+  runs `beam.com examples -o app.com`: the app of `examples/` (the site),
+  with the README and the pages of `docs/` in it, in `app.com` at the
+  root. Before this, the Root directory was `examples`: change it to `/`
+  in the dashboard when this change comes to `main`.
+- **The build command installs the npm packages.** The repository has no
   `package-lock.json`, and Workers Builds installs the packages only when
   it finds a lockfile. Without them, `npx` gets the latest `wrangler`,
   and no build makes `app.com`. `beam.com` brings its own Erlang/OTP and
@@ -81,15 +131,15 @@ these settings (Settings, then Build):
   address of its own: the name of the branch, then `-boids.` and the
   subdomain of the account on `workers.dev`. A Preview has a Durable
   Object of its own, so a VM of its own. It gets none of the settings
-  of the site: the block `previews` of [`wrangler.jsonc`](wrangler.jsonc)
+  of the site: the block `previews` of [`wrangler.jsonc`](../wrangler.jsonc)
   has its bindings (`BEAM` and `BEAM_VERSION`) and its vars, the same
   as the site. Use a Preview to try a pull request on a phone before
   its merge.
 
-From a computer, with an account of Cloudflare in `wrangler`:
+From a computer, with an account of Cloudflare in `wrangler`, at the
+root of the repository:
 
 ```sh
-cd examples
 npm install
 npm run build
 npx wrangler deploy
@@ -97,6 +147,56 @@ npx wrangler deploy
 
 `npx wrangler preview` makes a Preview of the branch, and
 `npx wrangler preview delete` deletes it.
+
+## The site on GitHub Pages
+
+The workflow "Pages"
+([`.github/workflows/pages.yml`](../.github/workflows/pages.yml))
+publishes the same site at `https://sntran.github.io/boids/` at each push
+to `main`, with the workflow of BEAM.com (`beam.com --page`). There, the
+app runs in the browser of each visitor, in BEAM compiled to WebAssembly:
+each visitor has a VM of their own.
+
+- **The build is from the root too.** The workflow of BEAM.com checks out
+  all the repository, and builds the app of its input `path`. `path`
+  stays `examples`, because the app is there; the app takes the README
+  and the pages of `docs/` of the root when it compiles (see
+  [The documentation on the site](#the-documentation-on-the-site)). The
+  version of the workflow is the version of the npm package `beam.com`
+  in the `package.json` of the root. The workflow runs for a change of
+  the README and of `docs/` too: they are pages of the site.
+- **The scenes of the visitors share no limit.** A browser has the limit
+  of the app (`BOIDS_SCENES`, default 8), and a step each 50 ms
+  (`BOIDS_TICK`, default 50). In Chromium on a computer, 8 scenes at one
+  time each got 19.4 moments a second.
+- **A start page loads the VM,** then the site runs in a frame. The
+  address of a page of the site is in the fragment:
+  `https://sntran.github.io/boids/#/examples/rock-patrol`.
+- **The base path.** In the frame, the app is at `/boids/app`. The service
+  worker of the start page gives the app each path with no prefix, and
+  the VM has the prefix in `BEAM_BASE_PATH`.
+  [`BoidsExamples.Page`](lib/boids_examples/page.ex) puts the prefix
+  before each address that a page writes (`/assets/scene.js`, the links
+  of the documentation: `/docs/world`). With no
+  base path, on a computer and on Workers, a page does not change. The
+  sockets of the scenes need no prefix: the shim of the frame takes them
+  to the VM.
+- **The browser needs JSPI:** Chrome and Edge 137 or later, or Firefox 153
+  or later (Safari 27 has it, but nobody tested this page in Safari yet).
+  Another browser gets a text: the site on Workers is for it.
+- **The first visit downloads about 49 MB** (`app.com` and `beam.wasm`).
+  The next visits use the cache of the browser.
+
+Pages must be on one time: Settings, Pages, Source "GitHub Actions". To
+try the static site on a computer, at the root of the repository:
+
+```sh
+npm install
+npx beam.com examples -o /tmp/site --page
+```
+
+Then serve `/tmp/site` over HTTP at the path `/boids/`, and open it in
+Chrome or Edge 137 or later.
 
 ## Add a game
 
@@ -110,11 +210,14 @@ Make a folder `my_game` here, with three files:
    in the list.
 2. `my_game.html`: its page. The page connects to the socket `/ws/SLUG`
    with `Boids.scene` of `/assets/scene.js`. `use BoidsExamples.Game`
-   puts the page in the module.
+   puts the page in the module. The page uses the classes of the
+   components and utility classes, with no `<style>` (see
+   [The styles](#the-styles)).
 3. `my_game_test.exs`: its tests.
 
 The site finds the new game with no other change: the list of the
-showcases, the address of its page and its socket come from `info/0`.
+examples, the address of its page (`/examples/SLUG`) and its socket come
+from `info/0`. Its slug is not `playground`.
 The common test starts it and checks its page.
 
 On a phone in portrait, the scene turns the world of the game (see
@@ -210,9 +313,12 @@ A page tells `Boids.scene` what it needs:
 ### The check of each page on a phone
 
 [`phone.js`](phone.js) opens each page in Chromium at 390 by 844 pixels,
-with touch, and takes a picture of each page. It fails when:
+with touch, and takes a picture of each page: the home page, `/docs` and
+each page of the documentation, `/examples`, the playground, and each
+game. It fails when:
 
 - a page has an error, or a sideways scroll;
+- a page of the documentation has no title;
 - a field does not get the moments of its scene;
 - a field, its bar of readings, its keys or the tools of its page are
   not on the screen at one time;
@@ -225,29 +331,35 @@ with touch, and takes a picture of each page. It fails when:
 - a tap does not give the point of the world under the finger (Hive
   Guard and Firefly Field);
 - on the home page: the words do not get the moments, a tap on a word
-  moves no word, the words do not come back to their places, or the
-  sections with boids do not follow the screen.
+  moves no word, the words do not come back to their places, the
+  sections with boids do not follow the screen, a tap on a row of the
+  table of the rules plays no demo, the words of that row do not come
+  back to their places, or the words of the row `seek, flee` do not
+  come near a finger that moves on the row (to half of their distance,
+  and less than 40 pixels).
 
 A page that did not load gets one more try. An error of a font of
 another host is not an error of the site.
 
+At the root of the repository:
+
 ```sh
-cd examples
 npm install
 npx playwright install chromium
-mix run --no-halt &
-npm run phone -- http://localhost:4000 phone
+(cd examples && mix assets.build && mix run --no-halt) &
+npm run phone -- http://localhost:4000
 ```
 
-The pictures are in `phone/`. CI runs the check in the job "Examples",
-at each push and for each pull request, and keeps the pictures of the
-pages as the artifact `phone-pictures` of the run: look at them before
-a merge. A merge to `main` deploys the site.
+The pictures are in `examples/phone/`. CI runs the check in the job
+"Examples", after the build of `app.com` at the root, at each push and
+for each pull request, and keeps the pictures of the pages as the
+artifact `phone-pictures` of the run: look at them before a merge. A
+merge to `main` deploys the site.
 
 ## How it works
 
-- The old addresses `/game` and `/flight` move to their pages in
-  `/showcases`.
+- The old addresses move to their new addresses (see the table of the
+  addresses at the top).
 - A page opens one WebSocket for its scene (for example `/ws/words`, `/ws/rock-patrol` and `/ws/playground`). The server starts one world with its boids for
   that socket, and sends one moment of it at each tick: the position, the
   direction and the kind of each boid. The page draws the moments.
@@ -340,22 +452,79 @@ later. The first page that waited gets it, and not the page that asked at
 the correct time. The server does no work for a page that waits.
 
 On Workers, the Durable Object accepts 16 WebSockets at one time
-(`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](wrangler.jsonc)): 4 scenes
+(`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](../wrangler.jsonc)): 4 scenes
 and 12 pages in the line. One more page gets no connection, and tries
 again each 10 seconds.
 
+## The documentation on the site
+
+The home page is the README of the repository, and each file
+`docs/NAME.md` is the page `/docs/NAME`
+([`docs.ex`](lib/boids_examples/docs.ex)). So the documentation of the
+library has one source: GitHub, HexDocs and the site show the same
+files.
+
+- **Markdown to HTML when the app compiles.**
+  [`markdown.ex`](lib/boids_examples/markdown.ex) reads the files with
+  Earmark, a Hex package in pure Elixir, and writes the HTML. Earmark is
+  a dependency with `runtime: false`: the release (`app.com`) has the
+  HTML, and not Earmark and not the Markdown. The app needs no file of
+  the root at run time, also in WebAssembly. The files are
+  `@external_resource`: a change of the README or of a page compiles the
+  pages again, and a new file of `docs/` too.
+- **The links.** A link to `README.md` goes to `/`, and a link to
+  `docs/NAME.md` (from `docs/`, also `NAME.md`) goes to `/docs/NAME`,
+  with its anchor. A link to another file of the repository (the
+  CHANGELOG, this file, `src/...`) goes to its page on GitHub. Each
+  heading gets an `id` as on GitHub, so the same links work on GitHub
+  and on the site. A test checks each link and each anchor of the pages.
+- **The HTML comes from this app.** The app writes each tag, and escapes
+  each text and each value of an attribute: a page has no HTML of its
+  Markdown. (Earmark 1.4.50 has an advisory for HTML attributes, and the
+  app does not use the HTML of Earmark.)
+- **The order of the pages** of `/docs` is the order of the list of the
+  documentation in the README.
+- A table scrolls on a small screen, and a page of `docs/` has the list
+  of the pages beside it (below it on a phone).
+- Each page goes through `BoidsExamples.Page.html/1`, for the base path
+  of the static site.
+
 ## The home page
 
-All the text of the home page, but the navigation, is boids: each word
-of the text and each token of the code is a boid of the scene `words`
+The home page is the README of the repository
+([`index.html`](priv/index.html) is its template). All its text, but the
+navigation, the tables and the blocks of code, is boids: each word of
+the text is a boid of the scene `words`
 ([`words.ex`](lib/boids_examples/scenes/words.ex)). A hawk hunts the
 words, and a click or a tap scares them. When the danger goes, each
 word goes back to its exact place, and the page is a normal page again.
+The hawk follows the cursor, and flies around the blocks of code and
+the table of the rules. Each row of the table of the rules acts out its
+rule (see [The table of the rules](#the-table-of-the-rules)).
+
+- **The parts of the README.** A heading is a `title`, a paragraph is
+  `prose`, and an item of a list is a `note` (an item with a block of
+  code in it is not a note, and its paragraph is prose). A table and a block of code stay still: in a part that
+  scrolls on a phone, a word that flies goes out of its view, a table
+  reads well with no motion, and the long lines of a block of code made
+  the motion look odd. The table of the rules is `rules`: its rows act
+  out their rules. The control "Still text" is after the first
+  paragraph of the README.
+- **The size of the README.** The README has 770 words in 36 sections
+  (61 groups); 117 of the words are in the descriptions of the 16 rows
+  of the table of the rules. Its definition is 29,099 bytes on a
+  computer of 1280 pixels (with the rectangles of 6 blocks; 24,053 with
+  no table and no blocks). With the
+  words of its code, it was more than the largest message of a socket
+  before (32 KB), so the socket of the scene `words` takes a message of
+  256 KB at most (32 KB for the other scenes). The scene takes 3,000
+  words at most, a page of 5,000 units at most (a phone: 662 units),
+  1,000 sections, 10,000 groups, 100 rows of the rules and 200 blocks.
 
 - **The text stays text.** [`words.js`](priv/assets/words.js) puts each
   word in a `<span>` when the page starts: a screen reader, a search
   engine and a copy get the text, and the HTML file has the plain text.
-  A token of code keeps its font and its color, and a title its size.
+  A code in a sentence keeps its font and its color, and a title its size.
   The page moves each span with a CSS transform, from the moments of the
   scene and the interpolation of `scene.js` (the option `show` of
   `Boids.scene`, with no canvas). A word that flies tilts with its
@@ -364,18 +533,25 @@ word goes back to its exact place, and the page is a normal page again.
 - **The page is the world.** After its fonts, the page measures the
   place of each word, and sends the places as the definition of the
   scene: one unit of the world is 8 pixels of the page, and y goes down.
-  A resize that changes the places sends them again, and starts a new
-  scene.
+  The box of the world is the width of the window and the height of the
+  page: x starts at the left side of the window. The key `page` of the
+  definition has the x of the sides of the page (the column of 1,120
+  pixels at most): the words stay in the page (the rule `contain`, with
+  these bounds), and the hawk flies also in the margins at the sides of
+  the page. On a phone, the page is the width of the window. A resize
+  that changes the places sends them again, and starts a new scene.
 - **Only the part on the screen moves.** Each part of the page with
-  `data-flock` is a section: a title, a paragraph, a note, a block of
-  code, the footer. The page watches the sections (an
+  `data-flock` is a section: a title, a paragraph, a note, the table of
+  the rules, the footer. The page watches the sections (an
   `IntersectionObserver`, with a quarter of the screen above and below
   it), and sends `{"sections": [N], "view": [TOP, BOTTOM]}` when they
   change. The scene starts the boids of a section that comes, and stops
   the boids of a section that goes. A section with no boids shows its
   text still, at its place. The scene has 240 boids of words at most:
-  the sections after that number stay still (see the numbers below).
-  The hawk hunts and rests in the view.
+  the sections nearest to the view get boids first, and the sections
+  after that number stay still (see the numbers below). At the end of
+  the README, the footer has boids, and the long list of the pages above
+  it can stay still. The hawk hunts and rests in the view.
 - **The hawk** hunts while it has energy: about 5 seconds near the
   words (its flight to the words is free), then a rest of about 30
   seconds at the place of the view that is farthest from the words, at
@@ -385,13 +561,48 @@ word goes back to its exact place, and the page is a normal page again.
   105 seconds at the top of the page with no touch, 95 % of the words
   were at their places on average, and all the words 55 % of the time
   (on a computer and on a phone).
+- **The blocks.** The hawk does not fly in a block of code or in the
+  table of the rules ([`blocks.ex`](lib/boids_examples/scenes/blocks.ex)).
+  The definition has the rectangle of each one (`"blocks": [[X0, Y0,
+  X1, Y1]]`), and the scene adds a margin of 3 units. A grid of the page
+  (cells of 2 units) has the blocks blocked, and the hawk has
+  `walkable`: no force can move it into a block, as the library tells
+  for the walls of a world. The rule `walls` turns it away 4 units
+  before a block, as `contain` turns it away from the side of the view.
+  The hawk takes only a word and a place of rest that it can reach. A
+  block with 10 units of room or more at a side (on a computer, the
+  text column leaves about 35 units at its right) has a way around it:
+  the hawk flies to the corner of the block (or along that room, when
+  it is already in it), and to its target on the other side. On a
+  phone, the blocks are the width of the page: the hawk stays on its
+  side of a block, and when the view is all on the other side, the hawk,
+  then out of the view, goes to that side at once.
+- **The cursor.** When the mouse moves on the page or in its margins,
+  out of the blocks, the page sends `{"cursor": [X, Y]}` at most once
+  for each moment. The
+  cursor wakes the hawk: it follows the cursor with the rule `arrive`
+  (at 24 units a second, around the blocks), and the words near it fly,
+  as from a hawk that hunts. After 3 seconds with no move, the hawk
+  flies on its own again (autopilot). In a block, or out of the window,
+  the page sends `{"cursor": null}`: the autopilot comes at once. A
+  cursor in a block, or on the other side of a block with no way around
+  it, changes nothing. The hawk is a canvas of the body, not of the
+  page, so it shows in the margins too. At a side of the window, the
+  hawk is as near to the cursor as its size lets it: the rule `walls`
+  turns it away from the edge of the grid at 4 units (32 pixels), and
+  its canvas stays in the window. Before, the box of the world was the
+  page: the page sent no cursor in the margins, and the hawk stopped
+  about 5 units (40 pixels) from the side of the page.
 - **A touch.** A click or a tap on the text, not on a link, a button or
   the navigation, sends `{"scare": [X, Y]}`. The scene puts a boid of
   the group `hands` at the point for 1 second, and the words at 8 units
-  (64 pixels) or less fly, as from the hawk. The page does not stop the
-  scroll of a touch.
+  (64 pixels) or less fly, as from the hawk. The hawk also flies to the
+  point, as to a cursor: a phone has no cursor, and a finger that moves
+  scrolls the page, so a tap is its cursor. The page does not stop the
+  scroll of a touch. A tap on a block of code scares no word.
 - **No scene.** With no connection, all the scenes in use, or
-  `prefers-reduced-motion`, the words stay at their places. The button
+  `prefers-reduced-motion`, the words stay at their places, and no row
+  of the table of the rules plays. The button
   "Still text" stops the scene, and the page keeps that choice in the
   browser. To stop its scene, the page sends `{"scene": null}`: the
   server stops the scene, and starts no other one. The scene counts in
@@ -404,35 +615,63 @@ word goes back to its exact place, and the page is a normal page again.
   weight that gives 0.8 of the wanted velocity in one step, for each
   length of step (`Word.back/3`). So it stops at its place and does not
   go past it, also when a step comes late. It reads the rows of the hawk
-  and of the hand to know when to fly, and a follower reads the row of
-  its leader.
+  and of the hand to know when to fly.
 
 Each kind of text (the value of `data-flock`) has its behavior, and
 shows another part of the library:
 
 | Kind | When the danger comes near | What it shows |
 |---|---|---|
-| `title` (`h1`, `h2`) | Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
-| `prose` (`p`, the footer; an inline code or a link is with its sentence) | A flock for each sentence: a word that flies keeps a distance from all the words, and flocks with the words of its sentence that fly. | `separation`, `alignment` and `cohesion` in a group |
-| `note` (`h3` and its text) | The first word of the title leads: it evades and wanders. Each other word has the relation `follows` to it, and keeps its place in the note near it (a rule that is a function, `Word.near/3`). The note flies as a group, and a reader can read it in flight. | a relation, a rule of your own |
-| `code` (each line of a `pre`) | A chain: the first token leads, and each token has the relation `follows` to the token before it (the rule `leader`), as a train. A token goes back when the token before it is near its place, so the line forms again in its order. | relations as a graph (`boids:relate/4`) |
+| `title` (a heading) | Each word flies away on its own path. Heavy: it flies only when the danger is at 5 units (9 for prose), at 6 units a second (13 for prose), with the weight 1.5 for `evade` (3 for prose), and it goes back 0.3 second after the danger (0.8 for prose). | `max_speed`, the weight of a rule |
+| `prose` (`p`, the footer; an inline code or a link is with its sentence) | Each word flies away on its own path, away from the danger and from the words near it, and the words of a sentence scatter. | `evade`, `separation`, `wander` |
+| `note` (an item of a list) | As prose, at 10 units a second, and it goes back 1 second after the danger. | the same rules, with other options |
 
-The relations show only in how the words fly. A line between two words
-of a relation made the motion look odd, so the page shows no line, and
-the text that flies stays easy to read.
+**Each word on its own.** A word that flies has these rules, in this
+order (`combine: priority`, so the first rules get the force first):
+
+| Rule | Weight | Options | Why |
+|---|---|---|---|
+| `contain` | 4 | the page (`bounds`), `margin` 2 | the word stays in the page |
+| `evade` of the hawk | 3 (1.5 for a title) | `radius` 9 (5 for a title) | away from the hawk, from where the word is |
+| `evade` of the hand | 3 (1.5 for a title) | `radius` 8 | away from a click or a tap |
+| `separation` | 2 | `radius` 3, `groups` `same` | away from the other words that fly (all of them are in the group `flies`): the words spread |
+| `wander` | 0.6 | | two words side by side do not take the same path |
+| `arrive` to its place | 0.4 | `slow_radius` 4 | the word stays near its place |
+
+No word flies as a group: no `alignment`, no `cohesion`, no leader and
+no relation. When the danger is gone, each word goes back to its own
+place with `arrive` (`Word.back/3`), on its own path, and the sentence
+forms again: the words do not wait for each other. In a scare at the
+middle of a sentence of 16 words (and of a note), the 8 words near it
+scatter: the length of the mean of their unit headings is 0.1 (1 is
+one direction for all; the flock of before, with `alignment`,
+`cohesion` and a leader for a note, gave 1.0), and their mean distance
+from each other becomes 2.7 times its value at rest. Each word is at
+its place again, to 0.5 units, about 4 seconds after the scare
+(`test/scenes_test.exs`).
 
 The decisions:
 
 - Words, not letters: a word keeps its meaning while it flies, and
   letters are about 5 times more boids.
 - The footer is prose: it is sentences, as a paragraph.
-- A note does not use the rule `leader`: with it, all the words of a
-  note go to one point behind the title, and the note becomes a heap of
-  words that nobody can read (the pictures of the first version showed
-  it). With its place near the title, a word of the note stays readable.
+- The words scatter one by one. Before, the words of a sentence flocked
+  (`alignment`, `cohesion`), and each word of a note kept its place near
+  the first word of the note (a relation `follows`): the sentences and
+  the notes flew as groups, and the groups passed over each other.
 - The code wraps on the home page (`white-space: pre-wrap`), and its
-  block has no scroll: so its tokens can fly out of the block, and a
-  phone shows all of the code.
+  block has no scroll: a phone shows all of the code.
+- The blocks of code have no boids. Their tokens flew as chains (the
+  rule `leader`), and the long lines of the README made long chains that
+  looked odd. So the sections of code do not count in the limit of 240
+  boids, and the hawk flies around the blocks.
+- The hawk follows the cursor with `arrive`, and not with `pursue`: it
+  stops at a cursor that stops, and the cursor needs no velocity.
+- The way around a block is a column in the room at its side, and not a
+  field of directions (`boids_field`): a field for each new point of the
+  cursor costs too much for the VM of the site. On a phone there is no
+  such room, so the hawk stays on its side of a block, and goes to the
+  other side only while nobody sees it.
 
 The work of the scene, for 10 seconds with a hunt of the hawk, against
 the scenes of the site before it (`BOIDS_TICK=100`, one scheduler,
@@ -453,15 +692,180 @@ processor changes from run to run; the reductions do not. The
 reductions grow with the boids: about 40,000 for each boid of a word in
 10 seconds. With 240 boids, the work is 1.6 times the work of the flock
 of the first home page; with 300 boids, 1.9 times; with all the page,
-2.2 times. So the scene has 240 boids at most. On a computer at the
-top of the page (1280 by 800 pixels), the sections up to the first
-block of code have the 240 boids, and the second block of code stays
-still; on a phone, the 8 sections near the screen have 160 boids.
+2.2 times. So the scene has 240 boids at most. These numbers are of the
+first page of words (336 words); the README has more words, but the
+scene has the same 240 boids at most, so the same work. At the top of
+the README, 9 sections near the screen have 208 boids, on a computer
+(1280 by 800 pixels) and on a phone.
+
+### The table of the rules
+
+The table "The rules" of the README is still, but each of its rows acts
+out its rule ([`rules.ex`](lib/boids_examples/scenes/rules.ex)). For
+some seconds, the words of the description of a row are boids that obey
+the rule of the row, with the rule of the library and its options. Then they go back to
+their places, and the table is a normal table again.
+
+- **When a row plays.** A click or a tap on a row starts its demo at
+  once, and stops the demo before it. With no tap, the rows on the
+  screen take turns, in the order of the table: a demo of 3.2 seconds (4
+  for `leader`), the way back to the places (about 1 second), and a
+  pause of 1.5 seconds. The first demo starts 1 second after the table
+  comes on the screen, and a demo whose row goes out of the screen
+  stops. With "Still text", `prefers-reduced-motion` or a hidden page,
+  the page has no scene, so no row plays, and the pointer does nothing.
+  The label under the table ("Tap a row to see its rule. Point at a row
+  with a target: the pointer is the target.") shows while the page has
+  a scene.
+- **The pointer is the target** of the rows whose rule has a target:
+  `seek`, `flee`; `arrive`; `pursue`, `evade`; and `avoid` (the header
+  of the scene has their groups in `aims`). On a computer, the mouse on
+  such a row is the target: the words seek it, arrive at it, pursue it
+  (to where it will be), or move along the row and go around it (the
+  obstacle is at the mouse). A click does the second rule from its
+  point: the words flee or evade, for 2 seconds; then they come to the
+  mouse again. On a phone, a finger on the row does the same, and the
+  finger that goes up does the second rule. A short tap keeps its point
+  as the target for 1.5 seconds first, so a tap plays the demo of the
+  row with the point of the tap as the target. While the pointer is on
+  a row, that row plays and the turns wait; 1 second after the pointer
+  leaves the row, the words go back, and the turns continue. The page
+  draws the target at the pointer (a ring), or the obstacle of `avoid`.
+- **The message `aim`.** The page sends `{"aim": [GROUP, X, Y]}` at most
+  once for each moment of the scene, while the pointer moves on the
+  row, and again each second while it stays (with no point for 3
+  seconds, the server ends the demo). A click, or a finger that goes up,
+  sends `"away": true` with the point; the pointer that leaves the row
+  sends `{"aim": null}`. The server checks each message: numbers, a
+  group of a row with a target, and a point in the box, which it puts in
+  the stage of the row. A bad message changes nothing. The target is a
+  boid at the point (`Rules.Aim`): the server measures the velocity of
+  the pointer from its points and from the times when they come (a
+  mean of the last ones, 30 units a second at most), so `pursue` and
+  `evade` go to where the pointer will be. For `avoid`, the obstacle of
+  the world moves to the point.
+- **The words of a row.** The names of the rules (the first cell of a
+  row) stay still: only the words of the description are boids. The
+  page puts each word of the description in a span, as the other words,
+  with the kind `rule`. The definition has the key `rules`: for each
+  row, its group, the names of the rules in its first cell (for the
+  demo of the row), and its rectangle. A word of the table has no boid
+  while its row does not play. In a demo, each word of the description
+  is a boid
+  (`Rules.Actor`) with the rules of the demo: the word keeps its text,
+  its font, its color and its tilt. A boid with no body (`Rules.Turns`)
+  starts the demos, one at a time. The hawk and a touch on the text do
+  as before, and the words of a demo do not fly from them.
+- **The stage.** The words of a row move in the stage of the row: the
+  row from the left of its description (the names of the rules stay
+  still, and no word flies over them), 2 units (16 pixels) above and
+  below it, and 1.5 units at its sides. The rule `contain` keeps all the word in the stage (in `flow`
+  and `walls`, the walls of the grid of the stage do it), so no word
+  goes out of the page, on a computer and on a phone. The page shows the
+  stage as a pale band under the words.
+- **What a rule needs** shows under the words, with thin lines in the
+  colors of the site (the key `x.demo` of the moments): the target, the
+  obstacle, the path, the box, the walls and the goal. The target of
+  `pursue` and `evade` is a boid that moves (a red dot).
+- **The limit of 240 boids stays.** The words of a demo count in it:
+  while the table is near the screen, the sections get the boids of the
+  largest row less (16 words: the row `flow`).
+
+| Row | Demo | The test measures |
+|---|---|---|
+| `separation` | The words move apart, and stop. | The distance of each word to its nearest word grows 1.3 times or more (about 1.5). |
+| `alignment` | The words start in directions from -150 to 150 degrees, and turn to one direction together. | The length of the mean of the directions: less than 0.4 at the start, more than 0.95 after 2.5 seconds. |
+| `cohesion` | The words come together to their center. | The distance to their center: 0.4 times or less. |
+| `seek`, `flee` | The words go to a target (`seek`), then away from it (`flee`, from 1.6 seconds). | The distance to the target: half or less, then 2 times or more. |
+| `arrive` | The words go to a target, slow down, and stop at it. | At the end, each word is at 1 unit or less from the target, at less than 1.5 units a second. |
+| `pursue`, `evade` | A target moves on a loop. The words go to where it will be, then away (from 1.8 seconds). | The distance to the target: 0.6 times or less, then 1.5 times or more. |
+| `wander` | The words wander. | Each word moves, and its direction changes slowly: by less than 10 degrees in 50 ms on average. |
+| `avoid` | The words move along the row, and go around an obstacle on their way. | No word goes into the obstacle, and 2 words or more go past it. |
+| `contain` | The words move fast in the box of the row. | All of each word stays in the box. |
+| `follow` | The words move along a loop around the row. | From 1.5 seconds, each word is at 2 units or less from the path (1 on average). |
+| `cruise` | The words start with speeds from 1 to 11, and keep the speed 6. | From 1.5 seconds, 90 % of the speeds are 6 ± 0.3. |
+| `leader` | The first word of the description leads. The other words move out of its way, and come behind it. | From 3 seconds, 85 % of the words are behind the leader, at 8 units from it on average. |
+| `dodge` | The words go in two directions, and go around each other. | No two words come nearer than 1 unit, and 3 pairs or more pass each other. |
+| `flow` | The words go to a goal around a wall, in the direction of a field (`boids_field`). | No word goes into the wall, the words before the wall go below it and past it, and the cost of the way to the goal is 0.4 times or less. |
+| `walls` | The words move in a grid of the stage, with walls at its sides and in its middle, and turn away from the walls. | No word goes into a wall, or nearer than 0.1 unit to it. |
+| a function of yours | A function of the site (`Rules.wave/3`) makes a wave of the words. | Each word goes up and down by more than 3 units, and all the words are on one wave of the function. |
+
+With the pointer:
+
+| Row | The test measures |
+|---|---|
+| `seek`, `flee` | With an aim far from the center of the row, the distance of the words to the aim becomes less than 0.4 times; after `away`, more than 2 times. |
+| `arrive` | Each word ends at less than 1 unit from the aim, at less than 1.5 units a second. |
+| `pursue`, `evade` | With an aim that moves (6 units a second), the target has about that velocity, and the words are nearer to the aim than 0.6 times their distance to its old place; after `away`, the distance grows 1.5 times. |
+| `avoid` | No word comes nearer than 1.5 units (the radius of the obstacle) to the aim, and the words move along the row. |
+
+Other tests: a new aim moves the target and the obstacle, and a point
+out of the stage goes to its side; `{"aim": null}` ends the demo after
+1 second, and the words go back; a bad aim (not numbers, a row with no
+target, a group that is not a row, a point out of the box, an `away`
+that is not true or false) changes nothing; the turns wait while a row
+has an aim, and continue after. On a computer, a check in Chromium put
+the mouse on each of the four rows for 3.5 seconds: the mean distance
+of the words to the mouse went from 163 to 6 pixels (`seek`), 190 to 2
+(`arrive`), and 111 to 3 (`pursue`, with a mouse that moved); a click
+then took it to 132 (`flee`) and 117 (`evade`); with `avoid`, the
+center of each word stayed 24 pixels or more from the mouse (the
+obstacle is 12 pixels).
+
+[`test/rules_test.exs`](test/rules_test.exs) has these tests, with the
+words of the table of the README on a computer, and the tests of the
+turns, of a tap, of the way back, of the limit, of a phone, of the
+pointer, of the hawk and the blocks, and of the cursor.
+
+The decisions:
+
+- The table of the rules does not scroll on the home page: it is not in
+  `<div class="wide">`, so its words can move out of their row. It has
+  two columns, and it fits a phone (358 pixels). The other tables scroll
+  on a small screen, and stay still.
+- A weight of a rule is also how fast the rule acts: with the weight 1,
+  the force changes the velocity in about 1 second, and a demo is 3.2
+  seconds. So the rules of a demo have larger weights (for example
+  `arrive` 6), and `contain` has a thin margin where it would stop the
+  rule of the demo (`follow`, `cruise`, `dodge`, the wave).
+- The target of `seek`, `flee` and `arrive` is the center of the text of
+  the row: all the words get to it in the time of the demo, on a
+  computer and on a phone.
+- `avoid`: the words move along the row to the side with more room, and
+  the obstacle is on the middle line of the row, after its last word.
+- `flow` uses a field of `boids_field`, as the text of its row tells: a
+  wall from the top of the stage to below the text, between two words at
+  30 % of the text, and the goal at 65 %. `walls` uses a grid of the
+  stage too.
+- "a function of yours" makes a wave: a function of a force down (the
+  example of [A boid](../docs/boid.md#a-rule-of-your-own)) would put the
+  words at the bottom of the stage, 16 pixels lower, where they read
+  less well.
+- `leader` has 4 seconds: the other words start in front of the leader,
+  and need the time to come behind it.
+- One demo at a time: a tap stops the demo before it. Its words go to
+  their places in 0.4 second (a CSS transition).
+- The server measures the velocity of the pointer, from its points: a
+  page sends no velocity that the server must check, and the mean of the
+  last points makes the times of the network smooth.
+- A short tap keeps its point as the target for 1.5 seconds before the
+  second rule: else a tap on `seek, flee` would only make the words
+  flee.
+- The other rows do not use the pointer: their rules have no target.
+  The goal of `flow` and the leader of `leader` could follow the pointer
+  too; that is not done.
+
+The work of the scene for 10 seconds on a computer at the top of the
+page (1280 by 800 pixels: the table of the rules is on the screen),
+measured as above: 208 words and the hawk (with the grid of the
+blocks) do 9.3 million reductions (56 KB/s of moments); with the turns
+of the rows (a row of 7 or 8 words), 11.0 million (58 KB/s), 18 %
+more.
 
 ## The playground
 
 A visitor sends a definition in JSON: the box, the rocks, and the kinds
-of boids with their rules. The page `/playground` has the list of the
+of boids with their rules. The page `/examples/playground` has the list of the
 keys.
 
 - A definition is data, and not code. The site runs no code of a
@@ -486,9 +890,160 @@ boids at one time kept 10 moments in a second, and the VM used 42 MB.
 These numbers are not from Cloudflare: measure there before you raise
 the limits.
 
+## The styles
+
+The CSS of the site is `priv/assets/site.css`. Tailwind CSS 4 makes it
+from [`assets/css/site.css`](assets/css/site.css), with
+[tailwind.com](https://github.com/sntran/tailwind.com) (the dependency
+`tailwind` in `mix.exs`, and the profile `site` in
+[`config/config.exs`](config/config.exs)). The CSS is not in git: make
+it before you start the site.
+
+```sh
+mix assets.build    # with --optimize: for the tests, the phone check and a computer
+mix assets.deploy   # with --minify: for a release
+```
+
+`mix test` runs `mix assets.build` first. The build of beam.com
+(`npm run build`, and `beam.com --page` for GitHub Pages) runs
+`mix assets.deploy` after `mix compile`, so `app.com` has the CSS.
+
+**A NIF or a file.** tailwind.com is a NIF when the `beam.com` of the
+build has it (a build of BEAM.com with `nifs+=tailwind`). Else
+`mix assets.build` downloads the file `tailwind.com` (about 23 MB) of the
+release v0.6.0 of tailwind.com into `_build/ENV/lib/tailwind/priv`, one
+time for each Mix environment. beam.com 0.1.0-rc.8 (the version in
+`package.json`) has no NIF of tailwind.com, so its build downloads the
+file.
+
+**The optimizer.** `assets/css/site.css` uses new CSS: `@function`,
+`@mixin` with `@apply --name`, `sibling-index()` and `pow()`. The
+optimizer of tailwind.com lowers them for the browsers of today, but
+only with `--optimize` or `--minify`. So use `mix assets.build` or
+`mix assets.deploy`. With `mix tailwind site --watch` and no
+`--optimize`, the CSS keeps `@mixin`, and a browser does not apply it.
+
+**The parts of `assets/css/site.css`:**
+
+1. **The tokens** (`@theme`, in `@layer theme`): the colors, the fonts,
+   the scale of the text, the spacing, a radius and the weights of the
+   fonts. Each color has one place: its value in `@theme`, and its value
+   for the dark mode in `@layer base`. The canvas (`scene.js`,
+   `words.js`) and the scripts of the games read the same variables
+   (`--color-warm`). Flock Lab has a gold of its own (the class
+   `flock-lab` of its `<html>`).
+2. **The functions.** `--step(n)` gives the size of a step of the scale
+   of the text. `--transparent(color, part)` gives a color that is
+   transparent in part (the band and the keys on a field, on a phone).
+3. **The components**: CSS mixins.
+4. **`@layer base`**: a small reset, and the defaults of the elements
+   (the body, the headings, the links, the buttons, the code, the
+   tables).
+5. **`@layer components`**: the classes that apply the mixins, and the
+   styles that no utility class gives: the field and the parts that
+   `scene.js` makes, the classes that `words.js` adds, the order of the
+   parts on a phone, and the parts that the script of Flock Lab makes.
+
+**The scale of the text.** The sizes of the text are the steps of a
+modular scale, and only these: `--step(n)` is 15 px (the text of the
+body) times 1.2, n times. The ratio 1.2 gives the steps that are nearest
+to the sizes of the site before the scale, and it is good on a phone
+too (the title is 31 px). Each step has its line height. The optimizer
+gives each step as a number: the CSS has no variable for the sizes of
+the text.
+
+| Utility | Step | Size | Use |
+|---|---|---|---|
+| `text-xs` | −2 | 10.4 px | the readings in the bar of a phone |
+| `text-sm` | −1 | 12.5 px | the labels, the buttons, the badges |
+| `text-md` | 0 | 15 px | the text of the body, the notes, the legends |
+| `text-lg` | 1 | 18 px | the lead of a page, the headings `h2`, the values of the readings |
+| `text-xl` | 2 | 21.6 px | the headings `h2` of the documentation |
+| `text-2xl` | 3 | 25.9 px | the stars of Duckling Line |
+| `text-3xl` | 4 | 31.1 px | the title `h1` |
+
+The code is one step smaller than the text around it:
+`--step(-1, 1em)`. A text that a game draws on its canvas does not use
+the scale.
+
+**The components** (mixins, and the classes or elements that apply
+them). One list of selectors applies each mixin, one time. The other
+rules have only the differences:
+
+| Mixin | Applied by | What it is |
+|---|---|---|
+| `--button` | `button`, `select` | a button: hover, focus, pressed, disabled. Its colors are custom properties (`--button-fill`, `--button-text`, `--button-edge`, `--button-hover`): `.main`, a pressed button and the blocks of Flock Lab change them |
+| `--badge` | `.source`, `.tag`, `.rating` | a small label in a frame: LIVE, the tag of a game, the rating of a level |
+| `--frame` | `.field`, `.notice`, `pre`, `textarea`, the code in a text of `/docs` | a frame with a ground |
+| `--card` | `.card`, `.panel`, the result of Flock Lab | a part of a page in a border |
+| `--page`, `--nav` | `.page` (and its `nav` and `footer`) | the column of a page, the navigation |
+| `--strip` | `.strip` (with `.readings` and `.controls`) | the strip below a field |
+| `--legend` | `.legend` | the colors of a field: a dot, a dart (`i.dart`) or a box (`i.box`) |
+| `--notes` | `.notes` | the notes at the end of a page of a game |
+| `--choices` | `.choices` | buttons with a name and a text (Ant Trail, Hive Guard) |
+| `--prose` | `.doc` | the typography of the HTML of the Markdown |
+
+The list of the games (`/examples`) uses `sibling-index()`: each game
+comes into the page 40 ms after the game above it, with no motion when
+the reader asks for less motion.
+
+**Add a style:**
+
+- In a page, use the classes of the components, and utility classes for
+  the layout of the page: `class="panel data-[state=done]:border-gold"`.
+  A page has no `<style>` and no attribute `style` (a test checks this).
+- A color: add it to `@theme`, and its dark value to `@layer base`. Then
+  use `bg-NAME` and `text-NAME`, and `var(--color-NAME)` in a script.
+- A size of a text: use a step (`text-sm` to `text-3xl`), not a size of
+  your own.
+- A part that repeats on many pages: a mixin in "The components", and a
+  class that applies it in `@layer components`.
+- A class that a script adds: a variant on the parent in the page
+  (`[&>.on]:text-gold`), or a rule in `@layer components`. Do not give
+  it the name of a utility class (`block`, `ring`, `hidden`): the
+  utility class then applies too.
+
+**Keep the CSS small.** The CSS has only what the site uses. These rules
+keep it so, and `test/styles_test.exs` checks the last one:
+
+- Tailwind CSS reads only the files of `@source` (`source(none)`: not
+  the other files of the folder). A word of a text or of a script that is
+  also the name of a utility class (`ring`, `hidden`, `table`) goes in
+  `@source not inline(...)`.
+- The CSS has no preflight and no default theme of Tailwind CSS. The
+  reset in `@layer base` has only what the pages need. A new element
+  (`img`, `hr`, `input`) can need a line there.
+- A color that the canvas reads is in `@theme static`: the CSS has it
+  also when no class uses it. The other tokens are in `@theme`: the CSS
+  has each one only when the CSS uses it. The scale of the text, the
+  spacing, the radius and the weights of the fonts are in
+  `@theme inline`: a utility has the value, not a variable.
+- Apply a mixin one time, to one list of selectors. Put only the
+  differences in the other rules.
+- Write the size of a text in a rule of the CSS as `font-size: --step(n)`,
+  not in the shorthand `font`: the optimizer computes `pow()` only in a
+  declaration with no `var()`.
+- For a shadow, `tabular-nums` and a transition, use an arbitrary
+  property (`[box-shadow:0_0_8px_#ffe27a]`): these utility classes add
+  many custom properties `--tw-*` with their `@property` rules.
+- Each class of the built CSS is in a page, in the HTML that `lib/` or a
+  game makes, or in a script. Remove a rule that no page uses.
+- Measure: `mix assets.deploy`, then
+  `gzip -9c priv/assets/site.css | wc -c`.
+
 ## Tests
 
 ```sh
 cd examples
 mix test
 ```
+
+The tests of the site check the addresses and the old addresses, the
+navigation of each page, the pages of the documentation and each of
+their links (`test/docs_test.exs`), the base path of each page, the
+scenes (`test/scenes_test.exs`), the demo of each row of the table of
+the rules, the pointer as their target, the hawk and the blocks, and
+the hawk that follows the cursor (`test/rules_test.exs`), and the CSS:
+no mixin and no function left after the optimizer, the steps of the
+scale of the text, no class that no page uses, and no `<style>` in a
+page (`test/styles_test.exs`).

@@ -1,11 +1,172 @@
 # The fields of directions
 
 A field of directions (`boids_field`) tells each boid the direction of
-the shortest way to a goal, around the walls of a grid. This document
-tells how the library makes a field, why it makes it in this way, what
-the measurements are, and what a field cannot do. The last part, "A
-grid of hexagons", tells how the walls of a grid of hexagons work, and
-how a field on hexagons is made.
+the shortest way to a goal, around the walls of a grid. The first
+parts, "The ways of a world" and "Ways on hexagons", tell how to use a
+field. The other parts tell how the library makes a field, why it makes
+it in this way, what the measurements are, and what a field cannot do.
+The last part, "A grid of hexagons", tells how the walls of a grid of
+hexagons work, and how a field on hexagons is made.
+
+## The ways of a world
+
+The rule `seek` goes straight to a target, through the walls. A field
+of directions (`boids_field`) has, for each place of a grid, the
+direction of the shortest way to a goal, around the walls. One field
+leads all the boids that go to the same goal, so its cost does not
+change with the number of the boids.
+
+```erlang
+%% A land of 40 x 30 with a wall, and a door of two cells in the wall.
+Land = boids_grid:new(#{
+    size => {40, 30},
+    blocked => [{20, J} || J <- lists:seq(0, 29), J =/= 14, J =/= 15]
+}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 30}}, defaults => #{walkable => {named, land}}}),
+ok = boids:set_grid(World, land, Land),
+%% The ways to the cell {35, 5}, at the other side of the wall. With the
+%% margin, a way keeps away from the wall where it has room.
+ok = boids:set_field(World, exit, boids_field:new(Land, [{35, 5}], #{margin => [3, 2]})),
+{ok, _People} = boids:populate(World, 30, #{
+    area => {{2, 2}, {15, 28}},
+    rules => [{flow, 1.0, #{field => {named, exit}}}, {separation, 1.5, #{radius => 0.7}}]
+}),
+%% The door closes, and another door opens: new walls, and new ways.
+Closed = boids_grid:set_cost(Land, [{20, 14}, {20, 15}], blocked),
+Land2 = boids_grid:set_cost(Closed, [{20, 3}, {20, 4}], 1),
+ok = boids:set_grid(World, land, Land2),
+ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => [3, 2]})).
+```
+
+- **A field comes from a grid and its goals:** `boids_field:new(Grid,
+  Goals)`, with one goal cell or more. With more than one goal, each
+  place has the way to the goal that costs the least: all the exits of
+  a house, or all the cells of a region.
+- **The world keeps fields by name,** as it keeps grids:
+  `boids:set_field/3`, `boids:remove_field/2`, `boids:field/2`. The rule
+  `{flow, Weight, #{field => {named, Name}}}` reads the field. There is
+  one copy of a field for all the boids of a node. A boid keeps the
+  field that it read, and reads it again only after a change.
+- **On several nodes, each node has all the fields.** A field is a fact
+  of the world, as a grid: a change is for all the nodes, a node that
+  comes later gets the fields, and after a split of the network the
+  last change of a field wins on all the nodes (see
+  [A world on several nodes](nodes.md)). A boid that moves to another node goes on to its goal there.
+- **A new field for the same name changes the ways** for all the boids,
+  from their next step: after a door opens, or when the goal moves. The
+  calculation is not in the process of the world: `boids_field:new/2`
+  runs in the process that calls it, so a large field does not stop the
+  world.
+- **The directions are at each angle.** A search from cell to cell gives
+  only 8 directions, and all the boids then go on the same 8 lines. The
+  library solves the eikonal equation on the grid. In the measurements,
+  the ways of a field are 1 to 2 % longer than the shortest ways, and
+  the ways of a search of 8 directions are 5 to 6 % longer (see
+  [The quality of the ways](#the-quality-of-the-ways)).
+- **Near a wall, the direction goes to the center of the next cell.**
+  A boid keeps half a cell from a wall where it can, it goes around a
+  corner and not across it, and it stays in the middle of a narrow way.
+- **A cell has a cost** (`boids_grid`): a way goes around a swamp when
+  that costs less.
+- **The option `margin` keeps the ways away from the walls.** The
+  shortest way goes along the walls and around the corners with no
+  distance from them, and the boids of all the directions come to the
+  same corners. With `#{margin => [3, 2]}`, the cost of an open cell at
+  1 cell from a wall is multiplied by 3, and at 2 cells by 2 (the
+  distance is in 8 directions, and the sides of the grid are walls). A
+  way then keeps away from the walls where it has room, and goes
+  through a door of one cell as before. In a measurement, the ways are
+  4.5 % longer on average. `examples/bridge.exs` has this margin for
+  its water.
+- **`boids_field:distance/2`** gives the cost of the way from a place to
+  its goal, or `infinity` for a place with no way. A way across one
+  cell with the cost 1 costs 1. It is not exactly the cost of the
+  shortest way: in the measurements it is 0 to 8 % more. With a
+  margin, the cost has the margin in it.
+- **`boids_field:path/2`** gives the points of the way from a place to
+  its goal: for one boid with the rule `follow`, for a picture, or for
+  the length of a way.
+- **A field does not limit a boid.** Another force can push a boid
+  into a wall, or out of the grid. There, `boids_field:direction/2`
+  goes to the nearest open cell with a way (at 3 cells or less), so the
+  boid comes back. For a hard limit, use the option `walkable` with the
+  same grid, as in the example.
+- **The option `limit` makes a field for the goals that are near.**
+  With `#{limit => 40}`, a place with a cost of more than 40 to the
+  goals has no way, and the field has only a window of the grid around
+  the goals. The limit is a cost, in the unit of `distance/2` (a cell
+  with the cost 1 costs 1), and not a distance in the world. In the
+  limit, the directions, the costs and the ways are those of a field
+  with no limit. The window is the box of the cells that the march
+  reaches: the march starts on a small window, and a side of the window
+  moves out when the march comes near it. Goals far apart give a large
+  window: make a field for each group of goals that are near each
+  other. A large cost near the goals makes the march go farther, but
+  walls stop it: on a map of 250 x 3,300 cells, banks of the cost 96
+  near the goal make a field of 5 ms take 58 ms (see
+  [A large map and a door](#a-large-map-and-a-door)).
+- A grid of 200 x 200 cells gives a field in about 40 milliseconds, and
+  a field is 6 bytes for each cell. A read of a direction takes 0.3
+  microsecond. On a map of 250 x 3,300 cells, a field with no limit
+  takes about 1 second of one processor, and a field with
+  `limit => 40` some milliseconds. A door (`boids_grid:set_cost/3`)
+  takes about 1 millisecond there.
+
+### Ways on hexagons
+
+`boids_field:new/2` makes a field on a grid of hexagons too, with a
+march of its own: on the triangles between the centers of three
+neighbors. The functions and the rule `flow` are the same:
+
+```erlang
+%% Pointy hexagons with a river of one row, and a bridge of one hexagon.
+Map = boids_grid:from_rows([
+    "............",
+    "............",
+    "#####.######",
+    "............",
+    "............"
+], #{shape => {hex, pointy, odd}}),
+{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{walkable => {named, land}}}),
+ok = boids:set_grid(World, land, Map),
+ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
+{ok, _People} = boids:populate(World, 10, #{
+    area => {{0.0, 0.0}, {12.0, 1.5}},
+    rules => [{flow, 1.0, #{field => {named, exit}}}, {separation, 1.5, #{radius => 0.7}}]
+}).
+```
+
+- **The unit is the width of a hexagon:** a way across one hexagon with
+  the cost 1 costs 1.
+- **The options `exact` and `margin` are in rings of hexagons:** with
+  `#{margin => [3, 2]}`, the cost of a neighbor of a blocked hexagon is
+  multiplied by 3, and of a hexagon at 2 rings by 2. `limit` is a cost,
+  as on squares.
+- **The directions are at each angle:** in open land, the direction is
+  the straight line to the goal to 0.3 degrees on average, and the cost
+  is the straight distance to 0.8 %.
+- **Near a wall, the direction goes to the center of the next cell:**
+  the steepest way down, to a neighbor or to the cell across a corner
+  between two cells with a way. A way along a wall goes straight.
+- **The ways are near the shortest ways:** on maps with random walls,
+  `distance/2` is 1.5 % more than the cost of the shortest way on
+  average, and `path/2` is 2.1 % longer. Around a corner of a wall, a way
+  loses up to about a width, as on squares. So "at most 5 %" is for each
+  way 5 % of its length and 1 width more. 3 of 15,017 ways of `path/2`
+  were not in that bound, by 1.23 widths at most (on squares, 15 of
+  3,799 ways, by 2.3 cells) (see
+  [The measurements of the field on hexagons](#the-measurements-of-the-field-on-hexagons)).
+- **A field on hexagons is small:** on the map of 61 x 59 hexagons of
+  `examples/hexes.exs`, a field takes about 3 milliseconds. On the
+  squares of 0.25 of the width of a hexagon of the workaround (246 x 206
+  squares), it takes 46 milliseconds. A field of 200 x 200 hexagons
+  takes about 1.3 times the time of a field of 200 x 200 squares.
+
+`examples/hexes.exs` has the scene of issue 19 with a field for each of
+12 goals: `mix run examples/hexes.exs`. 350 boids with `walkable` walk
+for 60 s, and 83 % of them come to a goal. On the grid of hexagons, no
+position is in a hexagon of water. On the squares of the workaround,
+with fields on the squares, 0.19 % of the positions are.
 
 ## What a field is for
 
@@ -531,8 +692,8 @@ nearest open cell is the cell that the boid came from in most cases.
   cost for a place with many boids. The option `margin` moves the line
   away from the walls, but it is one line for the two directions. Use
   the rules for neighbors: `separation` with `oncoming => false`, and
-  `dodge` for the boids of the other stream (see "Two streams in a
-  narrow way" in the README). The mode `streams` of the example has
+  `dodge` for the boids of the other stream (see
+  [Two streams in a narrow way](streams.md#two-streams-in-a-narrow-way)). The mode `streams` of the example has
   them: with 30 boids on the bridge of 1 cell, 154 (3) trips against
   103 (10) for `walkable`, and on the bridge of 2 cells, 179 (2)
   against 143 (3).

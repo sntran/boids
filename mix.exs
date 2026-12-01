@@ -28,11 +28,7 @@ defmodule Boids.MixProject do
       ],
       description: "Boids: flocks of processes that sense, decide and act, with steering rules",
       package: package(),
-      docs: [
-        main: "readme",
-        source_ref: "v#{@version}",
-        extras: ["README.md", "docs/specs.md", "docs/fields.md", "CHANGELOG.md", "LICENSE"]
-      ]
+      docs: docs()
     ]
   end
 
@@ -59,11 +55,41 @@ defmodule Boids.MixProject do
     ]
   end
 
+  # The package has the library only: the pages of docs/ are its
+  # documentation, and the README links to them. The examples and the
+  # files that deploy their site are not a part of the library.
   defp package do
     [
       licenses: ["Apache-2.0"],
       links: %{"GitHub" => @source_url},
-      files: ~w(src rebar.config mix.exs README.md CHANGELOG.md LICENSE)
+      files: ~w(src rebar.config mix.exs README.md docs CHANGELOG.md LICENSE)
+    ]
+  end
+
+  # The pages of HexDocs: the README, the pages of docs/ in the order of
+  # the list of the README, the CHANGELOG and the LICENSE.
+  defp docs do
+    [
+      main: "readme",
+      source_ref: "v#{@version}",
+      extras: [
+        "README.md",
+        "docs/boid.md",
+        "docs/world.md",
+        "docs/walls.md",
+        "docs/fields.md",
+        "docs/streams.md",
+        "docs/nodes.md",
+        "docs/speed.md",
+        "docs/specs.md",
+        "docs/development.md",
+        "CHANGELOG.md",
+        "LICENSE"
+      ],
+      groups_for_extras: [
+        Guides: ~w(docs/boid.md docs/world.md docs/walls.md docs/fields.md docs/streams.md docs/nodes.md),
+        "How it works": ~w(docs/speed.md docs/specs.md docs/development.md)
+      ]
     ]
   end
 end

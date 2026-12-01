@@ -1,14 +1,56 @@
-# The specifications of boids
+# How it works, and the specifications
+
+This page tells how a world keeps its boids and its facts with no lock,
+then what the library specifies in TLA+, what the checks prove, what
+they do not prove, and how to run them.
+
+## How it works
+
+A world has ETS tables with one row for each boid, and a grid of
+cells as the index of the rows. A boid reads the cells around it: it
+sends no message, and it does not read all the world. Only the
+process of a boid writes its row, so there is no lock in the library.
+The process of the world only adds a row when a boid starts, and
+removes it when the process of the boid stops. It also keeps the graph
+of the relations, and writes the relations of each boid to a table that
+the boids read.
+
+The process of the world is also the only process that writes the
+facts of the world: the obstacles, the scale of the time, the grids and
+the fields. `boids:set_obstacle/4`, `boids:remove_obstacle/2`,
+`boids:set_time_scale/2`, `boids:set_grid/3`, `boids:remove_grid/2`,
+`boids:set_field/3` and `boids:remove_field/2` send it one message, and
+it makes one change after the other. The boids read these facts from
+its tables, with no message. A grid and a field are large, so a boid
+keeps the grids and the fields that it read: the world counts the
+changes of its grids and fields, and a boid reads them again only when
+that number changed.
+
+A boid reads the rows while the other boids write them. Thus the
+neighbors that it sees are not all of the same moment, as for a bird.
+`boids:step/2` gives one moment for all the boids.
+
+## The flows with a specification
+
+The flows where the order of the processes can change the result have a
+specification in TLA+ (`specs/`): the members of a world, a write
+against a read of the world, the step in two parts, the move of a boid
+to another node, the obstacles, the scale of the time, the grids and the
+fields on several nodes, and the grid or the field that a boid keeps.
+The tests check a small model of each one, and fault models that must
+fail, with the native checker of
+[Accord](https://github.com/sntran/accord). They also replay the
+messages of the process of a real world as a behavior of
+`specs/Members.tla`.
 
 The boids of a world are processes. They act at the same time,
 and the order of their acts changes from run to run. A test sees one
 order of the acts. A specification sees all of them.
 
-This document tells what the library specifies in TLA+, what the checks
-prove, what they do not prove, and how to run them. The checker is the
-native TLA+ checker of [Accord](https://github.com/sntran/accord) (the
-branch `feat/native-tla-checker`), in Elixir: the checks need no Java,
-and they run with the tests.
+The checker is the native TLA+ checker of
+[Accord](https://github.com/sntran/accord) (the branch
+`feat/native-tla-checker`), in Elixir: the checks need no Java, and they
+run with the tests.
 
 ## The chain of the checks
 

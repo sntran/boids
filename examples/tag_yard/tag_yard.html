@@ -7,46 +7,27 @@
 <meta name="description" content="A game of tag made with boids: run from the child that is it, and when you are it, touch another child.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .modes { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-  .modes .label { font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-  .modes p { margin: 0; flex: 1 1 280px; min-width: 0; color: var(--muted); font-size: 0.9rem; }
-  .panel { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
-  .panel .message { margin: 0; flex: 1 1 320px; min-width: 0; }
-  .panel .message b { font-family: var(--display); font-weight: 600; }
-  .panel .last { display: block; color: var(--muted); font-size: 0.86rem; min-height: 1.3em; }
-  .panel[data-state="it"], .panel[data-state="lost"] { border-color: var(--warm); }
-  .panel[data-state="frozen"] { border-color: var(--rock); }
-  .panel[data-state="won"] { border-color: var(--cool); }
-  .stamina { display: inline-flex; align-items: center; gap: 8px; font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-  .stamina .bar { width: 96px; height: 8px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
-  .stamina .bar i { display: block; height: 100%; width: 100%; background: var(--gold); }
-  .stamina[data-low="true"] .bar i { background: var(--warm); }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 11px; height: 11px; display: inline-block; border-radius: 50%; }
-</style>
 </head>
 <body>
 <div class="page">
   <nav>
     <a class="name" href="/">boids</a>
-    <a href="/">Home</a>
-    <a href="/showcases" aria-current="page">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Tag Yard</h1>
-    <p class="lead">Play tag in a school yard. You are the gold child. Run from the child that is "it". When "it" touches you, you are it: then you must touch another child. A child that was it a moment ago cannot be tagged back.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Play tag in a school yard. You are the gold child. Run from the child that is "it". When "it" touches you, you are it: then you must touch another child. A child that was it a moment ago cannot be tagged back.</p>
   </div>
 
-  <div class="modes" role="group" aria-label="Mode">
-    <span class="label">Mode</span>
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label="Mode">
+    <span class="text-sm tracking-[0.07em] text-muted uppercase">Mode</span>
     <button type="button" data-mode="classic" aria-pressed="true">Classic</button>
     <button type="button" data-mode="freeze" aria-pressed="false">Freeze</button>
-    <p id="rules">One child is it. Be free when the bell rings after 90 seconds.</p>
+    <p class="min-w-0 flex-[1_1_280px] text-md text-muted" id="rules">One child is it. Be free when the bell rings after 90 seconds.</p>
   </div>
 
   <div class="field">
@@ -61,24 +42,24 @@
   </div>
 
   <div class="legend" aria-label="What the colors show">
-    <span><i style="background: var(--gold)"></i>You</span>
-    <span><i style="background: var(--cool)"></i>Runners</span>
-    <span><i style="background: var(--warm)"></i>It</span>
-    <span><i style="background: var(--plum)"></i>A tired it</span>
-    <span><i style="background: var(--rock)"></i>Frozen</span>
-    <span><i style="background: var(--leaf)"></i>Trees</span>
+    <span><i class="bg-gold"></i>You</span>
+    <span><i class="bg-cool"></i>Runners</span>
+    <span><i class="bg-warm"></i>It</span>
+    <span><i class="bg-plum"></i>A tired it</span>
+    <span><i class="bg-rock"></i>Frozen</span>
+    <span><i class="bg-leaf"></i>Trees</span>
   </div>
 
-  <div class="panel" id="panel" data-state="runner" aria-live="polite">
-    <p class="message"><b id="headline"></b> <span id="detail">Run from the child that is it.</span> <span class="last" id="last"></span></p>
-    <span class="stamina" id="stamina" data-low="false">Stamina <span class="bar" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></span></span>
+  <div class="panel data-[state=it]:border-warm data-[state=lost]:border-warm data-[state=frozen]:border-rock data-[state=won]:border-cool" id="panel" data-state="runner" aria-live="polite">
+    <p class="message"><b id="headline"></b> <span id="detail">Run from the child that is it.</span> <span class="block min-h-[1.3em] text-md text-muted" id="last"></span></p>
+    <span class="inline-flex items-center gap-2 text-sm tracking-[0.07em] text-muted uppercase data-[low=true]:[&_i]:bg-warm" id="stamina" data-low="false">Stamina <span class="h-2 w-24 overflow-hidden rounded-[4px] border border-line" role="meter" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i class="block size-full bg-gold"></i></span></span>
     <button class="main" id="go" type="button">New round</button>
   </div>
 
   <div class="keys" id="keys">
     <p>Use the arrow keys or W, A, S and D to move. Hold Shift to run: running uses stamina, and the stamina comes back when you walk or stand.</p>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

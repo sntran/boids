@@ -2,13 +2,16 @@
 // portrait), with touch, in Chromium.
 //
 //     node phone.js [ADDRESS] [DIRECTORY]
+//     npm run phone -- [ADDRESS] [DIRECTORY]      (at the root of the repository)
 //
 // ADDRESS is the address of the site (http://localhost:4000 by default),
-// and DIRECTORY gets a picture of each page (phone/ by default). The pages
-// are the home page, the playground, the list of the showcases, and each
-// game in the list. The check fails when:
+// and DIRECTORY gets a picture of each page (phone/ next to this file by
+// default). The pages are the home page (the README), the list of the
+// documentation and each page in it, the list of the examples, the
+// playground, and each game in the list. The check fails when:
 //
 // - a page has an error, or a sideways scroll;
+// - a page of the documentation has no title;
 // - a field does not get the moments of its scene;
 // - a field, its bar of readings, its keys or the tools of its page are
 //   not on the screen at one time;
@@ -21,8 +24,10 @@
 // - a tap does not give the point of the world under the finger (Hive
 //   Guard and Firefly Field);
 // - on the home page, the words do not get the moments of their scene, a
-//   tap moves no word, the words do not come back to their places, or the
-//   sections far from the screen have boids.
+//   tap moves no word, the words do not come back to their places, a tap
+//   on a row of the table of the rules does not play the rule of the row,
+//   the words of the row seek, flee do not come near a finger that moves
+//   on the row, or the sections far from the screen have boids.
 //
 // A page that did not load gets one more try: that is not an error of the
 // site. The exit status is 1 when a check fails.
@@ -32,7 +37,7 @@ const path = require("path");
 const { chromium } = require("playwright");
 
 const base = (process.argv[2] || "http://localhost:4000").replace(/\/$/, "");
-const out = process.argv[3] || "phone";
+const out = process.argv[3] || path.join(__dirname, "phone");
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 // The pixels of the screen for one unit of the world, at least, in a game.
 const nearer = 3.5;
@@ -147,7 +152,10 @@ function taps(key, box, kind) {
 
 // The home page: its words are the boids (words.js). The words get the
 // moments, a tap on a word scares the words near it, and they come back
-// to their places. The result is the note of the page.
+// to their places. A tap on a row of the table of the rules plays its
+// rule: the words of the row move, and come back to their places. A
+// finger that moves on the row seek, flee is the target of its words.
+// The result is the note of the page.
 async function words(page, count, sent, fails) {
   try {
     await page.waitForFunction(() => document.getElementById("source").textContent === "Live", null, { timeout: 30000 });
@@ -181,7 +189,8 @@ async function words(page, count, sent, fails) {
   if (scared === 0) { fails.push("a tap on a word moves no word"); }
   const frame = sent.slice(at).find((text) => text.includes('"scare"'));
   const point = frame ? JSON.parse(frame).scare : null;
-  const want = [(word.x + word.width / 2 - field.x) / 8, (word.y + word.height / 2 - field.y) / 8];
+  // x is from the left side of the window, y from the top of the page.
+  const want = [(word.x + word.width / 2) / 8, (word.y + word.height / 2 - field.y) / 8];
   if (!point || Math.abs(point[0] - want[0]) > 0.5 || Math.abs(point[1] - want[1]) > 0.5) {
     fails.push(`a tap sends ${frame}, not the point ${want.map((v) => v.toFixed(1))}`);
   }
@@ -194,15 +203,55 @@ async function words(page, count, sent, fails) {
   const end = await until((one) => one.moving[0] === false && one.moving[one.moving.length - 1] === true, 5000);
   if (!top[0] || !end) { fails.push("the sections with boids do not follow the screen"); }
   const bottom = (await facts()).moving.filter((on) => on).length;
+  // A tap on the third row of the table of the rules.
+  const row = page.locator("tr[data-row]").nth(2);
+  await row.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await wait(1500);
+  const group = Number(await row.getAttribute("data-row"));
+  const rule = (await row.locator("code").first().textContent()).trim();
+  const box = await row.boundingBox();
+  await page.touchscreen.tap(box.x + 20, box.y + box.height / 2);
+  let moved = 0;
+  if (!await until((one) => one.demo && one.demo.row === group && (moved = Math.max(moved, one.moved)) > 0, 3000)) {
+    fails.push(`a tap on the row ${rule} plays no demo`);
+  }
+  if (await sideways()) { fails.push("sideways scroll while a row plays its rule"); }
+  if (!await until((one) => one.actors === 0 && one.moved === 0, 12000)) {
+    fails.push(`the words of the row ${rule} do not come back to their places in 12 s`);
+  }
+  // A finger moves along the row seek, flee, and stays: the words come to it.
+  const seek = page.locator("tr[data-aim]").first();
+  await seek.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await wait(1000);
+  const target = await seek.boundingBox();
+  const seekRow = await seek.getAttribute("data-row");
+  const toFinger = (x, y) => page.evaluate(([group, x, y]) => {
+    const spans = Array.from(document.querySelectorAll(`tr[data-row="${group}"] .w`));
+    return spans.reduce((sum, span) => { const b = span.getBoundingClientRect(); return sum + Math.hypot(b.left + b.width / 2 - x, b.top + b.height / 2 - y); }, 0) / spans.length;
+  }, [seekRow, x, y]);
+  const fy = target.y + target.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const fingerAt = (x) => cdp.send("Input.dispatchTouchEvent", { type: x === null ? "touchEnd" : "touchMove", touchPoints: x === null ? [] : [{ x, y: fy }] });
+  const x0 = target.x + target.width * 0.3, x1 = target.x + target.width * 0.7;
+  const far = await toFinger(x1, fy);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: fy }] });
+  for (let i = 1; i <= 15; i++) { await wait(100); await fingerAt(x0 + (x1 - x0) * i / 15); }
+  await wait(1500);
+  const near = await toFinger(x1, fy);
+  await fingerAt(null);
+  if (!(near < far / 2 && near < 40)) {
+    fails.push(`the words of the row seek, flee come from ${far.toFixed(0)} px to ${near.toFixed(0)} px of the finger`);
+  }
   return `${f.words} words in ${f.groups} groups, ${moments} moments in a second, ${scared} fly from a tap, ` +
+    `${moved} words of the row ${rule} play its rule, the words of seek come from ${far.toFixed(0)} px to ${near.toFixed(0)} px of a finger, ` +
     `${top.filter((on) => on).length} sections of ${top.length} with boids at the top, ${bottom} at the end`;
 }
 
 const plays = {
-  "/showcases/quiet-herd": moves("fox"),
-  "/showcases/night-fold": moves("dog"),
-  "/showcases/hive-guard": taps("place", [160, 90], "scouts"),
-  "/showcases/firefly-field": taps("lantern", [160, 90])
+  "/examples/quiet-herd": moves("fox"),
+  "/examples/night-fold": moves("dog"),
+  "/examples/hive-guard": taps("place", [160, 90], "scouts"),
+  "/examples/firefly-field": taps("lantern", [160, 90])
 };
 
 async function check(browser, route, name) {
@@ -244,7 +293,7 @@ async function check(browser, route, name) {
     await page.evaluate(() => document.querySelector(".field").scrollIntoView({ block: "start" }));
     await wait(2000);
     const f = await page.evaluate(facts);
-    const game = route.startsWith("/showcases/");
+    const game = route.startsWith("/examples/") && route !== "/examples/playground";
     note = `turn ${f.view.turn}${f.view.crop ? ", a part of the world" : ""}, ${f.view.unit.toFixed(2)} px for one unit, ${f.keys} keys`;
     if (!f.view.phone) { fails.push("no phone layout"); }
     if (f.sideways) { fails.push("sideways scroll"); }
@@ -264,6 +313,11 @@ async function check(browser, route, name) {
     await page.screenshot({ path: path.join(out, `${name}.png`) });
   } else if (loaded) {
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }
+    if (route.startsWith("/docs")) {
+      const title = await page.evaluate(() => (document.querySelector(".doc h1") || {}).textContent || "");
+      if (!title) { fails.push("no title"); }
+      note = title;
+    }
     await page.screenshot({ path: path.join(out, `${name}.png`) });
   }
 
@@ -277,15 +331,22 @@ async function check(browser, route, name) {
   fs.mkdirSync(out, { recursive: true });
   await ready();
   const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-  // The games: the links of the list of the showcases.
-  const list = await browser.newPage();
-  await list.goto(base + "/showcases", { waitUntil: "domcontentloaded" });
-  const games = await list.evaluate(() =>
-    Array.from(new Set(Array.prototype.map.call(document.querySelectorAll('a[href^="/showcases/"]'), (a) => a.getAttribute("href")))));
-  await list.close();
+  // The pages of the documentation and the games: the links of their lists.
+  const links = async (route, prefix) => {
+    const list = await browser.newPage();
+    await list.goto(base + route, { waitUntil: "domcontentloaded" });
+    const found = await list.evaluate((start) => Array.from(new Set(Array.prototype.map.call(
+      document.querySelectorAll(`main a, .doc a, ul a`), (a) => a.getAttribute("href")).filter((href) => href.startsWith(start)))), prefix);
+    await list.close();
+    return found;
+  };
+  const docs = await links("/docs", "/docs/");
+  const games = (await links("/examples", "/examples/")).filter((route) => route !== "/examples/playground");
 
-  const routes = [["/", "home"], ["/playground", "playground"], ["/showcases", "showcases"]]
-    .concat(games.map((route) => [route, route.replace("/showcases/", "")]));
+  const routes = [["/", "home"], ["/docs", "docs"]]
+    .concat(docs.map((route) => [route, "docs-" + route.replace("/docs/", "")]))
+    .concat([["/examples", "examples"], ["/examples/playground", "playground"]])
+    .concat(games.map((route) => [route, route.replace("/examples/", "")]));
   const results = [];
   let next = 0;
   await Promise.all(Array.from({ length: together }, async () => {

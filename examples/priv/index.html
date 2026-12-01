@@ -4,103 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>boids</title>
-<meta name="description" content="Flocks of boids for Erlang and Elixir, with one process for each boid.">
+<meta name="description" content="<!-- summary -->">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/site.css">
 </head>
 <body>
-<!-- All the text of this page, but the navigation, is the boids of a
-     scene (words.js). The attribute data-flock gives the kind of each part. -->
+<!-- The home page: the README of the repository, as HTML when the app
+     compiles (BoidsExamples.Docs). All its text, but the navigation and
+     the tables, is the boids of a scene (words.js). The attribute
+     data-flock gives the kind of each part. -->
 <div class="page" data-words>
   <nav>
-    <a class="name" href="/">boids</a>
-    <a href="/" aria-current="page">Home</a>
-    <a href="/showcases">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a class="name" href="/" aria-current="page">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
-    <h1 data-flock="title">Flocks of boids for Erlang and Elixir</h1>
-    <p class="lead" data-flock="prose">Each boid is one process: an agent that senses its neighbors, decides, and acts, on its own clock. Many boids together move as a flock of birds, a school of fish or a crowd of people.</p>
-    <div class="motion" hidden>
+  <article class="doc">
+<!-- lead -->
+    <div class="motion flex flex-wrap items-center gap-2.5" hidden>
       <button id="still" type="button" aria-pressed="false">Still text</button>
-      <span class="source" id="source">Still</span>
+      <span class="source static" id="source">Still</span>
     </div>
-  </div>
-
-  <section class="notes">
-    <div data-flock="note">
-      <h3>A boid is alone</h3>
-      <p>It reads its neighbors, calculates its force, moves, and writes its position. It sends no message to do this.</p>
-    </div>
-    <div data-flock="note">
-      <h3>A boid is yours</h3>
-      <p>A module with the behavior <code>gen_boid</code> tells what a boid perceives, what it decides and what it does. The hawk above hunts while it has energy, then it rests.</p>
-    </div>
-    <div data-flock="note">
-      <h3>A boid has relations</h3>
-      <p>A boid follows a leader, or fears an enemy. The world keeps the relations as a graph.</p>
-    </div>
-    <div data-flock="note">
-      <h3>No dependency</h3>
-      <p>The library is Erlang code. It uses only <code>kernel</code> and <code>stdlib</code>, from Erlang/OTP 29.</p>
-    </div>
-  </section>
-
-  <section class="two">
-    <div>
-      <h2 data-flock="title">A first flock</h2>
-      <pre data-flock="code">{ok, World} = boids:start_world(#{
-    bounds =&gt; {{0, 0}, {100, 100}},
-    wrap =&gt; true
-}),
-{ok, Ids} = boids:populate(World, 200, #{}),
-boids:snapshot(World).</pre>
-      <p class="lead" data-flock="prose">The 200 boids now move in real time. <code>snapshot/1</code> reads their positions.</p>
-    </div>
-    <div>
-      <h2 data-flock="title">A boid with a behavior</h2>
-      <pre data-flock="code">-module(hawk).
--behavior(gen_boid).
-
-init(Pos) -&gt;
-    {ok, #{pos =&gt; Pos, group =&gt; hawks,
-           rules =&gt; [{wander, 1.0}]}}.
-
-handle_sense(Seen = #{neighbors := Near}, Boid) -&gt;
-    Prey = [N || N = #{group := birds} &lt;- Near],
-    {ok, Seen#{prey =&gt; Prey}, Boid}.
-
-handle_decide(#{prey := [_ | _]}, Boid) -&gt;
-    Hunt = [{pursue, 1.0, #{target =&gt; {group, birds}}}],
-    {ok, boids_boid:update(Boid, #{rules =&gt; Hunt})};
-handle_decide(_Seen, Boid) -&gt;
-    {ok, Boid}.</pre>
-    </div>
-  </section>
-
-  <section class="notes">
-    <div data-flock="note">
-      <h3><a href="/showcases">Play the showcases</a></h3>
-      <p>Five games made with boids: a ship in a field of rocks, a flock that you lead with rules, puzzles for young programmers, a herd that must not see you, and a land where species evolve.</p>
-    </div>
-    <div data-flock="note">
-      <h3><a href="/playground">Make your own boids</a></h3>
-      <p>Define kinds of boids and their rules, and see them move.</p>
-    </div>
-    <div data-flock="note">
-      <h3><a href="https://github.com/sntran/boids#readme">Read the documentation</a></h3>
-      <p>The rules, the callbacks, the relations, the flocks of a world, and the speed.</p>
-    </div>
-  </section>
+<!-- readme -->
+  </article>
 
   <footer data-flock="prose">
     This site is the library itself: one Erlang VM in WebAssembly, made with
     <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
   </footer>
-  <canvas class="hawk" width="128" height="128" aria-hidden="true" hidden></canvas>
 </div>
+<!-- The hawk flies over the page and its margins: it is not in the page. -->
+<canvas class="hawk" width="128" height="128" aria-hidden="true" hidden></canvas>
 <script src="/assets/scene.js"></script>
 <script src="/assets/words.js"></script>
 </body>

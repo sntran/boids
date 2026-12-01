@@ -45,14 +45,14 @@ defmodule BoidsExamples.ScenesTest do
     # A page as the page sends it: for each word its center, its size,
     # its group, its kind and its section. Section 0 is a title, 1 is
     # prose (two sentences), 2 is a note (a title of 3 words, and its
-    # text), and 3 is code (two lines).
+    # text), and 3 is prose (two sentences).
     defp home_page(options \\ %{}) do
       words =
         for(column <- 0..3, do: [10 + column * 12, 5, 10, 4, 0, "title", 0]) ++
           for(line <- 0..1, column <- 0..5, do: [8 + column * 10, 14 + line * 5, 8, 3, 1 + line, "prose", 1]) ++
           for(column <- 0..2, do: [8 + column * 8, 30, 7, 3, 3, "note", 2]) ++
           for(line <- 0..1, column <- 0..3, do: [8 + column * 10, 35 + line * 4, 8, 3, 3, "note", 2]) ++
-          for(line <- 0..1, column <- 0..4, do: [8 + column * 9, 52 + line * 4, 7, 3, 4 + line, "code", 3])
+          for(line <- 0..1, column <- 0..4, do: [8 + column * 9, 52 + line * 4, 7, 3, 4 + line, "prose", 3])
 
       Map.merge(%{"box" => [130, 80], "words" => words, "sections" => [0, 1, 2, 3], "hawk" => false}, options)
     end
@@ -85,7 +85,7 @@ defmodule BoidsExamples.ScenesTest do
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       header = Scene.header(scene)
       assert header.box == [130, 80] and header.most == Words.most()
-      assert [%{name: "words"}, %{name: "hawk"}, %{name: "hand"}] = header.kinds
+      assert [%{name: "words"}, %{name: "hawk"}, %{name: "hand"}, %{name: "mark"}] = header.kinds
       assert is_binary(IO.iodata_to_binary(:json.encode(header)))
 
       rows = :boids.snapshot(space)
@@ -97,12 +97,12 @@ defmodule BoidsExamples.ScenesTest do
         assert group == Enum.at(Enum.at(definition["words"], index), 4)
       end
 
-      # The page gets the index of each word as its size, and the relations.
+      # The page gets the index of each word as its size. The words have
+      # no relation: each word flies on its own.
       moment = Enum.find(moments(scene, div(1000, Scene.tick()) + 1), &Map.has_key?(&1, :l))
       sizes = for [_number, _x, _y, _angle, 0, size] <- Enum.chunk_every(moment.b, 6), do: size
       assert Enum.sort(sizes) == Enum.to_list(0..(length(definition["words"]) - 1))
-      # The note has 10 followers, and each line of code 4.
-      assert length(moment.l) == 10 + 4 + 4
+      assert moment.l == []
     end
 
     test "with no danger, each word comes to its place (to 0.5 px or less) in some seconds, and stays" do
@@ -117,7 +117,6 @@ defmodule BoidsExamples.ScenesTest do
       end
 
       assert Enum.all?(Map.values(away(space, places)), &(&1 > 4))
-      # A token of code follows the token before it: a train goes back.
       assert within(12_000, fn -> at_home?(space, places) end)
 
       # The words stay: the page does not shake.
@@ -154,8 +153,9 @@ defmodule BoidsExamples.ScenesTest do
       assert {:ok, %{data: {:rests, _heading}}} = :boids.lookup(space, :hawk)
 
       # The hawk rests 2 seconds, then it hunts. A word near a hawk that
-      # hunts flies.
-      assert within(10_000, fn ->
+      # hunts flies. Alone, this takes about 8.5 seconds; with the other
+      # tests, more.
+      assert within(20_000, fn ->
                case :boids.lookup(space, :hawk) do
                  {:ok, %{pos: at, data: {:hunts, _heading}}} ->
                    distances = away(space, places)
@@ -175,17 +175,14 @@ defmodule BoidsExamples.ScenesTest do
       in_section = fn sections -> indexes(definition, &(Enum.at(&1, 6) in sections)) end
       assert Enum.sort(word_boids(space)) == in_section.([0, 1])
 
-      :ok = Scene.input(scene, %{"sections" => [1, 3], "view" => [10, 60]})
-      assert Enum.sort(word_boids(space)) == in_section.([1, 3])
-      # The relations of a section come with it.
-      assert length(:graph.edges(:boids.relations(space))) == 8
+      :ok = Scene.input(scene, %{"sections" => [1, 2], "view" => [10, 60]})
+      assert Enum.sort(word_boids(space)) == in_section.([1, 2])
 
       :ok = Scene.input(scene, %{"sections" => [], "view" => [70, 80]})
       assert word_boids(space) == []
-      assert :graph.edges(:boids.relations(space)) == []
     end
 
-    test "the sections after the most boids stay still" do
+    test "the sections nearest to the view get the most boids, and the other sections stay still" do
       most = Words.most()
       # Sections of 100 words: only the first sections that the most
       # boids holds have boids.
@@ -202,70 +199,98 @@ defmodule BoidsExamples.ScenesTest do
 
       :ok = Scene.input(scene, %{"sections" => [2, 3], "view" => [40, 90]})
       assert length(word_boids(space)) == min(200, count)
+
+      # The sections nearest to the view come first: the view is at the
+      # end of the page, so the first sections stay still.
+      :ok = Scene.input(scene, %{"sections" => [0, 1, 2, 3], "view" => [60, 90]})
+      assert Enum.sort(word_boids(space)) == Enum.to_list((400 - count)..399)
     end
 
-    test "a line of code is a chain, and comes back to its line in the order of the line" do
-      definition = home_page()
-      {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
-      places = places(definition)
-      line = indexes(definition, &(Enum.at(&1, 4) == 4))
-      assert length(line) == 5
-
-      # Each token has the relation follows to the token before it.
-      assert :boids.related(space, {:word, hd(line)}, :follows) == []
-
-      for {token, before} <- Enum.zip(tl(line), line) do
-        assert :boids.related(space, {:word, token}, :follows) == [{:word, before}]
+    # A page with the sizes of a computer: a sentence of prose in two
+    # lines, and a note (an item of a list) 12 units under it. Each word is
+    # 4 units long, with a space of 0.6 units.
+    defp text_page do
+      line = fn group, kind, section, top ->
+        for row <- 0..1, column <- 0..7, do: [22 + column * 4.6, top + row * 2.75, 4.0, 2.6, group, kind, section]
       end
 
-      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(places[{:word, Enum.at(line, 2)}])})
-
-      # The time at which each token stops to fly and goes back: in the
-      # order of the line.
-      back =
-        Enum.reduce_while(1..600, %{}, fn _, back ->
-          Process.sleep(20)
-          rows = Map.new(:boids.snapshot(space), &{&1.id, &1.data})
-          now = System.monotonic_time(:millisecond)
-
-          back =
-            for index <- line, rows[{:word, index}] != :flies, not Map.has_key?(back, index), into: back do
-              {index, if(Process.get({:flew, index}), do: now, else: nil)}
-            end
-
-          for index <- line, rows[{:word, index}] == :flies, do: Process.put({:flew, index}, true)
-          back = Map.reject(back, fn {index, time} -> time == nil and rows[{:word, index}] == :flies end)
-          if map_size(back) == 5 and Enum.all?(Map.values(back)), do: {:halt, back}, else: {:cont, back}
-        end)
-
-      times = for index <- line, do: back[index]
-      assert Enum.all?(times), "each token of the line flies, then goes back"
-      assert times == Enum.sort(times)
-      assert within(8000, fn -> at_home?(space, places) end)
+      %{
+        "box" => [100, 60],
+        "words" => line.(1, "prose", 0, 20) ++ line.(2, "note", 1, 32),
+        "sections" => [0, 1],
+        "hawk" => false
+      }
     end
 
-    test "the words of a note follow its title" do
+    # A scare at the middle of a group: each 50 ms for 2 seconds, the words
+    # of the group near the scare that move, the length of the mean of
+    # their unit headings (1 when they all go one way, near 0 when they
+    # scatter), and the mean distance between those words.
+    defp scatter(group, point) do
+      definition = text_page()
+      {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
+      places = places(definition)
+
+      ids =
+        for index <- indexes(definition, &(Enum.at(&1, 4) == group)),
+            :boids_vec.dist(places[{:word, index}], point) < 8,
+            do: {:word, index}
+
+      spread = fn positions -> mean(for a <- positions, b <- positions, a < b, do: :boids_vec.dist(a, b)) end
+      rest = spread.(Enum.map(ids, &places[&1]))
+      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(point)})
+
+      samples =
+        for _ <- 1..40 do
+          Process.sleep(50)
+          rows = Map.new(:boids.snapshot(space), &{&1.id, &1})
+          moving = for id <- ids, :boids_vec.norm(rows[id].vel) > 1.0, do: :boids_vec.normalize(rows[id].vel)
+
+          heading =
+            if moving == [],
+              do: 1.0,
+              else: :boids_vec.norm(:boids_vec.scale(Enum.reduce(moving, &:boids_vec.add/2), 1 / length(moving)))
+
+          {length(moving), heading, spread.(for id <- ids, do: rows[id].pos)}
+        end
+
+      {space, places, ids, rest, samples}
+    end
+
+    defp mean(list), do: Enum.sum(list) / max(length(list), 1)
+
+    for {name, group, point} <- [{"a sentence of prose", 1, {38.1, 21.4}}, {"a note", 2, {38.1, 33.4}}] do
+      @group group
+      @point point
+      test "in a scare, the words of #{name} scatter in different directions, and each goes back to its place" do
+        {space, places, ids, rest, samples} = scatter(@group, @point)
+        assert length(ids) >= 6
+        flying = for {count, heading, _spread} <- samples, count >= 3, do: heading
+        assert length(flying) >= 10, inspect(samples)
+        # With the flock of before (alignment, cohesion, a leader), near 1.
+        assert mean(flying) < 0.5, inspect(flying)
+        assert Enum.max(for {_count, _heading, spread} <- samples, do: spread) > 1.5 * rest
+
+        # The hand goes after 1 second: each word is at its place again (to
+        # 0.5 units) in 6 seconds, and at the place exactly later.
+        assert within(6000, fn -> Enum.all?(Map.values(away(space, places)), &(&1 <= 0.5)) end)
+        assert within(6000, fn -> at_home?(space, places) end)
+      end
+    end
+
+    test "a word far from the scare does not move" do
       definition = home_page()
       {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
-      [title | words] = for index <- indexes(definition, &(Enum.at(&1, 6) == 2)), do: {:word, index}
-      for id <- words, do: assert(:boids.related(space, id, :follows) == [title])
+      point = {28, 14}
+      far = for {id, place} <- places, :boids_vec.dist(place, point) > 18, do: id
+      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(point)})
 
-      :ok = Scene.input(scene, %{"scare" => Tuple.to_list(places[title])})
-
-      # When the title is far from its place, each word is near its place
-      # in the note, around the title.
-      assert within(4000, fn ->
-               rows = Map.new(:boids.snapshot(space), &{&1.id, &1.pos})
-
-               :boids_vec.dist(rows[title], places[title]) > 4 and
-                 Enum.all?(words, fn id ->
-                   offset = :boids_vec.sub(places[id], places[title])
-                   :boids_vec.dist(rows[id], :boids_vec.add(rows[title], offset)) < 2.5
-                 end)
-             end)
-
-      assert within(10_000, fn -> at_home?(space, places) end)
+      for _ <- 1..30 do
+        Process.sleep(50)
+        away = away(space, places)
+        assert Enum.all?(far, &(away[&1] == 0.0))
+      end
     end
 
     test "a title moves less than the prose near the same danger, and goes back first" do
@@ -303,7 +328,7 @@ defmodule BoidsExamples.ScenesTest do
         text
       end
 
-      many = for index <- 1..601, do: [rem(index, 100) + 1, 10, 2, 2, 0, "prose", 0]
+      many = for index <- 1..3001, do: [rem(index, 100) + 1, 10, 2, 2, 0, "prose", 0]
 
       word = fn changes ->
         %{
@@ -315,19 +340,24 @@ defmodule BoidsExamples.ScenesTest do
         }
       end
 
-      assert bad.(%{"box" => [130, 40], "words" => many}) =~ "600 words at most, and this one has 601"
+      assert bad.(%{"box" => [130, 40], "words" => many}) =~ "3000 words at most, and this one has 3001"
       assert bad.(home_page(%{"words" => []})) =~ "no word"
       assert bad.(home_page(%{"box" => [5, 40]})) =~ "sides of the page"
+      assert bad.(home_page(%{"box" => [130, 5001]})) =~ "sides of the page are from 10 to 5000"
       assert bad.(home_page(%{"box" => "large"})) =~ "box is"
       assert bad.(home_page(word.(%{0 => 200}))) =~ "center of each word is in the box"
       assert bad.(home_page(word.(%{2 => 0}))) =~ "size of each word"
-      assert bad.(home_page(word.(%{4 => 1000}))) =~ "group is a number"
+      assert bad.(home_page(word.(%{4 => 10_000}))) =~ "group is a number"
       assert bad.(home_page(word.(%{5 => "poem"}))) =~ "A kind is one of"
-      assert bad.(home_page(word.(%{6 => 200}))) =~ "section is a number"
+      # A block of code stays still: it has no words.
+      assert bad.(home_page(word.(%{5 => "code"}))) =~ "A kind is one of: note, prose, rule, title."
+      assert bad.(home_page(word.(%{6 => 1000}))) =~ "section is a number"
       assert bad.(home_page(word.(%{4 => "lead"}))) =~ "A word is"
       assert bad.(home_page(%{"sections" => "all"})) =~ "sections are a list"
       assert bad.(home_page(%{"view" => [50, 10]})) =~ "view is"
       assert bad.(home_page(%{"hawk" => "yes"})) =~ "hawk"
+      assert bad.(home_page(%{"page" => [40, 10]})) =~ "The page is [X0, X1], in the box."
+      assert bad.(home_page(%{"page" => [0, 500]})) =~ "The page is [X0, X1], in the box."
       assert bad.(%{"words" => []}) =~ "The page is"
       # The page sends null to stop its scene: no other scene starts.
       assert bad.(:null) =~ "No scene"
@@ -534,6 +564,29 @@ defmodule BoidsExamples.ScenesTest do
       assert Enum.any?(1..20, fn _ -> moments(home) > 0 or (Process.sleep(100) && false) end)
       refute_received {:page, ^home, %{"wait" => _}}
     end
+  end
+
+  # The definition of the home page (the README) has a place for each of
+  # its words: about 900 words, more than the largest message of a game.
+  test "the home page can send the places of 1,200 words (more than 32 KB), and a game cannot send 32 KB" do
+    assert no_scenes()
+
+    words =
+      for index <- 0..1199,
+          do: [rem(index, 100) + 1.25, 10 + div(index, 100) * 4.25, 2.5, 2.25, div(index, 10), "prose", div(index, 100)]
+
+    definition = %{"box" => [130, 80], "words" => words, "sections" => [0, 1], "hawk" => false}
+    assert byte_size(IO.iodata_to_binary(:json.encode(%{scene: definition}))) > 32_768
+    home = page("/ws/words")
+    send(home, {:send, %{scene: definition}})
+    assert_receive {:page, ^home, %{"start" => %{"most" => _}}}, 5000
+    send(home, {:send, %{bye: true}})
+    assert_receive {:closed, ^home}, 2000
+
+    game = page("/ws/playground")
+    send(game, {:send, %{scene: %{"kinds" => [@hawks], "note" => String.duplicate("x", 33_000)}}})
+    assert_receive {:closed, ^game}, 2000
+    assert no_scenes()
   end
 
   # A page of the playground with a scene of one boid.

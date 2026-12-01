@@ -37,7 +37,7 @@ defmodule BoidsExamples.Games.DucklingLine do
       shows:
         "relations that the boids make and remove while the game runs, a chain of leaders, and the rule leader with the target {related, follows}.",
       icon:
-        ~S(<circle class="mark-rock" cx="12" cy="44" r="5"/><path class="mark-warm" d="M48 18 L38 23 L40 18 L38 13 Z"/><circle class="mark-ink" cx="32" cy="22" r="3.5"/><circle class="mark-ink" cx="24" cy="28" r="3.5"/><circle class="mark-ink" cx="17" cy="35" r="3.5"/><path d="M45 18 L32 22 L24 28 L17 35" stroke="currentColor" stroke-width="1" fill="none" opacity="0.4"/>),
+        ~S(<circle class="fill-rock" cx="12" cy="44" r="5"/><path class="fill-warm" d="M48 18 L38 23 L40 18 L38 13 Z"/><circle class="fill-boid" cx="32" cy="22" r="3.5"/><circle class="fill-boid" cx="24" cy="28" r="3.5"/><circle class="fill-boid" cx="17" cy="35" r="3.5"/><path d="M45 18 L32 22 L24 28 L17 35" stroke="currentColor" stroke-width="1" fill="none" opacity="0.4"/>),
       order: 100
     }
   end

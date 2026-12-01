@@ -1,6 +1,6 @@
 defmodule BoidsExamples.Game do
   @moduledoc """
-  A game of the showcases. A game is a scene (`BoidsExamples.Scene`) that
+  A game of the examples. A game is a scene (`BoidsExamples.Scene`) that
   also tells what it is: its address, its title, and what it shows of
   the library.
 
@@ -33,13 +33,14 @@ defmodule BoidsExamples.Game do
   @typedoc """
   What a game is:
 
-  - `slug`: the last part of its address, `/showcases/SLUG`, and the name
-    of its socket, `/ws/SLUG`;
+  - `slug`: the last part of its address, `/examples/SLUG`, and the name
+    of its socket, `/ws/SLUG` (not `playground`: `/examples/playground`
+    is the playground);
   - `title`, `pitch` (what the person does), `shows` (what the game shows
     of the library), and `tag` (the kind of control: "Keys", "Cards");
   - `icon`: the inner part of an SVG of 56 by 56, with the classes
     `mark-ink`, `mark-warm`, `mark-cool` and `mark-rock` for its colors;
-  - `order`: the place of the game in the list of the showcases.
+  - `order`: the place of the game in the list of the examples.
   """
   @type info :: %{
           slug: String.t(),
@@ -66,7 +67,7 @@ defmodule BoidsExamples.Game do
 
   @optional_callbacks sample: 0
 
-  @doc "The modules of the games, in the order of the showcases."
+  @doc "The modules of the games, in the order of the list of the examples."
   @spec all() :: [module()]
   def all do
     {:ok, modules} = :application.get_key(:boids_examples, :modules)

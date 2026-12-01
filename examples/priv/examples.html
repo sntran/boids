@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples · boids</title>
+<meta name="description" content="Games made with the library boids: each boid is an Erlang process.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Examples</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Games made with the library. In each game, each thing that moves is a boid: one Erlang process that senses, decides and acts. The server runs the game, and the page only draws it.</p>
+    <p class="max-w-[66ch] text-lg text-muted">In <a href="/examples/playground">the playground</a>, you define kinds of boids and their rules, and see them move.</p>
+  </div>
+
+  <ul class="games flex flex-col">
+<!-- games -->
+  </ul>
+
+  <section class="notes">
+    <div>
+      <h3>One process for each boid</h3>
+      <p>Each rock, drone, bird, deer and grazer is a <code>gen_boid</code> process with its own clock. It reads its neighbors from the world, and asks no other process.</p>
+    </div>
+    <div>
+      <h3>The code of each game</h3>
+      <p>Each game is one module of the examples, in its folder of <a href="https://github.com/sntran/boids/tree/main/examples"><code>examples</code></a>. Read it to see how a game uses the library.</p>
+    </div>
+    <div>
+      <h3>One world for each visitor</h3>
+      <p>A game starts a world when you open its page, and stops it when you close the page. The site runs a small number of worlds at one time.</p>
+    </div>
+  </section>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+</body>
+</html>

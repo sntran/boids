@@ -1,13 +1,14 @@
 defmodule BoidsExamples.GamesTest do
-  # Each game of the showcases: its description, its page, and a run of
+  # Each game of the examples: its description, its page, and a run of
   # some seconds. A new game gets these tests with no change here. A change
   # of the library that breaks a game fails here.
   use ExUnit.Case, async: false
   alias BoidsExamples.{Game, Scene, Showcase}
+  import BoidsExamples.TestHTTP
 
   @games Game.all()
 
-  test "the showcases have the games, each with a slug, a title and a place of its own" do
+  test "the examples have the games, each with a slug, a title and a place of its own" do
     assert length(@games) >= 5
     infos = Enum.map(@games, & &1.info())
     assert infos |> Enum.map(& &1.slug) |> Enum.uniq() |> length() == length(infos)
@@ -26,20 +27,45 @@ defmodule BoidsExamples.GamesTest do
     end
 
     assert Game.find("no-such-game") == nil
+    # /examples/playground is the playground, and not a game.
+    refute Enum.any?(infos, &(&1.slug == "playground"))
   end
 
-  test "the list of the showcases has each game, and each game has its page" do
+  test "the list of the examples has each game and the playground, and each game has its page" do
     index = Showcase.index()
     refute index =~ "<!-- games -->"
+    assert index =~ ~s(href="/examples/playground")
 
     for game <- @games do
       %{slug: slug, title: title} = game.info()
-      assert index =~ ~s(href="/showcases/#{slug}")
+      assert index =~ ~s(href="/examples/#{slug}")
       assert index =~ title
       page = game.page()
-      assert page =~ ~s(aria-current="page">Showcases)
+      assert page =~ ~s(href="/examples" aria-current="page">Examples</a>)
       # The page connects to the socket of its game.
       assert page =~ ~s(name: "#{slug}")
+    end
+  end
+
+  # The navigation of each page: boids (the home page), Docs, Examples,
+  # Playground and GitHub, with the part of the site of the page.
+  test "each page has the navigation of the site" do
+    priv = :code.priv_dir(:boids_examples)
+
+    pages =
+      [
+        {BoidsExamples.Docs.html(:home), "/"},
+        {BoidsExamples.Docs.html(:index), "/docs"},
+        {BoidsExamples.Docs.html("world"), "/docs"},
+        {Showcase.index(), "/examples"},
+        {File.read!(Path.join(priv, "playground.html")), "/examples/playground"}
+      ] ++ for(game <- @games, do: {game.page(), "/examples"})
+
+    for {page, current} <- pages do
+      [nav] = Regex.run(~r/<nav[ >].*?<\/nav>/s, page)
+      links = for [_, href] <- Regex.scan(~r/href="([^"]+)"/, nav), do: href
+      assert links == ["/", "/docs", "/examples", "/examples/playground", "https://github.com/sntran/boids"], nav
+      assert [[_, ^current]] = Regex.scan(~r/<a (?:class="[^"]*" )?href="([^"]+)" aria-current="page">/, nav), nav
     end
   end
 
@@ -103,19 +129,26 @@ defmodule BoidsExamples.GamesTest do
       %{slug: slug} = game.info()
       page = game.page()
 
-      if page =~ ~r/id="(message|status|result-text)"/ or page =~ ~s(class="message") do
+      if page =~ ~r/id="(message|status|result-text)"/ or page =~ ~r/class="(?:[^"]* )?message[ "]/ do
         assert page =~ ~r/Boids\.scene\(\{.*?\bmessage: /s, "#{slug}: the scene does not get the message of the game"
       end
     end
   end
 
-  test "the server gives the list, the page of each game, and moves the old addresses" do
-    assert {200, _, body} = get("/showcases")
+  test "the server gives the list, the page of each game and the playground, and moves the old addresses" do
+    assert {200, _, body} = get("/examples")
     for game <- @games, do: assert(body =~ game.info().title)
-    for game <- @games, do: assert({200, _, _} = get("/showcases/#{game.info().slug}"))
-    assert {404, _, _} = get("/showcases/no-such-game")
-    assert {301, %{"location" => "/showcases/rock-patrol"}, _} = get("/game")
-    assert {301, %{"location" => "/showcases/long-flight"}, _} = get("/flight")
+    for game <- @games, do: assert({200, _, _} = get("/examples/#{game.info().slug}"))
+    assert {200, _, playground} = get("/examples/playground")
+    assert playground =~ "<h1>Playground</h1>"
+    assert {404, _, _} = get("/examples/no-such-game")
+
+    # The addresses of the versions of the site before.
+    assert {301, %{"location" => "/examples"}, _} = get("/showcases")
+    assert {301, %{"location" => "/examples/rock-patrol"}, _} = get("/showcases/rock-patrol")
+    assert {301, %{"location" => "/examples/playground"}, _} = get("/playground")
+    assert {301, %{"location" => "/examples/rock-patrol"}, _} = get("/game")
+    assert {301, %{"location" => "/examples/long-flight"}, _} = get("/flight")
   end
 
   for game <- Game.all() do
@@ -154,31 +187,6 @@ defmodule BoidsExamples.GamesTest do
       # stop in this time too, so the count can go below its first value.
       Process.exit(visitor, :kill)
       assert Enum.any?(1..50, fn _ -> Process.sleep(100) || :counters.get(count, 1) <= before end)
-    end
-  end
-
-  # A request of HTTP/1.1 to the server of the tests, with gen_tcp. The
-  # result is the status, the headers (as a map) and the body.
-  defp get(path) do
-    port = :ranch.get_port(:boids_examples_http)
-    {:ok, socket} = :gen_tcp.connect(~c"127.0.0.1", port, [:binary, active: false])
-    :ok = :gen_tcp.send(socket, "GET #{path} HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n")
-    [head, body] = socket |> read_all("") |> String.split("\r\n\r\n", parts: 2)
-    ["HTTP/1.1 " <> status | lines] = String.split(head, "\r\n")
-
-    headers =
-      Map.new(lines, fn line ->
-        [key, value] = String.split(line, ": ", parts: 2)
-        {String.downcase(key), value}
-      end)
-
-    {String.to_integer(binary_part(status, 0, 3)), headers, body}
-  end
-
-  defp read_all(socket, acc) do
-    case :gen_tcp.recv(socket, 0, 5000) do
-      {:ok, data} -> read_all(socket, acc <> data)
-      {:error, :closed} -> acc
     end
   end
 end

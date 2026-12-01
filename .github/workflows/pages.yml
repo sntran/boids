@@ -1,0 +1,47 @@
+name: Pages
+
+# The site of the examples as a static site on GitHub Pages, at
+# https://sntran.github.io/boids/. The app runs in the browser of each
+# visitor, in BEAM compiled to WebAssembly (beam.com --page): each visitor
+# has a VM of their own, so the scenes of the visitors share no limit.
+# Workers Builds of Cloudflare deploys the same site, with one VM for all
+# the visitors (examples/README.md, "Deploy it").
+#
+# The build is from the root: the workflow checks out all the repository,
+# and builds the app of examples/, which takes the README and the pages of
+# docs/ when it compiles. So a change of the README or of docs/ deploys
+# the site too.
+#
+# Pages must be on one time: Settings, Pages, Source "GitHub Actions".
+# The GITHUB_TOKEN cannot do this step.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!**.md"
+      - "!LICENSE"
+      - "README.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time. A new push waits for the deploy that runs.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # The workflow of BEAM.com builds the app with beam.com --page, checks
+  # the checksum and the provenance of beam.com, and publishes the site.
+  # Its version is the version of the npm package beam.com of the
+  # package.json of the root. path is the app (examples/), not the root:
+  # the root is the library, and has no app.
+  pages:
+    uses: sntran/BEAM.com/.github/workflows/pages-app.yml@v0.1.0-rc.8
+    with:
+      path: examples

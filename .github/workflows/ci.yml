@@ -2,15 +2,24 @@ name: CI
 
 # One run for each push to a branch. A pull request from a fork runs too:
 # a pull request from a branch of this repository has the run of its push.
+# A change of a text file only (Markdown, LICENSE) runs nothing, but the
+# README and the pages of docs/: their code has tests, and they are pages
+# of the site.
 on:
   push:
-    paths-ignore:
-      - "**.md"
-      - "LICENSE"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!LICENSE"
+      - "README.md"
+      - "docs/**"
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "LICENSE"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!LICENSE"
+      - "README.md"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
@@ -81,10 +90,11 @@ jobs:
       - run: rebar3 xref
       - run: rebar3 dialyzer
 
-  # The examples (examples/): the games of the showcases, the site that
-  # shows them, the build of the file that runs on Cloudflare Workers,
-  # and the check of each page on a phone. The tests start each game with
-  # the library of this commit, so a change of the library that breaks an
+  # The examples (examples/): the games, the site that shows them with
+  # the README and the pages of docs/, the build of the file that runs on
+  # Cloudflare Workers (at the root, as Workers Builds makes it), and the
+  # check of each page on a phone. The tests start each game with the
+  # library of this commit, so a change of the library that breaks an
   # example fails here. Workers Builds of Cloudflare deploys the site
   # (examples/README.md, "Deploy it to Cloudflare Workers").
   examples:
@@ -108,21 +118,30 @@ jobs:
           mix deps.get
       - name: Check the format
         run: mix format --check-formatted
+      # mix test makes the CSS of the site first (mix assets.build, with
+      # tailwind.com: examples/README.md, "The styles"). The build of
+      # app.com makes it again, minified (mix assets.deploy).
       - name: Run the tests
         run: mix test
+      # package.json, wrangler.jsonc and worker.js are at the root:
+      # beam.com builds the app of examples/ into app.com at the root.
       - name: Build app.com
+        working-directory: .
         run: |
           npm install --no-audit --no-fund
           npm run build
-      # Each page on a phone, in Chromium (phone.js, see examples/README.md).
-      # This job runs at each push, so also for each commit of a pull
-      # request, and for a pull request of a fork. The pictures of the pages
-      # stay with the run: look at them before a deploy.
+      # Each page on a phone, in Chromium (examples/phone.js, see
+      # examples/README.md): the home page, the documentation, the list of
+      # the examples, the playground and each game. This job runs at each
+      # push, so also for each commit of a pull request, and for a pull
+      # request of a fork. The pictures of the pages stay with the run:
+      # look at them before a deploy.
       - name: Check the pages on a phone
+        working-directory: .
         run: |
           npx playwright install --with-deps chromium
-          PORT=4000 mix run --no-halt > server.log 2>&1 &
-          npm run phone -- http://localhost:4000 phone
+          (cd examples && PORT=4000 mix run --no-halt > server.log 2>&1) &
+          npm run phone -- http://localhost:4000 examples/phone
       - name: Keep the pictures of the pages on a phone
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

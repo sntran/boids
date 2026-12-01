@@ -44,7 +44,7 @@ defmodule BoidsExamples.Games.HiveGuard do
       shows:
         "the rule follow along a path, pursue of a group, messages that change the state of another boid, and boids that the person starts while the world runs.",
       icon:
-        ~S(<rect class="mark-warm" x="44" y="22" width="10" height="12" opacity="0.5"/><path class="mark-rock" d="M4 12 H20 V44 H36 V28 H44" fill="none" stroke-width="4" opacity="0.6"/><path class="mark-ink" d="M14 14 L6 17 L8 14 L6 11 Z"/><path class="mark-ink" d="M22 32 L14 35 L16 32 L14 29 Z"/><path class="mark-cool" d="M34 18 L24 22 L27 18 L24 14 Z"/><path class="mark-warm" d="M30 52 L18 56 L22 52 L18 48 Z"/>),
+        ~S(<rect class="fill-warm" x="44" y="22" width="10" height="12" opacity="0.5"/><path class="fill-rock" d="M4 12 H20 V44 H36 V28 H44" fill="none" stroke-width="4" opacity="0.6"/><path class="fill-boid" d="M14 14 L6 17 L8 14 L6 11 Z"/><path class="fill-boid" d="M22 32 L14 35 L16 32 L14 29 Z"/><path class="fill-cool" d="M34 18 L24 22 L27 18 L24 14 Z"/><path class="fill-warm" d="M30 52 L18 56 L22 52 L18 48 Z"/>),
       order: 80
     }
   end

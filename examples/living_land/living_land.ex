@@ -39,7 +39,7 @@ defmodule BoidsExamples.Games.LivingLand do
       shows:
         "processes that are born and die all the time, rule weights as genes, and a world that a person changes while it runs.",
       icon:
-        ~S(<circle class="mark-cool" cx="10" cy="44" r="3"/><circle class="mark-cool" cx="20" cy="48" r="3"/><circle class="mark-cool" cx="46" cy="40" r="3"/><path class="mark-ink" d="M24 26 L12 31 L15 26 L12 21 Z"/><path class="mark-ink" d="M36 18 L24 23 L27 18 L24 13 Z"/><path class="mark-warm" d="M50 14 L36 20 L40 14 L36 8 Z"/>),
+        ~S(<circle class="fill-cool" cx="10" cy="44" r="3"/><circle class="fill-cool" cx="20" cy="48" r="3"/><circle class="fill-cool" cx="46" cy="40" r="3"/><path class="fill-boid" d="M24 26 L12 31 L15 26 L12 21 Z"/><path class="fill-boid" d="M36 18 L24 23 L27 18 L24 13 Z"/><path class="fill-warm" d="M50 14 L36 20 L40 14 L36 8 Z"/>),
       order: 50
     }
   end

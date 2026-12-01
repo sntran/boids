@@ -1,9 +1,6 @@
-# The native file of "npm run build", and the npm packages.
-/app.com
-/node_modules/
-/package-lock.json
-/.wrangler/
 /_build/
 /deps/
 # The pictures of phone.js.
 /phone/
+# The CSS of the site: mix assets.build makes it from assets/css/site.css.
+/priv/assets/site.css

@@ -7,58 +7,36 @@
 <meta name="description" content="A showcase made with boids: grazers and hunters eat, have young and die, and their genes change.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .field canvas#field { position: relative; z-index: 1; }
-  .field canvas#field.placing { cursor: crosshair; }
-  .field .source { z-index: 2; }
-  .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-  .actions button { padding: 9px 12px; }
-  @media (max-width: 700px) and (orientation: portrait) {
-    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-    .actions button { flex: 1 1 auto; padding: 7px 8px; font-size: 0.8rem; }
-  }
-  .status { font-size: 1rem; min-height: 1.6em; }
-  .facts { color: var(--muted); font-size: 0.9rem; min-height: 1.5em; }
-  .chart { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
-  .legend { display: flex; gap: 16px; font-size: 0.85rem; color: var(--muted); }
-  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; }
-  .legend .g i { background: var(--fur); }
-  .legend .h i { background: var(--warm); }
-  .genes td, .genes th { font-variant-numeric: tabular-nums; }
-  .genes td.num { font-family: var(--data); }
-  .genes .up { color: var(--cool); }
-  .genes .down { color: var(--warm); }
-</style>
 </head>
 <body>
 <div class="page">
   <nav>
     <a class="name" href="/">boids</a>
-    <a href="/">Home</a>
-    <a href="/showcases" aria-current="page">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Living Land</h1>
-    <p class="lead">Grazers eat the green food. Hunters eat the grazers. An animal with enough energy has a young, and the young gets the genes of its parent with small changes. You do not control an animal: change the land, and see what evolves.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Grazers eat the green food. Hunters eat the grazers. An animal with enough energy has a young, and the young gets the genes of its parent with small changes. You do not control an animal: change the land, and see what evolves.</p>
   </div>
 
   <section class="two">
     <div>
       <div class="field">
-        <canvas id="field" width="1600" height="900" role="img" aria-label="Grazers and hunters that move in a land with food"></canvas>
-        <span class="source" id="source">Connecting</span>
+        <canvas class="relative z-1 [&.placing]:cursor-crosshair" id="field" width="1600" height="900" role="img" aria-label="Grazers and hunters that move in a land with food"></canvas>
+        <span class="source z-2" id="source">Connecting</span>
       </div>
       <div class="strip">
         <div class="readings" id="readings"></div>
       </div>
-      <p class="facts" id="facts"></p>
+      <p class="min-h-[1.5em] text-md text-muted" id="facts"></p>
     </div>
     <div>
-      <p class="status" id="status" role="status">The land lives.</p>
-      <div class="actions" data-phone="tools">
+      <p class="min-h-[1.6em] text-md" id="status" role="status">The land lives.</p>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2 *:px-3 *:py-[9px] phone:flex phone:flex-wrap phone:gap-1.5 phone:*:flex-auto phone:*:px-2 phone:*:py-[7px] phone:*:text-sm" data-phone="tools">
         <button id="more" type="button">More food</button>
         <button id="less" type="button">Less food</button>
         <button id="drought" type="button">Drought</button>
@@ -69,20 +47,20 @@
       </div>
       <div>
         <h2>The animals over time</h2>
-        <canvas class="chart" id="chart" width="600" height="170" role="img" aria-label="The number of grazers and of hunters in each second"></canvas>
-        <div class="legend"><span class="g"><i></i>Grazers</span><span class="h"><i></i>Hunters</span></div>
+        <canvas class="rounded-md border border-line bg-field" id="chart" width="600" height="170" role="img" aria-label="The number of grazers and of hunters in each second"></canvas>
+        <div class="flex gap-4 text-sm text-muted [&_i]:mr-1.5 [&_i]:inline-block [&_i]:h-[3px] [&_i]:w-3.5 [&_i]:align-middle"><span><i class="bg-fur"></i>Grazers</span><span><i class="bg-warm"></i>Hunters</span></div>
       </div>
       <div>
         <h2>The genes now</h2>
-        <div class="wide">
-          <table class="genes">
+        <div class="overflow-x-auto">
+          <table class="[font-variant-numeric:tabular-nums] [&_.num]:font-data [&_.up]:text-cool [&_.down]:text-warm">
             <thead><tr><th>Gene</th><th>Grazers</th><th>Hunters</th></tr></thead>
             <tbody id="genes"></tbody>
           </table>
         </div>
-        <p class="facts">The average of each gene of the animals that live now. A number in color changed from the first animals.</p>
+        <p class="min-h-[1.5em] text-md text-muted">The average of each gene of the animals that live now. A number in color changed from the first animals.</p>
       </div>
-      <p class="error" id="error" role="alert"></p>
+      <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
     </div>
   </section>
 
@@ -175,9 +153,9 @@
     points.forEach(function (p) { top = Math.max(top, p[1], p[2]); });
     top = Math.ceil(top / 10) * 10;
 
-    ctx.strokeStyle = color("--line");
+    ctx.strokeStyle = color("--color-line");
     ctx.lineWidth = 1;
-    ctx.fillStyle = color("--muted");
+    ctx.fillStyle = color("--color-muted");
     ctx.font = "12px sans-serif";
     [0, top / 2, top].forEach(function (v) {
       var y = h - pad / 2 - (h - pad) * v / top;
@@ -198,8 +176,8 @@
       });
       ctx.stroke();
     }
-    line(1, "--fur");
-    line(2, "--warm");
+    line(1, "--color-fur");
+    line(2, "--color-warm");
   }
 
   function showGenes() {

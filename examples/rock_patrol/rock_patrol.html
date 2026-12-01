@@ -12,15 +12,15 @@
 <div class="page">
   <nav>
     <a class="name" href="/">boids</a>
-    <a href="/">Home</a>
-    <a href="/showcases" aria-current="page">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Rock Patrol</h1>
-    <p class="lead">A ship in a field of rocks, and a queen with drones that hunt it and shoot at it. Each hit damages the ship, and the third hit blows it up. Each thing is one Erlang process that senses, decides and acts.</p>
+    <p class="max-w-[66ch] text-lg text-muted">A ship in a field of rocks, and a queen with drones that hunt it and shoot at it. Each hit damages the ship, and the third hit blows it up. Each thing is one Erlang process that senses, decides and acts.</p>
   </div>
 
   <div class="field">
@@ -37,7 +37,7 @@
   <div class="keys plain" id="keys">
     <span>Or use the arrow keys and the space bar. With no key for 5 seconds, the autopilot flies the ship. The shield has 3 parts, and the arcs around the ship show them. A hit takes one part, and the ship is then safe for 3 seconds. With no shield, the ship blows up, and a new ship comes after 3 seconds.</span>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

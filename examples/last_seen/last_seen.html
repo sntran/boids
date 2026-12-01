@@ -7,40 +7,20 @@
 <meta name="description" content="A game of theft and police made with boids: the police know only the sightings of the witnesses.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .panel { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
-  .panel .message { margin: 0; flex: 1 1 320px; min-width: 0; }
-  .panel .message b { font-family: var(--display); font-weight: 600; }
-  .panel .rating { font-family: var(--data); font-size: 0.78rem; letter-spacing: 0.07em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 3px; padding: 2px 8px; }
-  .panel[data-state="caught"] { border-color: var(--warm); }
-  .panel[data-state="escaped"] { border-color: var(--cool); }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 11px; height: 11px; display: inline-block; border-radius: 50%; }
-  .legend i.ring { background: none !important; border: 2px dashed var(--muted); }
-  .legend i.box { border-radius: 2px; width: 14px; height: 10px; }
-  .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 28px; align-items: start; }
-  @media (max-width: 720px) { .board { grid-template-columns: minmax(0, 1fr); } }
-  .radio { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
-  .radio li { display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--line); padding: 4px 0; }
-  .radio li i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-  .radio li .age { margin-left: auto; font-family: var(--data); color: var(--muted); font-variant-numeric: tabular-nums; }
-  .radio .none { color: var(--muted); }
-</style>
 </head>
 <body>
 <div class="page">
   <nav>
     <a class="name" href="/">boids</a>
-    <a href="/">Home</a>
-    <a href="/showcases" aria-current="page">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Last Seen</h1>
-    <p class="lead">You are a thief in a busy market. Steal the purses, then leave through a gate. The police do not see the market: they know only what the witnesses tell them, and that comes late. Walk with the crowd, and change your coat.</p>
+    <p class="max-w-[66ch] text-lg text-muted">You are a thief in a busy market. Steal the purses, then leave through a gate. The police do not see the market: they know only what the witnesses tell them, and that comes late. Walk with the crowd, and change your coat.</p>
   </div>
 
   <div class="field">
@@ -55,31 +35,31 @@
   </div>
 
   <div class="legend" aria-label="What the colors show">
-    <span><i style="background: var(--rock)"></i>Citizens</span>
-    <span><i style="background: var(--gold)"></i>A citizen with a purse</span>
-    <span><i style="background: var(--plum)"></i>A witness that calls the police</span>
-    <span><i style="background: var(--cool)"></i>Officers</span>
-    <span><i style="background: var(--warm)"></i>You: the color is your coat</span>
-    <span><i class="ring"></i>A sighting that the police got</span>
-    <span><i class="box" style="background: var(--gold)"></i>A stall with a purse</span>
+    <span><i class="bg-rock"></i>Citizens</span>
+    <span><i class="bg-gold"></i>A citizen with a purse</span>
+    <span><i class="bg-plum"></i>A witness that calls the police</span>
+    <span><i class="bg-cool"></i>Officers</span>
+    <span><i class="bg-warm"></i>You: the color is your coat</span>
+    <span><i class="border-2 border-dashed border-muted"></i>A sighting that the police got</span>
+    <span><i class="box rounded-[2px] bg-gold"></i>A stall with a purse</span>
   </div>
 
-  <div class="panel" id="panel" data-state="sneaking" aria-live="polite">
+  <div class="panel data-[state=caught]:border-warm data-[state=escaped]:border-cool" id="panel" data-state="sneaking" aria-live="polite">
     <p class="message" id="message">Steal the purses, then leave through a gate.</p>
     <span class="rating" id="rating" hidden></span>
     <button class="main" id="go" type="button" hidden>Next level</button>
   </div>
 
-  <div class="board">
+  <div class="grid grid-cols-2 items-start gap-x-7 gap-y-4 max-[720px]:grid-cols-1">
     <div class="keys" id="keys">
       <p>Walk with the arrow keys or W, A, S and D. Hold Shift to run: it is fast, but each citizen that sees you tells the police. Stop next to a gold purse and press Space to steal it. Press C at the Coats stall for a new coat.</p>
     </div>
     <div>
       <h3>The police radio</h3>
-      <ul class="radio" id="radio" aria-live="polite"><li class="none">No sighting yet.</li></ul>
+      <ul class="flex flex-col gap-1 text-md *:flex *:items-baseline *:gap-2.5 *:border-b *:border-line *:py-1 [&_i]:inline-block [&_i]:size-2.5 [&_i]:flex-none [&_i]:rounded-full [&_.age]:ml-auto [&_.age]:font-data [&_.age]:text-muted [&_.age]:[font-variant-numeric:tabular-nums] [&>.none]:text-muted" id="radio" aria-live="polite"><li class="none">No sighting yet.</li></ul>
     </div>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>
@@ -186,7 +166,7 @@
     sightings.slice(0, 5).forEach(function (s) {
       var item = document.createElement("li");
       var dot = document.createElement("i");
-      dot.style.background = "var(--" + (s[3] === "ink" ? "boid" : s[3]) + ")";
+      dot.style.background = "var(--color-" + (s[3] === "ink" ? "boid" : s[3]) + ")";
       item.appendChild(dot);
       var text = document.createElement("span");
       text.textContent = (words[s[4]] || s[4]) + ", near " + s[5];

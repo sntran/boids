@@ -7,33 +7,20 @@
 <meta name="description" content="A game made with boids: be the predator of a reef, and learn why fish swim in schools.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  .panel { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
-  .panel .message { margin: 0; flex: 1 1 320px; min-width: 0; }
-  .panel .message b { font-family: var(--display); font-weight: 600; }
-  .panel[data-state="over"] { border-color: var(--warm); }
-  .stamina { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.88rem; }
-  .stamina .bar { width: 140px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
-  .stamina .bar i { display: block; height: 100%; width: 100%; background: var(--warm); transition: width 0.1s linear; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.88rem; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 11px; height: 11px; display: inline-block; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-  .legend i.round { clip-path: none; border-radius: 50%; }
-</style>
 </head>
 <body>
 <div class="page">
   <nav>
     <a class="name" href="/">boids</a>
-    <a href="/">Home</a>
-    <a href="/showcases" aria-current="page">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Deep Reef</h1>
-    <p class="lead">You are the predator of a reef. Catch as many small fish as you can in 90 seconds. A fish in a school is hard to catch, because the fish near it confuse you. Split a school, and catch the fish that stay alone.</p>
+    <p class="max-w-[66ch] text-lg text-muted">You are the predator of a reef. Catch as many small fish as you can in 90 seconds. A fish in a school is hard to catch, because the fish near it confuse you. Split a school, and catch the fish that stay alone.</p>
   </div>
 
   <div class="field">
@@ -48,21 +35,21 @@
   </div>
 
   <div class="legend" aria-label="What the colors show">
-    <span><i style="background: var(--gold)"></i>Small fish</span>
-    <span><i style="background: var(--rock)"></i>You, the predator</span>
-    <span><i class="round" style="background: var(--rock)"></i>Rocks</span>
+    <span><i class="dart bg-gold"></i>Small fish</span>
+    <span><i class="dart bg-rock"></i>You, the predator</span>
+    <span><i class="bg-rock"></i>Rocks</span>
   </div>
 
-  <div class="panel" id="panel" data-state="hunting" aria-live="polite">
+  <div class="panel data-[state=over]:border-warm" id="panel" data-state="hunting" aria-live="polite">
     <p class="message" id="message">Swim to a fish and touch it. A fish with many fish near it is hard to catch.</p>
-    <div class="stamina"><span>Stamina</span><span class="bar"><i id="stamina"></i></span></div>
+    <div class="flex items-center gap-2.5 text-md text-muted"><span>Stamina</span><span class="h-2 w-[140px] overflow-hidden rounded-[4px] bg-line"><i class="block size-full bg-warm [transition:width_0.1s_linear]" id="stamina"></i></span></div>
     <button class="main" id="go" type="button" hidden>Hunt again</button>
   </div>
 
   <div class="keys" id="keys">
     <p>Use the arrow keys or W, A, S and D to swim. Hold Shift for a burst: you swim fast while you have stamina. With no burst, the stamina comes back.</p>
   </div>
-  <p class="error" id="error" role="alert"></p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

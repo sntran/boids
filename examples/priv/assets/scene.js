@@ -118,8 +118,8 @@
       var read = function (name) { return style.getPropertyValue(name).trim(); };
       var c = {};
       ["rock", "warm", "cool", "panel", "field", "wool", "fur", "gold", "leaf", "plum", "edge", "shade", "grass", "water", "sand", "floor", "night"]
-        .forEach(function (name) { c[name] = read("--" + name); });
-      c.ink = read("--boid");
+        .forEach(function (name) { c[name] = read("--color-" + name); });
+      c.ink = read("--color-boid");
       return c;
     }
 

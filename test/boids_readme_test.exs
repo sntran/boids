@@ -1,5 +1,6 @@
 defmodule BoidsReadmeTest do
-  # The examples of README.md.
+  # The examples of the README and of the pages of docs/. The comment of
+  # each test tells the page that has its code.
   use ExUnit.Case, async: true
   import Boids.Helpers
 
@@ -54,6 +55,7 @@ defmodule BoidsReadmeTest do
     %{world: world}
   end
 
+  # The code of README.md, "A first flock".
   test "a first flock", %{world: world} do
     {:ok, ids} = :boids.populate(world, 200, max_speed: 12.0)
     assert length(ids) == 200
@@ -67,6 +69,7 @@ defmodule BoidsReadmeTest do
     assert eventually(fn -> Enum.all?(:boids.snapshot(world), &(&1.pos != before[&1.id])) end)
   end
 
+  # The code of README.md and docs/boid.md, "A boid with a behavior".
   test "a boid with a behavior", %{world: world} do
     {:ok, hawk} = :gen_boid.start(world, Hawk, {50, 50})
     assert :gen_boid.call(hawk, :energy) == 10.0
@@ -79,6 +82,7 @@ defmodule BoidsReadmeTest do
     assert :gen_boid.call(hawk, :energy) < 10.0
   end
 
+  # The code of docs/boid.md, "The rules of a boid".
   test "the rules of a boid", %{world: world} do
     birds = [
       {:avoid, 4.0},
@@ -122,6 +126,7 @@ defmodule BoidsReadmeTest do
     assert :boids.which_rules(world, id) == {:ok, [:arrive, {:seek, :home}]}
   end
 
+  # The code of docs/boid.md, "A rule of your own".
   test "a rule of your own", %{world: world} do
     gravity = fn _boid, _neighbors, _seen -> {0, -9.81} end
 
@@ -147,6 +152,7 @@ defmodule BoidsReadmeTest do
     assert vx < 0 and vy < 0
   end
 
+  # The code of docs/world.md, "The relations between the boids".
   test "the relations between the boids", %{world: world} do
     {:ok, leader} =
       :boids.add(world, pos: {50, 50}, vel: {2, 0}, rules: [cruise: 1.0], max_speed: 2, tick: :manual)
@@ -176,6 +182,7 @@ defmodule BoidsReadmeTest do
     assert :boids.related(world, bird, :follows) == []
   end
 
+  # The code of docs/world.md, "The relations between the boids".
   test "a hierarchy has no cycle" do
     {:ok, world} = :boids.start_world(relations: :acyclic)
     {:ok, a} = :boids.add(world, pos: {0, 0}, tick: :manual)
@@ -186,6 +193,7 @@ defmodule BoidsReadmeTest do
     :boids.stop_world(world)
   end
 
+  # The code of docs/world.md, "The flocks of a world".
   test "the flocks of a world", %{world: world} do
     still = [rules: [], tick: :manual]
     {:ok, a} = :boids.add(world, [pos: {10, 10}] ++ still)
@@ -202,6 +210,7 @@ defmodule BoidsReadmeTest do
     refute :graph.has_path(graph, a, c)
   end
 
+  # The code of docs/boid.md, "A process with another behavior as a boid".
   test "a process of yours as a boid", %{world: world} do
     {:ok, pid} = GenServer.start_link(Person, world)
     assert {:ok, %{pos: {0, 0}}} = :boids.lookup(world, pid)
@@ -210,6 +219,7 @@ defmodule BoidsReadmeTest do
     assert eventually(fn -> :boids.count(world) == 0 end)
   end
 
+  # The code of docs/walls.md, "The walls of a world".
   test "the walls of a world" do
     land = :boids_grid.from_rows([~c"..........", ~c"....##....", ~c".........."], %{cell_size: 10.0})
     {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {100, 30}}, defaults: %{walkable: {:named, :land}}})
@@ -243,6 +253,7 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  # The code of docs/walls.md, "A grid of hexagons".
   test "a grid of hexagons" do
     map =
       :boids_grid.from_rows([~c"..........", ~c"...###....", ~c"....##....", ~c".........."], %{
@@ -284,6 +295,7 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  # The code of docs/fields.md, "The ways of a world".
   test "the ways of a world" do
     land = :boids_grid.new(%{size: {40, 30}, blocked: for(j <- 0..29, j != 14, j != 15, do: {20, j})})
     {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {40, 30}}, defaults: %{walkable: {:named, :land}}})
@@ -318,6 +330,7 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  # The code of docs/fields.md, "Ways on hexagons".
   test "ways on hexagons" do
     map =
       :boids_grid.from_rows(
@@ -345,6 +358,7 @@ defmodule BoidsReadmeTest do
     assert Enum.all?(people, &:boids_grid.walkable(map, place.(&1)))
   end
 
+  # The code of docs/streams.md, "Two streams in a narrow way".
   test "two streams in a narrow way" do
     way =
       :boids_grid.from_rows(
@@ -418,6 +432,7 @@ defmodule BoidsReadmeTest do
     assert through.near > 100
   end
 
+  # The code of docs/world.md, "A world below a supervisor of yours".
   test "a world below a supervisor of yours" do
     children = [{:boids, name: :boids_readme_space, bounds: {{0, 0}, {100, 100}}}]
     {:ok, sup} = Supervisor.start_link(children, strategy: :one_for_one)
@@ -426,7 +441,8 @@ defmodule BoidsReadmeTest do
   end
 
   defmodule Saver do
-    # The boid of "A module that changes, and a state that a save cannot keep".
+    # The boid of "A module that changes, and a state that a save cannot
+    # keep" (docs/world.md).
     @behaviour :gen_boid
     @vsn 2
 
@@ -452,6 +468,7 @@ defmodule BoidsReadmeTest do
   @doc "A rule that is a function with a name."
   def east(_boid, _neighbors, _seen), do: {1.0, 0.0}
 
+  # The code of docs/world.md, "Save a world, and load it".
   test "save a world, and load it", %{world: world} do
     rules = [separation: 1.5, alignment: 1.0, cohesion: 1.0, wander: 0.5]
     {:ok, ids} = :boids.populate(world, 30, rules: rules, tick: :manual, seed: 1)
@@ -476,6 +493,7 @@ defmodule BoidsReadmeTest do
     assert for(%{id: id, pos: pos, vel: vel} <- :boids.snapshot(new), do: {id, pos, vel}) == straight
   end
 
+  # The code of docs/world.md, "What a save cannot keep".
   test "what a save cannot keep", %{world: world} do
     still = [pos: {0, 0}, tick: :manual]
     {:ok, a} = :boids.add(world, still ++ [rules: [{fn _, _, _ -> {1.0, 0.0} end, 1.0}]])
@@ -498,6 +516,7 @@ defmodule BoidsReadmeTest do
     assert {:ok, %{started: [^a, ^b, ^timer], not_started: []}} = :boids.import(new, save)
   end
 
+  # The code of docs/world.md, "A module that changes, and a state that a save cannot keep".
   test "a module that changes, and a state that a save cannot keep", %{world: world} do
     {:ok, saver} = :gen_boid.start(world, Saver, {5, 5})
     %{seen: table} = :gen_boid.call(saver, :state)

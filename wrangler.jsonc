@@ -1,5 +1,7 @@
-// The site of boids on Cloudflare Workers: npm run build, then npm run
-// deploy. The Worker needs no secret.
+// The site of the examples of boids (examples/) on Cloudflare Workers: npm
+// run build, then npm run deploy, at the root of the repository. This file
+// is for the site, and not a part of the library: the Hex package does not
+// have it. The Worker needs no secret.
 {
   "name": "boids",
   "main": "worker.js",

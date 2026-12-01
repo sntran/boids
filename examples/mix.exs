@@ -1,9 +1,10 @@
 defmodule BoidsExamples.MixProject do
   use Mix.Project
 
-  # The site of the library: a home page, the examples and a playground.
-  # It is one Cowboy app. beam.com makes one file of it (app.com), which
-  # runs on this computer and on Cloudflare Workers (see README.md).
+  # The site of the library: the README and the pages of docs/ (the
+  # documentation), the examples and a playground. It is one Cowboy app.
+  # beam.com makes one file of it (app.com), which runs on this computer,
+  # on Cloudflare Workers and in a browser (see README.md).
   def project do
     [
       app: :boids_examples,
@@ -17,7 +18,20 @@ defmodule BoidsExamples.MixProject do
       elixirc_paths: ["lib" | games()],
       test_paths: ["."],
       test_load_filters: [&test?/1],
-      test_ignore_filters: [&(not test?(&1))]
+      test_ignore_filters: [&(not test?(&1))],
+      aliases: aliases()
+    ]
+  end
+
+  # The CSS of the site (priv/assets/site.css) comes from assets/css/site.css,
+  # with Tailwind CSS (tailwind.com, config/config.exs). The build of
+  # beam.com runs assets.deploy after mix compile; mix test builds the CSS
+  # first.
+  defp aliases do
+    [
+      "assets.build": ["tailwind.install --if-missing", "tailwind site"],
+      "assets.deploy": ["tailwind.install --if-missing", "tailwind site --minify"],
+      test: ["assets.build", "test"]
     ]
   end
 
@@ -38,7 +52,13 @@ defmodule BoidsExamples.MixProject do
   defp deps do
     [
       {:boids, path: ".."},
-      {:cowboy, "~> 2.13"}
+      {:cowboy, "~> 2.13"},
+      # The README and the pages of docs/ become HTML when the app compiles
+      # (BoidsExamples.Docs). The release has the HTML, and not Earmark.
+      {:earmark, "~> 1.4", runtime: false},
+      # The CSS of the site, when the app builds: tailwind.com, as a NIF when
+      # the beam.com of the build has it, else as the file tailwind.com.
+      {:tailwind, github: "sntran/tailwind.com", tag: "v0.6.0", runtime: false}
     ]
   end
 end

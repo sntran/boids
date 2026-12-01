@@ -39,7 +39,7 @@ defmodule BoidsExamples.Games.LastSeen do
       shows:
         "information that goes from boid to boid with delays (a witness, a call, officers that share), boids that act on old information, and a crowd as cover.",
       icon:
-        ~S(<rect class="mark-rock" x="6" y="6" width="14" height="10" rx="2"/><rect class="mark-rock" x="36" y="40" width="14" height="10" rx="2"/><circle class="mark-ink" cx="14" cy="34" r="4"/><circle class="mark-ink" cx="24" cy="44" r="4"/><circle class="mark-ink" cx="40" cy="22" r="4"/><circle class="mark-warm" cx="30" cy="28" r="5"/><circle class="mark-cool" cx="48" cy="12" r="4"/><circle class="mark-cool" cx="8" cy="50" r="4"/>),
+        ~S(<rect class="fill-rock" x="6" y="6" width="14" height="10" rx="2"/><rect class="fill-rock" x="36" y="40" width="14" height="10" rx="2"/><circle class="fill-boid" cx="14" cy="34" r="4"/><circle class="fill-boid" cx="24" cy="44" r="4"/><circle class="fill-boid" cx="40" cy="22" r="4"/><circle class="fill-warm" cx="30" cy="28" r="5"/><circle class="fill-cool" cx="48" cy="12" r="4"/><circle class="fill-cool" cx="8" cy="50" r="4"/>),
       order: 25
     }
   end

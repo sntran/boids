@@ -7,46 +7,24 @@
 <meta name="description" content="A game made with boids: place guard bees, and stop the waves of beetles that walk to the hive.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/assets/site.css">
-<style>
-  #field { cursor: crosshair; }
-  .bees { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
-  .bees button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 14px; min-width: 150px; white-space: normal; }
-  .bees button b { font-family: var(--display); font-size: 0.98rem; font-weight: 600; }
-  .bees button span { font-weight: 400; font-size: 0.84rem; opacity: 0.8; }
-  .bees button:disabled { opacity: 0.45; cursor: default; }
-  .bees .wave { margin-left: auto; align-self: center; }
-  .status { font-size: 1.02rem; min-height: 1.6em; margin: 0; }
-  .facts { color: var(--muted); font-size: 0.9rem; margin: 0; }
-  @media (max-width: 560px) {
-    .bees button { min-width: 0; flex: 1 1 40%; }
-    .bees .wave { margin-left: 0; flex: 1 1 100%; }
-  }
-  /* On a phone, the tools are one row below the field: the text of each tool is one line. */
-  @media (max-width: 700px) and (orientation: portrait) {
-    .bees { flex-wrap: nowrap; gap: 6px; }
-    .bees button { flex: 1 1 0; min-width: 0; padding: 7px 9px; }
-    .bees button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.72rem; }
-    .bees .wave { flex: 0 0 auto; margin-left: 0; }
-  }
-</style>
 </head>
 <body>
 <div class="page">
   <nav>
     <a class="name" href="/">boids</a>
-    <a href="/">Home</a>
-    <a href="/showcases" aria-current="page">Showcases</a>
-    <a href="/playground">Playground</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="head">
+  <div class="flex flex-col gap-2.5">
     <h1>Hive Guard</h1>
-    <p class="lead">Waves of beetles walk along the path to your hive. Select a bee, then click the field to place it. A bee guards its post, chases the beetles that it sees, and stings them. A killed beetle gives nectar.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Waves of beetles walk along the path to your hive. Select a bee, then click the field to place it. A bee guards its post, chases the beetles that it sees, and stings them. A killed beetle gives nectar.</p>
   </div>
 
   <div class="field">
-    <canvas id="field" width="1600" height="900" role="img" aria-label="A field with a path to a hive. Beetles walk along the path, and guard bees chase them."></canvas>
+    <canvas class="cursor-crosshair" id="field" width="1600" height="900" role="img" aria-label="A field with a path to a hive. Beetles walk along the path, and guard bees chase them."></canvas>
     <span class="source" id="source">Connecting</span>
   </div>
   <div class="strip">
@@ -56,14 +34,14 @@
     </div>
   </div>
 
-  <p class="status" id="status" role="status">The hive waits for the first wave.</p>
-  <div class="bees" data-phone="tools" role="group" aria-label="The bee to place">
+  <p class="min-h-[1.6em] text-md" id="status" role="status">The hive waits for the first wave.</p>
+  <div class="choices [--choice:150px] *:disabled:opacity-45" data-phone="tools" role="group" aria-label="The bee to place">
     <button id="scout" type="button" aria-pressed="true"><b>Scout</b><span>25 nectar. Fast. Sees near. Stings for 1.</span></button>
     <button id="soldier" type="button" aria-pressed="false"><b>Soldier</b><span>50 nectar. Slow. Sees far. Stings for 3.</span></button>
-    <button class="main wave" id="go" type="button">Next wave now</button>
+    <button class="main ml-auto self-center max-[560px]:ml-0 max-[560px]:flex-[1_1_100%] phone:ml-0 phone:flex-none" id="go" type="button">Next wave now</button>
   </div>
-  <p class="facts" id="facts">Click the field to place a scout. You can place 12 bees.</p>
-  <p class="error" id="error" role="alert"></p>
+  <p class="text-md text-muted" id="facts">Click the field to place a scout. You can place 12 bees.</p>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
   <section class="notes">
     <div>

@@ -37,7 +37,7 @@ defmodule BoidsExamples.Games.ExitPlan do
       shows:
         "a crowd as boids, rules that are functions, obstacles that a person places while the world runs, and a crush that no person makes alone.",
       icon:
-        ~S(<rect class="mark-rock" x="4" y="6" width="48" height="44" rx="2" opacity="0.35"/><rect class="mark-cool" x="48" y="20" width="6" height="14"/><circle class="mark-rock" cx="38" cy="27" r="4"/><circle class="mark-ink" cx="14" cy="18" r="3"/><circle class="mark-ink" cx="20" cy="30" r="3"/><circle class="mark-ink" cx="12" cy="40" r="3"/><circle class="mark-ink" cx="26" cy="22" r="3"/><circle class="mark-warm" cx="28" cy="38" r="3"/>),
+        ~S(<rect class="fill-rock" x="4" y="6" width="48" height="44" rx="2" opacity="0.35"/><rect class="fill-cool" x="48" y="20" width="6" height="14"/><circle class="fill-rock" cx="38" cy="27" r="4"/><circle class="fill-boid" cx="14" cy="18" r="3"/><circle class="fill-boid" cx="20" cy="30" r="3"/><circle class="fill-boid" cx="12" cy="40" r="3"/><circle class="fill-boid" cx="26" cy="22" r="3"/><circle class="fill-warm" cx="28" cy="38" r="3"/>),
       order: 70
     }
   end

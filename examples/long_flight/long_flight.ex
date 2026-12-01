@@ -37,7 +37,7 @@ defmodule BoidsExamples.Games.LongFlight do
         "Lead a flock to the exit of each land, past rocks and hawks. You never control a bird: after each land, you take a card and put the rules of the flock in an order.",
       shows: "rules as data that change while the boids run, the priority order of the rules, and relations to elders.",
       icon:
-        ~S(<rect class="mark-cool" x="46" y="4" width="8" height="48" opacity="0.5"/><path class="mark-ink" d="M22 20 L10 25 L13 20 L10 15 Z"/><path class="mark-ink" d="M30 30 L18 35 L21 30 L18 25 Z"/><path class="mark-ink" d="M20 40 L8 45 L11 40 L8 35 Z"/><path class="mark-warm" d="M40 12 L28 17 L31 12 L28 7 Z"/>),
+        ~S(<rect class="fill-cool" x="46" y="4" width="8" height="48" opacity="0.5"/><path class="fill-boid" d="M22 20 L10 25 L13 20 L10 15 Z"/><path class="fill-boid" d="M30 30 L18 35 L21 30 L18 25 Z"/><path class="fill-boid" d="M20 40 L8 45 L11 40 L8 35 Z"/><path class="fill-warm" d="M40 12 L28 17 L31 12 L28 7 Z"/>),
       order: 20
     }
   end

@@ -37,7 +37,7 @@ defmodule BoidsExamples.Games.NightFold do
       shows:
         "one boid that a person controls moves a whole flock, because each sheep flees from it, and the flock is something that no sheep is (flocks/2).",
       icon:
-        ~S(<rect class="mark-cool" x="34" y="14" width="18" height="28" opacity="0.4"/><circle class="mark-ink" cx="14" cy="20" r="3.5"/><circle class="mark-ink" cx="22" cy="26" r="3.5"/><circle class="mark-ink" cx="16" cy="32" r="3.5"/><circle class="mark-cool" cx="44" cy="28" r="3.5"/><path class="mark-warm" d="M10 46 L2 50 L4 46 L2 42 Z"/>),
+        ~S(<rect class="fill-cool" x="34" y="14" width="18" height="28" opacity="0.4"/><circle class="fill-boid" cx="14" cy="20" r="3.5"/><circle class="fill-boid" cx="22" cy="26" r="3.5"/><circle class="fill-boid" cx="16" cy="32" r="3.5"/><circle class="fill-cool" cx="44" cy="28" r="3.5"/><path class="fill-warm" d="M10 46 L2 50 L4 46 L2 42 Z"/>),
       order: 60
     }
   end

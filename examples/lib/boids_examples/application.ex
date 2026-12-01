@@ -1,7 +1,9 @@
 defmodule BoidsExamples.Application do
   @moduledoc """
-  The site of boids: the pages of `priv/`, and one WebSocket for each
-  scene that a visitor sees. The server listens on `PORT` (default 4000).
+  The site of boids: the README and the pages of `docs/`
+  (`BoidsExamples.Docs`), the examples (`BoidsExamples.Showcase`), the
+  playground, and one WebSocket for each scene that a visitor sees. The
+  server listens on `PORT` (default 4000).
   """
   use Application
 
@@ -13,14 +15,24 @@ defmodule BoidsExamples.Application do
       :cowboy_router.compile([
         {:_,
          [
-           {"/", :cowboy_static, {:priv_file, :boids_examples, "index.html"}},
-           {"/showcases", BoidsExamples.Showcase, :index},
-           {"/showcases/:game", BoidsExamples.Showcase, []},
-           # The addresses of the first version of the site.
-           {"/game", BoidsExamples.Showcase, {:moved, "/showcases/rock-patrol"}},
-           {"/flight", BoidsExamples.Showcase, {:moved, "/showcases/long-flight"}},
-           {"/playground", :cowboy_static, {:priv_file, :boids_examples, "playground.html"}},
+           # Each page gets the base path of the VM (BoidsExamples.Page).
+           # The README and the pages of docs/ (BoidsExamples.Docs).
+           {"/", BoidsExamples.Docs, :home},
+           {"/docs", BoidsExamples.Docs, :index},
+           {"/docs/:page", BoidsExamples.Docs, :page},
+           # The examples: the list of the games, the playground, and a game.
+           {"/examples", BoidsExamples.Showcase, :index},
+           {"/examples/playground", BoidsExamples.Page, "playground.html"},
+           {"/examples/:game", BoidsExamples.Showcase, []},
+           # The addresses of the versions of the site before.
+           {"/showcases", BoidsExamples.Showcase, {:moved, "/examples"}},
+           {"/showcases/:game", BoidsExamples.Showcase, {:moved, "/examples/:game"}},
+           {"/playground", BoidsExamples.Showcase, {:moved, "/examples/playground"}},
+           {"/game", BoidsExamples.Showcase, {:moved, "/examples/rock-patrol"}},
+           {"/flight", BoidsExamples.Showcase, {:moved, "/examples/long-flight"}},
            {"/assets/[...]", :cowboy_static, {:priv_dir, :boids_examples, "assets"}},
+           # The icon of the site: a browser asks for it with no link to it.
+           {"/favicon.ico", :cowboy_static, {:priv_file, :boids_examples, "assets/icon.svg"}},
            {"/ws/:scene", BoidsExamples.Socket, []}
          ]}
       ])
