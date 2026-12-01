@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crab Crossing</title>
+<meta name="description" content="A game made with boids: a race of crabs across lanes of fish, in one world that all the visitors share.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Crab Crossing</h1>
+    <p class="max-w-[66ch] text-lg text-muted">A race of crabs from the beach to the rocks, across lanes of fish. All the visitors of this page are in one world: each one is a crab. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="Crabs that cross lanes of fish, from a beach to rocks"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="bg-gold"></i>You</span>
+    <span><i class="bg-plum"></i>Other players</span>
+    <span><i class="bg-fur"></i>Crabs of the computer</span>
+    <span><i class="dart bg-cool"></i>A slow school</span>
+    <span><i class="dart bg-warm"></i>A fast school</span>
+  </div>
+
+  <div class="panel data-[state=over]:border-gold data-[state=won]:border-warm" id="panel" data-state="count" aria-live="polite">
+    <p class="message" id="message">Connecting to the world of the race.</p>
+    <p class="text-md text-muted" id="where" hidden></p>
+    <p id="others" hidden><a href="https://boids.mkfifo.workers.dev/examples/crab-crossing">Race other people</a></p>
+  </div>
+
+  <div class="keys" id="keys">
+    <p>Use the arrow keys or W, A, S and D to walk. Go from the beach to the rocks. Each visitor of this page is a crab in the same race.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>One world for all the visitors</h3>
+      <p>The other games start a world for each visitor. This race is one world on the server, with 6 crabs at most. A visitor that comes during a round, or when the race is full, watches, and races in the next round. A player who is alone races 2 crabs of the computer. The world stops when its last visitor goes.</p>
+    </div>
+    <div>
+      <h3>Two streams in a narrow way</h3>
+      <p>Each lane is a stream, and the next lane goes the other way. The rule <code>contain</code>, with the box of the lane, keeps a fish in its lane. <code>alignment</code> and <code>cohesion</code> with <code>oncoming: false</code> keep a school together, and do not see the fish of the next lane, which come from the front.</p>
+    </div>
+    <div>
+      <h3>A school parts around your crab</h3>
+      <p>Each fish moves to a side of a crab that it will touch, with the rule <code>dodge</code>, and keeps its space with <code>separation</code>. So each crossing is different. A slow school looks 1.5 seconds ahead, and parts. A fast school looks only 0.3 second ahead: it hits you, and you go back to the beach.</p>
+    </div>
+    <div>
+      <h3>You are a boid</h3>
+      <p>Your crab is a <code>gen_boid</code> process. Its force is a rule of its own: a function that reads your keys. The server checks each message of your page: a key of a known kind, and at most one message for each moment.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/crab_crossing/crab_crossing.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The world of the race. On a computer and on Cloudflare Workers, the
+  // socket goes to the site of the page. On GitHub Pages, each visitor has
+  // a VM in the browser, and the page has a base path (the address of
+  // scene.js starts with it). There, the page connects to the shared world
+  // of the site on Workers, so that the visitors race each other. When
+  // that world does not answer, the page races the crabs of the computer
+  // in the VM of the browser, with a link to the site on Workers.
+  var base = document.querySelector('script[src$="/assets/scene.js"]').getAttribute("src").replace(/\/assets\/scene\.js$/, "");
+  var world = "wss://boids.mkfifo.workers.dev";
+  var remote = base !== "";
+  var misses = 0;
+  if (remote) {
+    el("where").textContent = "You race in the world of the site on Cloudflare Workers, with the visitors of the two sites.";
+    el("where").hidden = false;
+  }
+
+  // The state of the round (the key x of a moment), the lanes of the
+  // header, and the splashes of the hits.
+  var more = null;
+  var lanes = [];
+  var seen = {};
+  var splashes = [];
+  var goAt = -1e9;
+
+  function watching(x) {
+    return x.watch === "full"
+      ? "The race is full: it has 6 crabs. You watch, and you race when a place is free."
+      : "A round runs. You watch, and you race in the next round.";
+  }
+
+  function show(x) {
+    var now = performance.now();
+    if (more && more.phase === "count" && x.phase === "race") { goAt = now; }
+    more = x;
+    var text;
+    if (x.phase === "count") {
+      text = x.you ? "Round " + x.round + ". The race starts in " + x.count + ". Reach the rocks first." : watching(x);
+    } else if (x.phase === "race") {
+      if (!x.you) { text = watching(x); }
+      else if (x.hits > 0) { text = "A fast school sent you back to the beach. Hits: " + x.hits + ". Go again!"; }
+      else { text = "Go! Cross the lanes to the rocks. A slow school parts around you. A fast school sends you back."; }
+    } else {
+      text = x.won === "you" ? "You win round " + x.round + "!"
+        : x.won === "player" ? "Crab " + x.winner + " wins round " + x.round + "."
+        : x.won === "computer" ? "A crab of the computer wins round " + x.round + "."
+        : "No crab reached the rocks in time.";
+      text += " The next round starts soon.";
+    }
+    el("message").textContent = text;
+    el("panel").setAttribute("data-state", x.phase === "over" && x.won === "you" ? "won" : x.phase);
+    // A new hit: a splash at its place.
+    (x.splash || []).forEach(function (one) {
+      if (!seen[one[0]]) { seen[one[0]] = true; splashes.push({x: one[1], y: one[2], at: now}); }
+    });
+  }
+
+  // The crab: drawn from above, with its claws to the rocks (+x of the
+  // world). Its number shows over it, upright. Your crab has a ring.
+  function drawCrab(ctx, boid, s, c, now, view) {
+    var fill = c[boid.kind.color] || c.ink;
+    var walk = Math.sin(now * 0.018 + boid.number) * s * 0.18;
+    ctx.fillStyle = c.shade;
+    ctx.beginPath(); ctx.ellipse(s * 0.12, s * 0.18, s * 0.9, s * 1.15, 0, 0, 2 * Math.PI); ctx.fill();
+    // Three legs at each side.
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1.5, s * 0.13); ctx.lineCap = "round";
+    ctx.beginPath();
+    [-1, 1].forEach(function (side) {
+      for (var k = 0; k < 3; k++) {
+        var x = -s * 0.35 + k * s * 0.28, swing = (k % 2 ? walk : -walk);
+        ctx.moveTo(x, side * s * 0.55);
+        ctx.lineTo(x - s * 0.15 + swing, side * s * 0.95);
+        ctx.lineTo(x - s * 0.3 + swing, side * s * 1.15);
+      }
+    });
+    ctx.stroke();
+    // The arms and the claws, to the front.
+    ctx.lineWidth = Math.max(1.5, s * 0.16);
+    ctx.beginPath();
+    [-1, 1].forEach(function (side) { ctx.moveTo(s * 0.35, side * s * 0.4); ctx.lineTo(s * 0.8, side * s * 0.6); });
+    ctx.stroke();
+    ctx.lineCap = "butt";
+    [-1, 1].forEach(function (side) {
+      var open = 0.35 + 0.15 * Math.sin(now * 0.006 + boid.number + side);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.8, side * s * 0.6);
+      ctx.arc(s * 0.95, side * s * 0.6, s * 0.3, side * open, side * open + side * (2 * Math.PI - 2 * open), side < 0);
+      ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = c.edge; ctx.stroke();
+    });
+    // The shell, and the eyes on their stalks.
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.62, s * 0.8, 0, 0, 2 * Math.PI);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.lineWidth = 1.4; ctx.strokeStyle = c.edge; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.beginPath(); ctx.ellipse(-s * 0.1, -s * 0.25, s * 0.25, s * 0.35, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = c.ink;
+    [-1, 1].forEach(function (side) {
+      ctx.beginPath(); ctx.arc(s * 0.62, side * s * 0.22, s * 0.12, 0, 2 * Math.PI); ctx.fill();
+    });
+    if (boid.kind.name === "you") {
+      ctx.strokeStyle = fill; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.arc(0, 0, s * 1.7, 0, 2 * Math.PI); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    view.upright(0, 0, function () {
+      ctx.font = "700 " + Math.round(s * 0.95) + "px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 3; ctx.strokeStyle = c.panel; ctx.strokeText(String(boid.size), 0, -s * 1.75);
+      ctx.fillStyle = c.ink; ctx.fillText(String(boid.size), 0, -s * 1.75);
+    });
+  }
+
+  // The lanes under the boids: a line between two lanes, the line of the
+  // rocks, and arrows that move in the direction of each stream (a warm
+  // color for a fast stream). The splashes of the hits too.
+  function beneath(ctx, scale, height, c, now) {
+    var top = 0, bottom = height * scale;
+    ctx.lineWidth = 2;
+    lanes.forEach(function (lane, n) {
+      var from = lane[0] * scale, to = lane[1] * scale, mid = (from + to) / 2, dir = lane[2];
+      ctx.strokeStyle = c.edge; ctx.globalAlpha = 0.35; ctx.setLineDash([10, 10]);
+      ctx.beginPath(); ctx.moveTo(to, top); ctx.lineTo(to, bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      // The y of the canvas grows down, and the y of the world grows up.
+      var step = 150, shift = (now * (lane[3] ? 0.11 : 0.055)) % step, w = scale * 2.2;
+      ctx.strokeStyle = lane[3] ? c.warm : c.cool; ctx.globalAlpha = 0.28; ctx.lineWidth = 3;
+      for (var y = -step; y < bottom + step; y += step) {
+        var at = y - dir * shift;
+        ctx.beginPath(); ctx.moveTo(mid - w, at + dir * w); ctx.lineTo(mid, at); ctx.lineTo(mid + w, at + dir * w); ctx.stroke();
+      }
+      ctx.lineWidth = 2;
+      if (n === 0) {
+        ctx.strokeStyle = c.gold; ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.moveTo(from, top); ctx.lineTo(from, bottom); ctx.stroke();
+      }
+    });
+    if (lanes.length) {
+      var finish = lanes[lanes.length - 1][1] * scale;
+      ctx.globalAlpha = 0.7; ctx.fillStyle = c.ink;
+      for (var k = 0; k * 20 < bottom; k++) { if (k % 2 === 0) { ctx.fillRect(finish - 3, k * 20, 6, 20); } }
+    }
+    ctx.globalAlpha = 1;
+    splashes = splashes.filter(function (p) { return now - p.at < 1100; });
+    splashes.forEach(function (p) {
+      var k = Math.max(0, now - p.at) / 1100;
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = c.warm; ctx.lineWidth = scale * 0.4 * (1 - k) + 1;
+      [1, 0.6].forEach(function (part) {
+        ctx.beginPath(); ctx.arc(p.x * scale, (height - p.y) * scale, scale * (1.5 + 5 * k * part), 0, 2 * Math.PI); ctx.stroke();
+      });
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // The count over the boids: 3, 2, 1, then Go.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    if (!more || !more.you) { return; }
+    var text = more.phase === "count" ? String(more.count) : (now - goAt < 900 ? "Go!" : "");
+    if (!text) { return; }
+    view.upright(80 * scale, height * scale / 2, function () {
+      ctx.font = "700 " + Math.round(scale * 18) + "px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = scale * 0.8; ctx.strokeStyle = c.panel; ctx.strokeText(text, 0, 0);
+      ctx.fillStyle = c.ink; ctx.fillText(text, 0, 0);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  var scene = Boids.scene({
+    name: "crab-crossing", message: el("message"),
+    server: function () { return remote ? world : null; },
+    keys: {into: el("keys"), pad: true},
+    shapes: {crab: drawCrab}, beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function (header) { lanes = header.lanes || []; seen = {}; splashes = []; },
+    onMore: show,
+    onClose: function (event, opened) {
+      // The shared world does not answer: race in the VM of the browser.
+      if (remote && (!opened || event.code === 1008) && ++misses >= 2) {
+        remote = false;
+        el("where").textContent = "The world of the site on Cloudflare Workers does not answer now. You race the crabs of the computer in your browser.";
+        el("others").hidden = false;
+      }
+    },
+    onError: function (text) { el("error").textContent = text; }
+  });
+</script>
+</body>
+</html>
