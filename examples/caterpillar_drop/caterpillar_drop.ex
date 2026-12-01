@@ -42,7 +42,7 @@ defmodule BoidsExamples.Games.CaterpillarDrop do
       shows:
         "a chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit.",
       icon:
-        ~S(<circle class="fill-rock" cx="46" cy="30" r="5"/><path d="M8 10 L15 10 L22 11 L29 13 L34 19" stroke="currentColor" stroke-width="1" fill="none" opacity="0.4"/><circle class="fill-boid" cx="8" cy="10" r="3.5"/><circle class="fill-boid" cx="15" cy="10" r="3.5"/><circle class="fill-boid" cx="22" cy="11" r="3.5"/><circle class="fill-boid" cx="29" cy="13" r="3.5"/><circle class="fill-warm" cx="34" cy="20" r="4.5"/><path class="fill-cool" d="M24 28 Q28 34 24 37 Q20 34 24 28 Z"/><path class="fill-warm" d="M24 42 L31 52 L17 52 Z"/>),
+        ~S(<circle class="fill-rock" cx="46" cy="30" r="5"/><path d="M8 10 L15 10 L22 11 L29 13 L34 19" stroke="currentColor" stroke-width="1" fill="none" opacity="0.4"/><circle class="fill-boid" cx="8" cy="10" r="3.5"/><circle class="fill-boid" cx="15" cy="10" r="3.5"/><circle class="fill-boid" cx="22" cy="11" r="3.5"/><circle class="fill-boid" cx="29" cy="13" r="3.5"/><circle class="fill-boid" cx="34" cy="20" r="4.5"/><path class="fill-cool" d="M24 28 Q28 34 24 37 Q20 34 24 28 Z"/><path class="fill-warm" d="M24 42 L31 52 L17 52 Z"/>),
       order: 160
     }
   end
