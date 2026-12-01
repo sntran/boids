@@ -56,6 +56,12 @@
 //   not for the end), or while the function `stay` gives true:
 //       message: {from: element, stay: function () { return over; }}
 //
+// The socket goes to the site of the page. The option `server` (an
+// origin such as "wss://example.com", or a function that gives it or
+// null) sends it to another site: a page of GitHub Pages joins a world
+// that the visitors of the site on Workers share. `onClose(event,
+// opened)` tells the page that its socket closed, and if it was open.
+//
 // On a phone in landscape (a screen of 500 px high or less), the field
 // fills the height of the screen, with the keys at its two sides.
 //
@@ -1006,11 +1012,16 @@
       clearTimeout(timer);
       if (away || socket) { return; }
       var scheme = location.protocol === "https:" ? "wss://" : "ws://";
+      // The socket goes to the site of the page, or to the origin of
+      // `server` (a world that the visitors of two sites share).
+      var server = typeof options.server === "function" ? options.server() : options.server;
+      var opened = false;
       note("Connecting");
-      var ws = socket = new WebSocket(scheme + location.host + "/ws/" + options.name);
+      var ws = socket = new WebSocket((server || scheme + location.host) + "/ws/" + options.name);
       ws.onopen = function () {
         // The visitor left the page while the socket connected.
         if (ws !== socket) { bye(ws); return; }
+        opened = true;
         tries = 0;
         tell("");
         note("Connected");
@@ -1038,9 +1049,10 @@
           if (options.onError) { options.onError(message.error); }
         }
       };
-      ws.onclose = function () {
+      ws.onclose = function (event) {
         if (ws !== socket) { return; }
         socket = null;
+        if (options.onClose) { options.onClose(event, opened); }
         // Try again 3 times, then each 10 seconds while the page shows.
         if (tries < 3) { tries++; note("Connecting again"); later(1500 * tries); } else {
           note("No connection");
