@@ -495,12 +495,13 @@ defmodule BoidsExamples.Games.SwoopWing do
 
     @speed 34.0
     @spark 64.0
+    @sparks 2
     # A swift this near touches the ship.
     @touch 3.0
 
     @impl true
     def init(%{space: space, director: director}) do
-      state = %{space: space, director: director, keys: %{}, wait: 0, safe: Game.steps(2000)}
+      state = %{space: space, director: director, keys: %{}, wait: 0, sparks: [], safe: Game.steps(2000)}
 
       {:ok,
        %{
@@ -563,10 +564,18 @@ defmodule BoidsExamples.Games.SwoopWing do
 
     def handle_cast(_request, boid), do: {:noreply, boid}
 
+    # The ship shoots a spark each 0.28 seconds while the key is down, with
+    # 2 sparks in the sky at most: a spark that misses costs time.
     defp fire(%{pos: {x, y}, state: %{keys: %{fire: true}, wait: 0} = state} = boid) do
-      spark = %{pos: {x, y + 2.5}, vel: {0.0, @spark}, group: :sparks, hits: [:birds], radius: 2.2, life: 1500}
-      {:ok, _} = :gen_boid.start(state.space, Game.Shot, spark)
-      %{boid | state: %{state | wait: Game.steps(280)}}
+      case Enum.filter(state.sparks, &Process.alive?/1) do
+        sparks when length(sparks) < @sparks ->
+          spark = %{pos: {x, y + 2.5}, vel: {0.0, @spark}, group: :sparks, hits: [:birds], radius: 2.2, life: 1500}
+          {:ok, pid} = :gen_boid.start(state.space, Game.Shot, spark)
+          %{boid | state: %{state | wait: Game.steps(280), sparks: [pid | sparks]}}
+
+        sparks ->
+          %{boid | state: %{state | sparks: sparks}}
+      end
     end
 
     defp fire(%{state: state} = boid), do: %{boid | state: %{state | wait: max(state.wait - 1, 0)}}
@@ -973,8 +982,8 @@ defmodule BoidsExamples.Games.SwoopWing do
       # The page draws the ship, the swifts and the quills (the option
       # shapes of Boids.scene).
       %{name: "ship", shape: "skiff", color: "warm", size: 2.6},
-      %{name: "swifts", shape: "swift", color: "wool", size: 1.7},
-      %{name: "leaders", shape: "swift", color: "gold", size: 2.1},
+      %{name: "swifts", shape: "swift", color: "wool", size: 2.0},
+      %{name: "leaders", shape: "swift", color: "gold", size: 2.4},
       %{name: "sparks", shape: "spark", color: "warm", size: 0.55},
       %{name: "quills", shape: "quill", color: "plum", size: 1.1}
     ]

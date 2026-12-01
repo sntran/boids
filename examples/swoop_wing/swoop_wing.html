@@ -37,8 +37,8 @@
 
   <div class="legend" aria-label="What the colors show">
     <span><i class="dart bg-warm"></i>Your ship</span>
-    <span><i class="dart bg-wool"></i>Swifts</span>
-    <span><i class="dart bg-gold"></i>Leaders: one for each wing</span>
+    <span><i class="border border-rock bg-wool"></i>Swifts</span>
+    <span><i class="border border-rock bg-gold"></i>Leaders: one for each wing</span>
     <span><i class="bg-plum"></i>Quills: a swift throws them in a dive</span>
     <span><i class="border border-rock"></i>The places of the formation</span>
   </div>
@@ -220,8 +220,8 @@
   // The ground, and the places of the formation, under the boids.
   function beneath(ctx, scale, height, c, now, sprites, view) {
     var top = (height - 3) * scale;
-    ctx.fillStyle = c.rock; ctx.globalAlpha = 0.3; ctx.fillRect(0, top, 160 * scale, 3 * scale);
-    ctx.globalAlpha = 0.6; ctx.strokeStyle = c.rock; ctx.lineWidth = 2;
+    ctx.fillStyle = c.rock; ctx.globalAlpha = 0.5; ctx.fillRect(0, top, 160 * scale, 3 * scale);
+    ctx.globalAlpha = 0.3; ctx.strokeStyle = c.wool; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(160 * scale, top); ctx.stroke();
     ctx.globalAlpha = 1;
     if (!more) { return; }
