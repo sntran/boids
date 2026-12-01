@@ -590,21 +590,25 @@ keys, so a game needs no change.
     goes around a wall when the way around costs less, and through it
     when not. From the middle of the camp, the way to the fort goes
     around the gate of timber of the camp (with no cost, the way through
-    it is 0.4 shorter, but the timber costs 3 more than the ground), and
+    it is 0.35 shorter, but the timber costs 3 more than the ground), and
     through the gate of timber of the bailey and the palisade. The squads that go around the middle
     break the fence of timber at the edge and a gate of stone of the
     bailey.
-  - **Rock, water and the keep cost 100 in the fields, and are not
-    blocked.** On a grid of hexagons, a way of a field goes along the
-    edge between a blocked hexagon and a hexagon with a cost, and pays
-    only the cost of the ground: behind a wall of stone between rock,
-    the cost was 2.7 in place of 8.1 (`hill_fort_test.exs` checks it).
-    With no blocked hexagon in the grid of a field, each way pays the
-    walls that it crosses. No way crosses a hexagon of the cost 100: the
-    longest way around costs less. The field to a player has no limit:
-    with the cost 100 near the goal, the window of a field with a limit
-    is all the grid, and the march goes farther (a field with
-    `limit => 10` took 78,000 reductions, and with no limit 52,000).
+  - **Rock, water and the keep are blocked in the fields.** A way
+    through a gate between rock pays the cost of the gate: from out of
+    the gate of stone of the bailey, the way costs 6.66 more than from
+    behind it, the same as with rock of the cost 100
+    (`hill_fort_test.exs` checks it). Before the fix of the fields on
+    hexagons, a way went along the edge between a blocked hexagon and a
+    hexagon with a cost, and paid only the ground (2.7). Then rock,
+    water and the keep cost 100 and were not blocked, and the field to
+    a player had no limit: with the cost 100 near the goal, the window of
+    a field with a limit was all the grid (78,000 reductions, and with no
+    limit 52,000). Now the field to a player has the limit 10, the nose:
+    it takes 30,000 to 48,000 reductions (median 44,000, from 45 cells).
+    The field `fort` takes 48,000 reductions in place of 52,000, and
+    `flank` 55,000 in place of 61,000: the march does not go into the
+    blocked hexagons.
   - **A tank stops at the wall in front of it:** a cell next to its cell
     that is blocked for the tank, in the direction of its field (60
     degrees or less from it), with its center 4.5 or less from the tank,
@@ -614,13 +618,15 @@ keys, so a game needs no change.
     when the way through the broken wall, from one cell next to it to
     another one, costs less than the way of the field by more than a
     quarter of a hexagon (`Director.shorter?/4`). In the maze, where the
-    walls are costs, nearly each broken wall changes the fields: 37 of
-    the 41 walls change the field `fort`, 38 the field `flank`, and none
-    changes no field. So the director makes the changed fields at once,
-    and then at most once in 2 seconds: the walls that break in that
+    walls are costs, nearly each broken wall changes the fields: 33 of
+    the 41 walls change the field `fort`, 30 the field `flank`, and 4
+    change no field (with rock of the cost 100: 37, 38 and 0, because a
+    way through the broken wall into the rock behind it was a change).
+    So the director makes the changed fields at once, and then at most
+    once in 2 seconds: the walls that break in that
     time share one field. Until then, the old field leads through the
-    broken wall with its old cost. A field takes 52,000 to 71,000
-    reductions, about 0.8 ms on a computer.
+    broken wall with its old cost. A field takes 30,000 to 55,000
+    reductions, 0.4 to 0.7 ms on a computer.
   - **The field to a player is made again only when the player is 2
     hexagons or more from its goal, and 1.5 seconds after the last
     one,** and only for a player that a squad hunts. A squad near the
@@ -647,11 +653,16 @@ keys, so a game needs no change.
   - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
     one scheduler, a moment for the page at each tick) for 10 seconds,
     with two players that drive, turn and shoot all the time, and the 4
-    squads of the last wave in the maze: 2.91 to 3.43 million reductions
-    in 5 runs (median 3.07 million). Of these, 16 to 24 fields made
-    (0.90 to 1.37 million reductions); 4 to 8 walls broke, and each one
-    changed the 4 fields. The moments are 7.2 KB/s. The first wave with
-    one player: 1.31 to 1.74 million. Rock Patrol, measured in the same
+    squads of the last wave in the maze: 2.75 to 3.40 million reductions
+    in 5 runs (median 3.12 million). Of these, 13 to 23 fields made
+    (0.69 to 1.18 million reductions, about 52,000 for each field); 6
+    or 7 walls broke, and 14 to 25 of the 24 to 28 checks of a field
+    after a break found a change. The
+    moments are 7.1 KB/s. The first wave with one player: 1.50 to 1.61
+    million. With rock of the cost 100 and no limit, the last wave did
+    2.91 to 3.43 million (median 3.07 million, about 56,000 for each
+    field), and the first wave 1.31 to 1.74 million: the random keys of
+    the players change the work more than the fields do. Rock Patrol, measured in the same
     way, does 1.39 to 1.49 million. Before the maze (an open field with
     walls as blocks), the last wave did 2.15 to 3.02 million.
   - **The page draws the hull of a tank of the enemy in the direction of
