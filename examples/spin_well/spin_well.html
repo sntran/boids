@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spin Well</title>
+<meta name="description" content="A tube shooter made with boids: ride the rim of a deep well with a lantern, and turn it with a spinner.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Spin Well</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Your lantern rides the rim of a deep well, and shoots sparks down its lane. Flocks of beetles climb the lanes behind their leaders, and bats fly up the dark lanes. Turn the lantern with a finger that circles the well, or lay the phone flat on a table and turn it as a dial. Each thing is one Erlang process that senses, decides and acts.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A well seen from above, with a lantern on its rim and creatures that climb its lanes"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="links" type="button" aria-pressed="true">Relations</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="dart bg-gold"></i>Your lantern</span>
+    <span><i class="border border-rock bg-leaf"></i>Beetles</span>
+    <span><i class="border border-rock bg-gold"></i>Leaders: one for each flock</span>
+    <span><i class="border border-rock bg-plum"></i>Bats</span>
+    <span><i class="bg-warm"></i>A creature at the rim: it walks to your lantern</span>
+  </div>
+
+  <div class="panel data-[state=dive]:border-gold data-[state=won]:border-gold data-[state=over]:border-warm" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">The creatures come up from the deep water. Shoot them down the lane before they reach the rim.</p>
+    <button class="main" id="go" type="button" hidden>Play again</button>
+  </div>
+
+  <div class="keys items-start" id="keys">
+    <p>On a phone, move a finger in a circle around the well: the lantern goes one lane for each sixteenth of a turn, the way of your finger. Or lay the phone flat on a table and turn it. Touch and hold the field to shoot down the lane, also with a second finger while the first one turns. On a computer, use the wheel, the arrow keys, or A and D, and the space bar to shoot (Q and E turn too). A controller: the right stick turns, and A shoots. A creature that touches your lantern puts out one of its 3 flames.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>A flock climbs its lane</h3>
+      <p>The leader of a flock has the rule <code>follow</code>, with its lane as the path: from the deep water to the rim. The other beetles do not know the lane.</p>
+    </div>
+    <div>
+      <h3>The flock follows its leader</h3>
+      <p>Each other beetle of a flock has the relation <code>follows</code> to the leader, and the rule <code>leader</code> with the target <code>{related, follows}</code>. The lines show the relations.</p>
+    </div>
+    <div>
+      <h3>A leader jumps out of the light</h3>
+      <p>A leader reads the row of your lantern from the world. When the lantern stands over its lane, the leader jumps to the next lane, and its flock follows it there. Then it waits some seconds before the next jump.</p>
+    </div>
+    <div>
+      <h3>A flock gets a new leader</h3>
+      <p>A spark that hits a leader stops its process. The beetle of the flock that is nearest to the rim is the new leader: the game removes the old relations with <code>boids:unrelate/4</code>, and makes new ones with <code>boids:relate/4</code>.</p>
+    </div>
+    <div>
+      <h3>Bats flow to the dark lanes</h3>
+      <p>A bat has the rule <code>flow</code> with a field that is a function of a point: up to the rim, and away from the lane of your lantern. When the lantern changes its lane, each bat makes its field again. With <code>separation</code>, the swarm parts around the light.</p>
+    </div>
+    <div>
+      <h3>At the rim, a creature walks to you</h3>
+      <p>A beetle or a bat at the rim gets the rule <code>follow</code> again, with the rim as the path: the short way around to your lantern. Shoot it when it comes into your lane. A creature at the rim gives two times more points.</p>
+    </div>
+    <div>
+      <h3>The spinner</h3>
+      <p>The page sends the angle that you turned: a finger that circles the well, the phone flat as a dial, the wheel or a controller. The game moves the lantern one lane for each sixteenth of a turn. A beetle gives 50 points, a leader 150 and a bat 80.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/spin_well/spin_well.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The header of the scene (the wells), the last data of the server for
+  // the page (the state of the game, the lane of the lantern and the last
+  // events), the number of the last event that the page drew (-1 before
+  // the first moment of a scene), and the effects that the page draws now.
+  var head = null;
+  var more = null;
+  var seen = -1;
+  var effects = [];
+  var names = { ring: "the ring", star: "the star", square: "the square" };
+
+  function show(x) {
+    more = x;
+    var text;
+    el("panel").setAttribute("data-state", x.state);
+    if (x.state === "play") {
+      text = "Well " + x.level + " of " + x.levels + ": " + x.name + ". Shoot the creatures down the lanes before they reach the rim. A beetle with a gold shell leads its flock.";
+    } else if (x.state === "dive") {
+      text = "The well is clear. Your lantern dives to the next well: " + (names[x.next] || "the next shape") + ".";
+    } else if (x.state === "won") {
+      text = "All " + x.levels + " wells are clear, with " + x.score + " points. You win!";
+    } else {
+      text = "The last flame of your lantern is out. Your score is " + x.score + ".";
+    }
+    if (el("message").textContent !== text) { el("message").textContent = text; }
+    el("go").hidden = x.state !== "won" && x.state !== "over";
+
+    // The new events. The events of the first moment are old: the page
+    // does not draw them.
+    var now = performance.now();
+    x.events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen) { return; }
+      if (seen >= 0) { effects.push({kind: e[1], x: e[2], y: e[3], points: e[4], leader: e[5] === 1, at: now, turn: Math.random() * 6.283}); }
+      seen = e[0];
+    });
+    if (seen < 0) { seen = 0; }
+  }
+
+  // --- The well --------------------------------------------------------
+
+  // A point of the well on the canvas: at the part `part` of the way from
+  // the middle to the corner `k` of the rim, with the zoom of a dive.
+  function corner(rim, k, part, zoom, scale, height) {
+    var p = rim[((k % 16) + 16) % 16], cx = head.center[0], cy = head.center[1];
+    return [(cx + (p[0] - cx) * part * zoom) * scale, (height - (cy + (p[1] - cy) * part * zoom)) * scale];
+  }
+
+  function ring(ctx, rim, part, zoom, scale, height) {
+    ctx.beginPath();
+    for (var k = 0; k < 16; k++) { var p = corner(rim, k, part, zoom, scale, height); ctx.lineTo(p[0], p[1]); }
+    ctx.closePath();
+  }
+
+  // The well of a shape: the stones of the rim, the wall that goes down
+  // to the deep water, the grooves of the lanes, and the water.
+  function well(ctx, shape, zoom, alpha, scale, height, c, now) {
+    var rim = head.wells[shape];
+    if (!rim) { return; }
+    var deep = head.deep, cx = head.center[0] * scale, cy = (height - head.center[1]) * scale, k;
+    ctx.globalAlpha = alpha;
+    // The stones of the rim, with their joints.
+    ring(ctx, rim, 1.14, zoom, scale, height);
+    ctx.fillStyle = c.rock; ctx.fill();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, scale * 0.25); ctx.stroke();
+    for (k = 0; k < 32; k++) {
+      var a = corner(rim, Math.floor(k / 2), 1, zoom, scale, height), b = corner(rim, Math.floor(k / 2) + 1, 1, zoom, scale, height);
+      var t = k % 2 === 0 ? 0.25 : 0.75, x = a[0] + (b[0] - a[0]) * t - cx, y = a[1] + (b[1] - a[1]) * t - cy;
+      ctx.beginPath(); ctx.moveTo(cx + x, cy + y); ctx.lineTo(cx + x * 1.14, cy + y * 1.14); ctx.stroke();
+    }
+    // The wall: dark at the deep water.
+    var r = scale * 44 * zoom, g = ctx.createRadialGradient(cx, cy, r * deep, cx, cy, r);
+    g.addColorStop(0, c.night); g.addColorStop(1, c.rock);
+    ring(ctx, rim, 1, zoom, scale, height);
+    ctx.fillStyle = c.night; ctx.fill();
+    ctx.globalAlpha = alpha * 0.45; ctx.fillStyle = g; ctx.fill();
+    // Each second lane is a little darker: the wall has grooves.
+    ctx.fillStyle = c.edge; ctx.globalAlpha = alpha * 0.5;
+    for (k = 0; k < 16; k += 2) { lane(ctx, rim, k, zoom, scale, height); ctx.fill(); }
+    // The lines between the lanes, and the rings of the depth.
+    ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, scale * 0.15); ctx.globalAlpha = alpha * 0.18;
+    for (k = 0; k < 16; k++) {
+      var d = corner(rim, k, deep, zoom, scale, height), e = corner(rim, k, 1, zoom, scale, height);
+      ctx.beginPath(); ctx.moveTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.stroke();
+    }
+    ctx.globalAlpha = alpha * 0.08;
+    [0.4, 0.6, 0.8].forEach(function (part) { ring(ctx, rim, part, zoom, scale, height); ctx.stroke(); });
+    // The deep water, with a ripple.
+    ring(ctx, rim, deep, zoom, scale, height);
+    ctx.globalAlpha = alpha * 0.55; ctx.fillStyle = c.water; ctx.fill();
+    var wave = (now % 2400) / 2400;
+    ring(ctx, rim, deep * (0.3 + 0.7 * wave), zoom, scale, height);
+    ctx.globalAlpha = alpha * 0.5 * (1 - wave); ctx.strokeStyle = c.wool; ctx.stroke();
+    // The edge of the rim.
+    ring(ctx, rim, 1, zoom, scale, height);
+    ctx.globalAlpha = alpha * 0.6; ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, scale * 0.3); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // The shape of a lane: between the corners k and k + 1, from the deep
+  // water to the rim.
+  function lane(ctx, rim, k, zoom, scale, height) {
+    var deep = head.deep, points = [corner(rim, k, deep, zoom, scale, height), corner(rim, k + 1, deep, zoom, scale, height),
+      corner(rim, k + 1, 1, zoom, scale, height), corner(rim, k, 1, zoom, scale, height)];
+    ctx.beginPath();
+    points.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
+    ctx.closePath();
+    return points;
+  }
+
+  // The light of the lantern down its lane: bright at the rim.
+  function light(ctx, shape, k, scale, height, c, now) {
+    var rim = head.wells[shape];
+    if (!rim) { return; }
+    var p = lane(ctx, rim, k, 1, scale, height);
+    var top = [(p[2][0] + p[3][0]) / 2, (p[2][1] + p[3][1]) / 2], bottom = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2];
+    var g = ctx.createLinearGradient(top[0], top[1], bottom[0], bottom[1]);
+    g.addColorStop(0, c.gold); g.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = g; ctx.globalAlpha = 0.32 + 0.05 * Math.sin(now * 0.012); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // The well, under the boids. In a dive, the well grows and goes, and
+  // the next well comes up from the deep water.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    if (!head || !more) { return; }
+    if (more.state === "dive") {
+      var part = more.dive;
+      if (more.next) { well(ctx, more.next, 0.15 + 0.85 * part * part, Math.min(1, part * 1.5), scale, height, c, now); }
+      well(ctx, more.shape, 1 + 3 * part * part, 1 - part, scale, height, c, now);
+      return;
+    }
+    well(ctx, more.shape, 1, 1, scale, height, c, now);
+    if (more.state === "play") { light(ctx, more.shape, more.lane, scale, height, c, now); }
+  }
+
+  // --- The lantern and the creatures -------------------------------------
+
+  // The lantern, seen from above, with its glass to the middle of the
+  // well. Its size is 0 when its flames are out, 2 while it is safe (it
+  // blinks), and 3 in a dive.
+  function drawLantern(ctx, boid, s, c, now) {
+    var out = boid.size === 0, flicker = 0.85 + 0.15 * Math.sin(now * 0.03);
+    if (boid.size === 2 && Math.floor(now / 120) % 2 === 1) { ctx.globalAlpha = 0.35; }
+    if (!out) {
+      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 2.6 * flicker);
+      g.addColorStop(0, "rgba(255, 214, 120, 0.6)"); g.addColorStop(1, "rgba(255, 214, 120, 0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, s * 2.6 * flicker, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.rotate(-boid.angle);
+    // The cap, the four posts and the glass.
+    ctx.fillStyle = out ? c.rock : c.fur; ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07);
+    ctx.beginPath(); ctx.rect(-s * 0.75, -s * 0.75, s * 1.5, s * 1.5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = out ? c.shade : "#fff1c2";
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.55, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = out ? c.edge : c.gold;
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) { ctx.beginPath(); ctx.arc(q[0] * s * 0.62, q[1] * s * 0.62, s * 0.18, 0, 2 * Math.PI); ctx.fill(); });
+    // The flame, and the handle at the back.
+    if (!out) {
+      ctx.fillStyle = c.warm; ctx.beginPath(); ctx.ellipse(s * 0.05, 0, s * 0.3 * flicker, s * 0.18, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = c.gold; ctx.beginPath(); ctx.ellipse(s * 0.1, 0, s * 0.15 * flicker, s * 0.09, 0, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.strokeStyle = out ? c.edge : c.fur; ctx.lineWidth = Math.max(1, s * 0.12);
+    ctx.beginPath(); ctx.arc(-s * 0.75, 0, s * 0.45, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // A glow under a creature at the rim: it comes to the lantern.
+  function danger(ctx, s, c, now) {
+    var pulse = 0.6 + 0.4 * Math.sin(now * 0.012);
+    ctx.globalAlpha = 0.5 * pulse; ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(1.5, s * 0.18);
+    ctx.beginPath(); ctx.arc(0, 0, s * 1.35, 0, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // A beetle, seen from above, with its head to its way: six legs, a
+  // shell of two halves and two feelers. A leader has a gold shell with a
+  // mark. Its size is 1 at the rim.
+  function drawCrawler(ctx, boid, s, c, now) {
+    var leader = boid.kind.name === "leaders", p = (boid.number % 89) / 89 * 2 * Math.PI;
+    if (boid.size === 1) { danger(ctx, s, c, now); }
+    ctx.rotate(-boid.angle);
+    var step = Math.sin(now * 0.03 + p) * s * 0.16, shell = leader ? c.gold : c.leaf;
+    ctx.strokeStyle = c.wool; ctx.globalAlpha = 0.75; ctx.lineWidth = Math.max(1, s * 0.08);
+    ctx.beginPath();
+    [-0.35, 0, 0.35].forEach(function (x, n) {
+      var swing = (n % 2 === 0 ? 1 : -1) * step;
+      ctx.moveTo(x * s, -s * 0.3); ctx.lineTo(x * s + swing, -s * 0.78);
+      ctx.moveTo(x * s, s * 0.3); ctx.lineTo(x * s - swing, s * 0.78);
+    });
+    ctx.moveTo(s * 0.7, -s * 0.1); ctx.lineTo(s * 1.05, -s * 0.38);
+    ctx.moveTo(s * 0.7, s * 0.1); ctx.lineTo(s * 1.05, s * 0.38);
+    ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = c.ink; ctx.beginPath(); ctx.ellipse(s * 0.62, 0, s * 0.2, s * 0.22, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = shell; ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06);
+    ctx.beginPath(); ctx.ellipse(-s * 0.08, 0, s * 0.62, s * 0.46, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s * 0.45, 0); ctx.lineTo(-s * 0.7, 0); ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.22, s * 0.25, s * 0.08, -0.2, 0, 2 * Math.PI); ctx.fill();
+    if (leader) {
+      ctx.fillStyle = c.warm;
+      ctx.beginPath(); ctx.moveTo(s * 0.32, 0); ctx.lineTo(s * 0.05, s * 0.18); ctx.lineTo(-s * 0.2, 0); ctx.lineTo(s * 0.05, -s * 0.18); ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // A bat, seen from above, with its head to its way: two wings that beat,
+  // with a pale edge so that it shows in the dark of the well. Its size is
+  // 1 at the rim.
+  function drawBat(ctx, boid, s, c, now) {
+    var p = (boid.number % 97) / 97 * 2 * Math.PI, beat = 0.55 + 0.45 * Math.sin(now * 0.035 + p);
+    if (boid.size === 1) { danger(ctx, s, c, now); }
+    ctx.rotate(-boid.angle);
+    ctx.fillStyle = c.plum; ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, s * 0.06);
+    [-1, 1].forEach(function (side) {
+      var span = side * s * (0.45 + 0.85 * beat);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.2, side * s * 0.12);
+      ctx.quadraticCurveTo(s * 0.5, span * 0.7, s * 0.05, span);
+      ctx.quadraticCurveTo(-s * 0.05, span * 0.72, -s * 0.22, span * 0.82);
+      ctx.quadraticCurveTo(-s * 0.25, span * 0.5, -s * 0.48, span * 0.5);
+      ctx.quadraticCurveTo(-s * 0.35, span * 0.25, -s * 0.3, side * s * 0.1);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.42, s * 0.2, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    [-1, 1].forEach(function (side) {
+      ctx.beginPath(); ctx.moveTo(s * 0.3, side * s * 0.05); ctx.lineTo(s * 0.62, side * s * 0.18); ctx.lineTo(s * 0.38, side * s * 0.16); ctx.closePath(); ctx.fill();
+    });
+  }
+
+  // --- The effects of the events -----------------------------------------
+
+  // A text over the field, upright on a phone, that goes up and fades.
+  function label(ctx, view, x, y, text, color, alpha, size, rise) {
+    view.upright(x, y, function () {
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font = "600 " + Math.round(size) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.75)"; ctx.strokeText(text, 0, -rise);
+      ctx.fillStyle = color; ctx.fillText(text, 0, -rise);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function circle(ctx, x, y, r, color, alpha, width) {
+    ctx.globalAlpha = Math.max(0, alpha); ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Over the boids: the pieces and the points of a creature that falls,
+  // the flash of a flame that goes out, the ring of a new leader, and the
+  // text of a dive.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    effects = effects.filter(function (e) { return now - e.at < 1500; });
+    effects.forEach(function (e) {
+      var t = Math.max(0, now - e.at), k = Math.min(1, t / 800), x = e.x * scale, y = (height - e.y) * scale;
+      if (e.kind === "pop") {
+        if (k < 1) {
+          ctx.globalAlpha = 1 - k; ctx.fillStyle = e.leader ? c.gold : c.wool;
+          for (var i = 0; i < 6; i++) {
+            var a = e.turn + i * 1.05, d = scale * (0.8 + 4 * k);
+            ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, scale * 0.35 * (1 - k * 0.5), 0, 2 * Math.PI); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (e.points > 0) { label(ctx, view, x, y, "+" + e.points, e.leader ? c.gold : c.wool, 1.4 - t / 1000, scale * 2.8, scale * 3 * t / 1500); }
+      } else if (e.kind === "burn") {
+        if (t < 500) {
+          var r = scale * 9 * Math.min(1, t / 120), g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, "rgba(255, 246, 216, " + (1 - t / 500) + ")"); g.addColorStop(1, "rgba(255, 93, 134, 0)");
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+        }
+        circle(ctx, x, y, scale * (2 + 12 * k), c.warm, 1 - k, scale * 0.6);
+        label(ctx, view, x, y, "A flame is out", c.warm, 1.5 - t / 1000, scale * 2.6, scale * 4);
+      } else if (e.kind === "lead") {
+        circle(ctx, x, y, scale * (2 + 6 * (1 - k)), c.gold, 1 - k * 0.8, scale * 0.35);
+        label(ctx, view, x, y, "New leader", c.gold, 1.4 - t / 1000, scale * 2.4, scale * 3.5);
+      } else if (e.kind === "dive") {
+        label(ctx, view, head ? head.center[0] * scale : x, head ? (height - head.center[1]) * scale : y, "Dive!", c.gold, 1.5 - t / 1000, scale * 5, -scale * 2 * t / 1500);
+      }
+    });
+  }
+
+  // --- The controls --------------------------------------------------------
+
+  // The fingers on the field (by their ids), and how far the first finger
+  // of a touch turned the spinner. The finger that turns does not shoot;
+  // a finger that stays, and a second finger, shoot.
+  var fingers = {};
+  // The angle that the person turned, and the heading and the spin of the
+  // last moment.
+  var dial = 0, lastHeading = null, lastSpin = null;
+
+  var scene = Boids.scene({
+    name: "spin-well", message: el("message"),
+    keys: {
+      into: el("keys"),
+      actions: [
+        {key: "ccw", label: "Counter-clockwise", codes: ["ArrowLeft", "KeyA"], phone: false},
+        {key: "cw", label: "Clockwise", codes: ["ArrowRight", "KeyD"], phone: false},
+        {key: "fire", label: "Shoot", codes: ["Space", "KeyK"], phone: false}
+      ],
+      mirror: [el("go")]
+    },
+    sense: {
+      use: {spin: "turn the lantern around the rim", heading: "turn the lantern around the rim", hold: "shoot down the lane", press: false},
+      // The page reads each finger with press, and no key gives a press.
+      codes: {press: {left: [], right: []}},
+      on: {
+        press: function (press) {
+          if (press.down) {
+            fingers[press.id] = {spinner: Object.keys(fingers).length === 0, turned: 0};
+            scene.sense.post({shot: 1});
+          } else {
+            delete fingers[press.id];
+          }
+        },
+        spin: function (spin) {
+          Object.keys(fingers).forEach(function (id) { if (fingers[id].spinner) { fingers[id].turned += Math.abs(spin.change); } });
+        }
+      },
+      // At each moment: the angle that the person turned, and the fire.
+      // While a finger touches the field, the heading of the phone does
+      // not count; a jump of the heading (one radian in one moment) is a
+      // fault of the sensor, and does not count.
+      send: function (sense) {
+        var count = Object.keys(fingers).length;
+        if (lastHeading !== null) {
+          var turned = sense.heading - lastHeading;
+          if (count === 0 && Math.abs(turned) < 1) { dial += turned; }
+        }
+        if (lastSpin !== null) { dial += sense.spin - lastSpin; }
+        lastHeading = sense.heading;
+        lastSpin = sense.spin;
+        var fire = count >= 2 || Object.keys(fingers).some(function (id) { return !fingers[id].spinner || fingers[id].turned < 0.15; });
+        return {dial: Math.round(dial * 100) / 100, fire: fire};
+      }
+    },
+    shapes: {lantern: drawLantern, crawler: drawCrawler, bat: drawBat}, beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function (header) { head = header; more = null; seen = -1; effects = []; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("links"), scene.links);
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+</script>
+</body>
+</html>
