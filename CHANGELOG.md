@@ -334,6 +334,8 @@ loads as before.
     `evade` after a berry.
   - Caterpillar Drop: a chain shooter, where a hit splits a chain of segments, and
     the segment behind the hit becomes a head.
+  - Swoop Wing: a formation shooter. Wings of swifts dive behind their leaders, and a
+    wing that loses its leader scatters, then gets a new leader.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of

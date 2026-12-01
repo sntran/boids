@@ -3,6 +3,7 @@
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
 16 games in `/examples`, and a playground. The site runs at
+15 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -43,6 +44,7 @@ a part of the library: the Hex package does not have them.
 | [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
 | [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
+| [Swoop Wing](swoop_wing/swoop_wing.ex) | Move your ship along the ground and shoot at the sky. Wings of swifts fly in and take their places in a formation, then a wing dives at you behind its leader. Shoot a leader, and its wing scatters until a new leader takes it. | The rule follow along a curved path, arrive at a place that moves, pursue of a boid, the rule leader with the target {related, follows}, separation and flee, and relations that change while the game runs (a new leader for a wing). |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -476,6 +478,18 @@ merge to `main` deploys the site.
   keep a chain tight with a step of 50 ms and of 100 ms: with a larger
   ratio of the speed to the slow radius, a chain swings with a step of
   100 ms.
+- Swoop Wing is the example for relations that change while the game
+  runs: [`swoop_wing.ex`](swoop_wing/swoop_wing.ex). The mode of a swift
+  gives its rules: `follow` along the path of its wing, `arrive` at its
+  place, `pursue` of the ship (the leader of a dive), `leader` with the
+  target `{related, follows}` (the swifts that dive with it), and `flee`
+  with `separation` when the leader falls. The place of a swift moves
+  with the formation, so the swift gives `arrive` a new target at each
+  step. When a leader falls, the director of the game removes the
+  relations of its wing and makes new ones to a new leader. On the
+  settings of Workers (`BOIDS_TICK=100`), the largest wave (36 swifts,
+  48 boids at most) used about 375,000 reductions in a second on a
+  computer, about the same for each boid as Rock Patrol.
 
 ## The limit of the scenes
 
