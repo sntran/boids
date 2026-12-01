@@ -1,15 +1,17 @@
 defmodule BoidsExamples.Games.HillFortTest do
-  # Hill Fort: the battlefield, the controls of one and of two players, a
-  # wall that breaks, the squads (a leader and a relation, a squad that
-  # forms again, a squad that goes around, a squad that hunts), a win and
-  # a loss, with measurements. The tests use the option manual: the boids
+  # Hill Fort: the maze, the controls of one and of two players, a wall
+  # that breaks, the costs of the walls in the fields (a squad that breaks
+  # through, a squad that goes around, a tank that shoots the wall in
+  # front of it, no squad that stays stuck), the squads (a leader and a
+  # relation, a squad that forms again, a squad that hunts), a win and a
+  # loss, with measurements. The tests use the option manual: the boids
   # move only with Director.advance/2, in steps of 0.1 second.
   use ExUnit.Case, async: false
   alias BoidsExamples.Games.HillFort
   alias BoidsExamples.Games.HillFort.Director
 
-  @keep {2, 8}
-  @places %{1 => {4, 10}, 2 => {4, 6}}
+  @keep {1, 8}
+  @places %{1 => {3, 10}, 2 => {3, 6}}
 
   # Start a scene in a process of its own. The scene stops with that
   # process. With no other option, no squad comes for 60 seconds.
@@ -61,7 +63,14 @@ defmodule BoidsExamples.Games.HillFortTest do
     |> elem(1)
   end
 
-  test "the battlefield has the keep in its palisade, a river with three fords, and the places of the tanks" do
+  # A cell with walls on two opposite sides is a way of one hexagon: the
+  # open cells next to it make two groups or more around it.
+  defp narrow?(grid, cell) do
+    ring = for near <- HillFort.neighbors(cell), do: not :boids_grid.blocked(grid, near)
+    Enum.count(Enum.zip(ring, tl(ring) ++ [hd(ring)]), fn {a, b} -> not a and b end) >= 2
+  end
+
+  test "the maze has ways of two hexagons or more, the keep behind timber, a river with three fords, and the places" do
     rows = HillFort.map()
     {cols, height} = HillFort.size()
     assert length(rows) == height and Enum.all?(rows, &(String.length(&1) == cols))
@@ -74,21 +83,36 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert_in_delta width, 159.0, 0.01
     assert_in_delta width / h, 16 / 9, 0.02
 
-    # The ring around the keep is walls; each open cell is one battlefield.
+    # A dense maze: about a third of the hexagons are rock, walls or water.
+    count = fn chars -> length(HillFort.cells(rows, chars)) end
+    assert count.(["#"]) == 67 and count.(["t"]) == 25 and count.(["s"]) == 16 and count.(["~"]) == 20
+    assert count.(["#", "t", "s", "~", "K"]) / (cols * height) > 0.28
+
+    # No way of one hexagon: a tank that steers freely sticks in it.
     grid = HillFort.grid(rows)
-    assert Enum.all?(HillFort.around(@keep, 1) -- [@keep], &:boids_grid.blocked(grid, &1))
     open = for i <- 0..(cols - 1), j <- 0..(height - 1), not :boids_grid.blocked(grid, {i, j}), do: {i, j}
-    assert MapSet.size(reach(grid, @places[1])) == length(open)
+    assert Enum.filter(open, &narrow?(grid, &1)) == []
+
+    # The keep: rock behind it, and a palisade of timber in front of it.
+    palisade = HillFort.neighbors(@keep) |> Enum.filter(&(&1 in HillFort.cells(rows, ["t"])))
+    assert length(palisade) == 3
+    assert HillFort.goals(rows, @keep) |> Enum.sort() == Enum.sort(palisade)
+
+    # Each open cell is in one maze when the walls break; rock and water
+    # never break.
+    hard = :boids_grid.set_cost(HillFort.cost_grid(rows), HillFort.cells(rows, ["#", "~", "K"]), :blocked)
+    assert MapSet.subset?(MapSet.new(open), reach(hard, {24, 8}))
 
     # The river: only three fords join its two banks.
-    river = HillFort.cells(rows, ["~"]) |> Enum.filter(fn {i, _j} -> i in 12..13 end)
-    fords = for j <- 0..(height - 1), {12, j} not in river, do: j
-    assert fords == [2, 8, 14]
+    river = HillFort.cells(rows, ["~"]) |> Enum.filter(fn {i, _j} -> i == 12 end)
+    assert for(j <- 0..(height - 1), {12, j} not in river, do: j) == [0, 1, 7, 8, 9, 15, 16]
 
-    # The grid of the shots has the walls, and not the water.
+    # The grid of the shots has the walls and the rock, and not the water.
     shots = HillFort.shot_grid(rows)
     refute :boids_grid.blocked(shots, {12, 5})
-    assert :boids_grid.blocked(shots, {7, 8}) and :boids_grid.blocked(grid, {12, 5})
+
+    assert :boids_grid.blocked(shots, {8, 7}) and :boids_grid.blocked(shots, {6, 2}) and
+             :boids_grid.blocked(grid, {12, 5})
 
     # The centers of the page are the centers of the library.
     for cell <- [{0, 0}, {3, 1}, {25, 16}, {12, 7}] do
@@ -99,32 +123,39 @@ defmodule BoidsExamples.Games.HillFortTest do
     end
   end
 
-  test "a battle starts with the tank of player 1 at its place, the fort, the waves, and the fields to the fort" do
-    scene = start(%{})
-    %{pos: pos, data: data} = tank(scene, 1)
-    assert :boids_grid.cell(state(scene).grid, pos) == @places[1]
-    assert data.armor == 2
-    assert enemies(scene) == []
+  # In the fields of the enemy a wall is a cost: the time to break it.
+  # Rock, water and the keep cost 100, and are never on a way.
+  test "in the fields of the enemy, a wall of timber costs 4, a wall of stone 7, and rock 100" do
+    rows = HillFort.map()
+    costs = HillFort.cost_grid(rows)
+    assert :boids_grid.cost(costs, {8, 7}) == 4.0 and :boids_grid.cost(costs, {9, 5}) == 7.0
+    assert :boids_grid.cost(costs, {6, 2}) == 100.0 and :boids_grid.cost(costs, {12, 5}) == 100.0
+    assert :boids_grid.cost(costs, {10, 7}) == 1.0
+    # No cell of the grid of a field is blocked.
+    {cols, height} = HillFort.size()
+    refute Enum.any?(for(i <- 0..(cols - 1), j <- 0..(height - 1), do: {i, j}), &:boids_grid.blocked(costs, &1))
 
-    status = Director.status(scene.director)
-    assert Enum.map(status.r, &hd/1) == ["Wave", "Fort", "Tanks", "Enemy", "Fields"]
-    assert status.x.phase == :play and status.x.wave == 1 and status.x.waves == 5
-    assert status.x.fort == HillFort.fort_hits() and status.x.tanks == [3, -1]
-    # The two fields that do not move: to the fort, and around the middle.
-    assert status.x.made == 2 and Enum.sort(Map.keys(state(scene).fields)) == [:flank, :fort]
-    assert byte_size(status.x.walls) == length(HillFort.cells(HillFort.map(), ["t", "s"]))
-    assert status.x.walls =~ ~r/^2+$/
-    assert IO.iodata_to_binary(:json.encode(status))
+    # The gate of stone of the bailey, between rock: the way from out of
+    # the bailey (3, 3) pays its cost, and costs 7 more than the way from
+    # the cell behind the gate (3, 5), or more. With rock as a block, a way
+    # of a field on hexagons goes along the edge between the rock and the
+    # stone, and pays only the ground.
+    field = :boids_field.new(costs, HillFort.goals(rows, @keep))
+    out = :boids_field.distance(field, HillFort.center({3, 3}))
+    inside = :boids_field.distance(field, HillFort.center({3, 5}))
+    assert out - inside > 6.0
 
-    header = BoidsExamples.Scene.header(scene)
-    assert header.ground == "grass" and header.size == [26, 17] and header.keep == [2, 8]
-    assert length(header.walls) == byte_size(status.x.walls) and length(header.kinds) == 9
-    assert List.last(hd(header.walls)) in ["t", "s"]
-    assert IO.iodata_to_binary(:json.encode(header))
+    blocked = :boids_grid.set_cost(costs, HillFort.cells(rows, ["#", "~", "K"]), :blocked)
+    leak = :boids_field.new(blocked, HillFort.goals(rows, @keep))
+
+    assert :boids_field.distance(leak, HillFort.center({3, 3})) - :boids_field.distance(leak, HillFort.center({3, 5})) <
+             2.0
   end
 
   test "the keys of player 1 turn the tank, move it forward and back, and shoot shells" do
     scene = start(%{})
+    # The middle ford: room on each side.
+    put(scene, 1, {10, 8}, 0.0)
     {x0, y0} = tank(scene, 1).pos
 
     # Forward: in the direction of the tank (0, along +x).
@@ -166,7 +197,10 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert Director.status(scene.director).x.tanks == [3, 3]
     assert ["Tanks", "3 + 3"] in Director.status(scene.director).r
 
-    # Player 2 goes forward, and player 1 stays.
+    # Player 2 goes forward in the middle of the maze, and player 1 stays.
+    put(scene, 1, {10, 8}, 0.0)
+    put(scene, 2, {9, 7}, 0.0)
+    keys(scene, ["forward2"])
     {a, _} = tank(scene, 1).pos
     {b, _} = tank(scene, 2).pos
     advance(scene, 1.0)
@@ -180,6 +214,14 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert tank(scene, 1).data.heading > 1.0 and tank(scene, 2).data.heading == 0.0
     assert shells(scene, {:player, 2}) != [] and shells(scene, {:player, 1}) == []
 
+    # A shell of a player hits only the enemy: the other player is in its way.
+    put(scene, 1, {10, 8}, 0.0)
+    put(scene, 2, {13, 8}, 0.0)
+    keys(scene, ["fire"])
+    advance(scene, 0.5)
+    keys(scene, [])
+    assert tank(scene, 2).data.armor == 3
+
     # A battle again with two players has two tanks.
     scene2 = start(%{players: 2})
     assert tank(scene2, 1) != nil and tank(scene2, 2) != nil
@@ -189,7 +231,7 @@ defmodule BoidsExamples.Games.HillFortTest do
     scene = start(%{})
     grid = state(scene).grid
     # The bank of the river, the tank in the direction of the water.
-    put(scene, 1, {11, 5}, 0.0)
+    put(scene, 1, {10, 6}, 0.0)
     keys(scene, ["forward", "fire"])
 
     {inside, over} =
@@ -202,55 +244,51 @@ defmodule BoidsExamples.Games.HillFortTest do
 
     assert inside == 0
     assert over > 0
-    # The tank slides along the edge of the water, and stays on its bank.
     {x, _y} = tank(scene, 1).pos
-    assert x < elem(HillFort.center({12, 5}), 0)
+    assert x < elem(HillFort.center({12, 6}), 0)
   end
 
-  test "a shell breaks a wall of timber: a new grid of the same name, and a way that opens" do
+  test "a shell of a player breaks a wall of timber: a new grid of the same name, and a way that opens" do
     scene = start(%{})
-    wall = {7, 8}
+    wall = {8, 7}
     assert {:ok, land} = :boids.grid(scene.space, :land)
     assert :boids_grid.blocked(land, wall)
     fort = state(scene).fields.fort
-    behind = HillFort.center({8, 8})
+    behind = HillFort.center({9, 7})
     before = :boids_field.distance(fort, behind)
-    {dx, dy} = :boids_field.direction(fort, behind)
-    # The way goes around the wall.
-    assert abs(:math.atan2(dy, dx)) < 2.8
 
     # The tank at the wall, and one shell.
-    put(scene, 1, {5, 8}, 0.0)
+    put(scene, 1, {10, 7}, :math.pi())
     keys(scene, ["fire"])
     advance(scene, 0.1)
     keys(scene, [])
     assert until(scene, 2.0, fn -> not Map.has_key?(state(scene).walls, wall) end)
 
-    # The two grids of the world have the new open cell.
+    # The two grids of the world have the new open cell, and the grid of
+    # the fields its cost of the ground.
     {:ok, land} = :boids.grid(scene.space, :land)
     {:ok, shots} = :boids.grid(scene.space, :shots)
     refute :boids_grid.blocked(land, wall) or :boids_grid.blocked(shots, wall)
+    assert :boids_grid.cost(state(scene).costs, wall) == 1.0
     status = Director.status(scene.director)
     assert String.at(status.x.walls, Enum.find_index(state(scene).order, &(&1 == wall))) == "0"
-    assert status.x.broken == 1
+    assert status.x.broken == 1 and state(scene).breached == 0
 
-    # A shorter way to the fort, straight through the cell of the wall.
+    # A cheaper way to the fort, through the cell of the wall.
     later = :boids_field.distance(state(scene).fields.fort, behind)
-    assert later < before
-    {dx, dy} = :boids_field.direction(state(scene).fields.fort, behind)
-    assert abs(:math.atan2(dy, dx)) > 3.0
+    assert later < before - 2.0
 
     # The tank drives through the cell of the wall.
     keys(scene, ["forward"])
     advance(scene, 1.5)
-    assert elem(tank(scene, 1).pos, 0) > elem(HillFort.center(wall), 0)
+    assert elem(tank(scene, 1).pos, 0) < elem(HillFort.center(wall), 0)
   end
 
-  test "a wall of stone cracks at the first hit, and breaks at the second" do
+  test "a wall of stone cracks at the first hit, and breaks at the second; rock does not break" do
     scene = start(%{})
-    wall = {9, 7}
+    wall = {17, 7}
     index = Enum.find_index(state(scene).order, &(&1 == wall))
-    put(scene, 1, {7, 7}, 0.0)
+    put(scene, 1, {15, 7}, 0.0)
     keys(scene, ["fire"])
     advance(scene, 0.1)
     keys(scene, [])
@@ -266,39 +304,210 @@ defmodule BoidsExamples.Games.HillFortTest do
     keys(scene, [])
     assert until(scene, 1.0, fn -> not Map.has_key?(state(scene).walls, wall) end)
     assert String.at(Director.status(scene.director).x.walls, index) == "0"
+
+    # Rock: the shells stop at it, and it stays.
+    put(scene, 1, {10, 13}, 0.0)
+    keys(scene, ["fire"])
+    advance(scene, 2.0)
+    keys(scene, [])
+    {:ok, land} = :boids.grid(scene.space, :land)
+    assert :boids_grid.blocked(land, {11, 13}) and state(scene).broken == 1
   end
 
-  # A field is made again only when the new open cell gives a shorter
-  # way through it, or when the goals of the fort change.
+  # A field is made again only when the new open cell gives a cheaper way
+  # through it; at once, then at most once in 2 seconds.
   test "after a wall breaks, the director makes again only the fields that the new open cell changes" do
-    scene = start(%{waves: [[:hunt]], first: 0.1})
-    advance(scene, 0.5)
-    assert Enum.sort(Map.keys(state(scene).fields)) == [:flank, :fort, {:hunt, 1}]
+    scene = start(%{})
+    assert Enum.sort(Map.keys(state(scene).fields)) == [:flank, :fort]
     %{work: work} = state(scene)
 
-    # The same shell as a shell of a player that hits the wall.
+    # The same shell as a shell of a player that hits the wall; then the
+    # second of the director.
     break = fn cell ->
       before = state(scene)
       GenServer.cast(scene.director, {:shell, cell, {:player, 1}})
+      refute Map.has_key?(state(scene).walls, cell)
+      advance(scene, 2.0)
       later = state(scene)
-      refute Map.has_key?(later.walls, cell)
       for {name, field} <- later.fields, field != before.fields[name], do: name
     end
 
-    # A wall far from all the ways: no field changes.
-    assert break.({18, 15}) == []
-    # A wall on the way to the fort, and a wall on the way around the middle.
-    assert break.({7, 8}) == [:fort]
-    assert break.({6, 12}) == [:flank]
-    # A wall of the palisade: the goals of the squads change.
-    assert Enum.sort(break.({1, 8})) == [:flank, :fort]
+    # A fence far from the ways to the fort, and a cover of the camp.
+    assert break.({8, 0}) == [:flank]
+    assert break.({23, 6}) == [:flank]
+    # The gate of the camp: on the ways to the fort only.
+    assert break.({20, 9}) == [:fort]
+    # The gate of the bailey: on the two ways.
+    assert Enum.sort(break.({5, 8})) == [:flank, :fort]
     later = state(scene)
-    assert later.broken == 4 and later.remade == 4 and later.skipped == 8
+    assert later.broken == 4 and later.changes == 5 and later.remade == 5 and later.skipped == 3
 
-    # The work of a field again: about 80,000 reductions, 0.9 ms on a
-    # computer.
-    per_field = div(later.work - work, 4)
+    # Two walls at one time: one field again for the two.
+    GenServer.cast(scene.director, {:shell, {8, 7}, {:player, 1}})
+    GenServer.cast(scene.director, {:shell, {8, 6}, {:player, 1}})
+    advance(scene, 2.0)
+    final = state(scene)
+    assert final.broken == 6 and final.changes - later.changes > final.remade - later.remade
+
+    # The work of a field again: about 50,000 reductions on this map.
+    per_field = div(final.work - work, final.remade)
     assert per_field > 10_000 and per_field < 150_000, "#{per_field} reductions for each field"
+  end
+
+  # The fields from the camp: the way to the fort goes around the gate of
+  # the camp (the way around costs less than the timber), and through the
+  # gate of the bailey and the palisade (the ways around cost more).
+  test "a squad goes around a wall when the way around costs less, and breaks through it when not" do
+    rows = HillFort.map()
+    costs = HillFort.cost_grid(rows)
+    goals = HillFort.goals(rows, @keep)
+    field = :boids_field.new(costs, goals)
+    grid = HillFort.grid(rows)
+
+    crossed = fn field, from ->
+      field
+      |> :boids_field.path(HillFort.center(from))
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.flat_map(fn [a, b] ->
+        n = max(round(:boids_vec.dist(a, b) / 0.5), 1)
+        for k <- 0..n, do: :boids_grid.cell(grid, :boids_vec.add(a, :boids_vec.scale(:boids_vec.sub(b, a), k / n)))
+      end)
+      |> Enum.dedup()
+      |> Enum.filter(&(&1 in HillFort.cells(rows, ["t", "s"])))
+      |> Enum.uniq()
+    end
+
+    gate = for j <- 6..10, do: {20, j}
+    walls = crossed.(field, {24, 8})
+    assert Enum.all?(gate, &(&1 not in walls))
+    assert {5, 10} in walls and Enum.any?(goals, &(&1 in walls))
+
+    # With no cost, the way goes through the gate of the camp, and it is
+    # shorter: the timber (4) costs more than the way around.
+    open = :boids_field.new(:boids_grid.set_cost(costs, gate, 1), goals)
+    assert Enum.any?(gate, &(&1 in crossed.(open, {24, 8})))
+    around = :boids_field.distance(field, HillFort.center({24, 8}))
+    through = :boids_field.distance(open, HillFort.center({24, 8}))
+    assert through < around and around < through + HillFort.costs().timber
+
+    # A squad from the middle of the camp: it does not shoot the gate of
+    # the camp, and it breaks the gate of the bailey and the palisade.
+    scene = start(%{waves: [[:ram]], first: 0.1, fort: 1000})
+    put(scene, 1, {0, 0}, 0.0)
+
+    assert until(scene, 60.0, fn ->
+             Enum.any?(enemies(scene), &(:boids_vec.dist(&1.pos, HillFort.center(@keep)) < 7.5))
+           end)
+
+    assert Enum.all?(gate, &Map.has_key?(state(scene).walls, &1))
+    refute Enum.all?([{5, 9}, {5, 10}], &Map.has_key?(state(scene).walls, &1))
+    assert state(scene).breached >= 2
+  end
+
+  test "a tank whose way goes into a wall stops, shoots the wall in front of it, and goes on when it breaks" do
+    # A squad that goes around the middle: its way goes through the gate
+    # of stone of the bailey (two hits).
+    scene = start(%{waves: [[:flank]], first: 0.1, fort: 1000})
+    put(scene, 1, {12, 8}, 0.0)
+    stone = HillFort.cells(HillFort.map(), ["s"])
+    at_stone = fn -> Enum.find(enemies(scene), &(&1.data.mode == :breach and &1.data.wall in stone)) end
+
+    # The first tank that stops at a wall of stone.
+    assert until(scene, 40.0, fn -> at_stone.() != nil end)
+    %{id: id, data: %{wall: wall}, pos: pos} = at_stone.()
+    assert :boids_vec.dist(pos, HillFort.center(wall)) <= 4.5
+
+    # While the wall stands, the tank stays at it, and its turret turns to
+    # it. The shells of the enemy break the wall.
+    tank = fn -> Enum.find(enemies(scene), &(&1.id == id)) end
+
+    aims =
+      Enum.reduce_while(1..100, [], fn _step, aims ->
+        if Map.has_key?(state(scene).walls, wall) do
+          %{pos: still, data: data} = tank.()
+          assert :boids_vec.dist(pos, still) < 2.0
+          {wx, wy} = :boids_vec.sub(HillFort.center(wall), still)
+          advance(scene, 0.1)
+          {:cont, [abs(HillFort.wrap_angle(:math.atan2(wy, wx) - data.aim)) | aims]}
+        else
+          {:halt, aims}
+        end
+      end)
+
+    refute Map.has_key?(state(scene).walls, wall)
+    assert state(scene).breached >= 1
+    assert aims != [] and hd(aims) < 0.3
+
+    # The tank goes on.
+    %{pos: still} = tank.()
+    advance(scene, 2.0)
+    %{pos: later, data: data} = tank.()
+    assert data.wall != wall
+    assert :boids_vec.dist(later, still) > 3.0
+  end
+
+  # Each kind of squad from each place of the camp comes into the bailey
+  # of the fort. A tank that does not move for 8 seconds, out of the
+  # bailey, while no tank of its squad shoots a wall in front of it, is
+  # stuck.
+  test "no squad stays stuck in the maze: each one comes into the bailey of the fort in 60 seconds" do
+    scene = start(%{waves: [[:ram, :flank, :hunt, :flank, :hunt, :hunt]], first: 0.1, gap: 0.5, fort: 1000})
+    # The bailey: in its walls.
+    bailey? = fn pos -> match?({i, j} when i <= 4 and j in 5..11, :boids_grid.cell(state(scene).grid, pos)) end
+
+    {arrived, stuck, _seen} =
+      Enum.reduce(1..600, {MapSet.new(), [], %{}}, fn step, {arrived, stuck, seen} ->
+        advance(scene, 0.1)
+        tanks = enemies(scene)
+
+        arrived =
+          Enum.reduce(tanks, arrived, fn t, acc -> if bailey?.(t.pos), do: MapSet.put(acc, t.data.squad), else: acc end)
+
+        if rem(step, 10) == 0 do
+          seen = Map.new(tanks, &{&1.id, [&1.pos | Map.get(seen, &1.id, [])]})
+
+          stuck =
+            stuck ++
+              for t <- tanks,
+                  [now | old] = seen[t.id],
+                  length(old) >= 8,
+                  :boids_vec.dist(now, Enum.at(old, 7)) < 1.0,
+                  not Enum.any?(tanks, &(&1.data.squad == t.data.squad and &1.data.mode == :breach)),
+                  not bailey?.(now),
+                  do: {t.id, :boids_grid.cell(state(scene).grid, now)}
+
+          {arrived, stuck, seen}
+        else
+          {arrived, stuck, seen}
+        end
+      end)
+
+    assert stuck == []
+    assert MapSet.to_list(arrived) |> Enum.sort() == [1, 2, 3, 4, 5, 6]
+  end
+
+  test "a battle starts with the tank of player 1 at its place, the fort, the waves, and the fields to the fort" do
+    scene = start(%{})
+    %{pos: pos, data: data} = tank(scene, 1)
+    assert :boids_grid.cell(state(scene).grid, pos) == @places[1]
+    assert data.armor == 3
+    assert enemies(scene) == []
+
+    status = Director.status(scene.director)
+    assert Enum.map(status.r, &hd/1) == ["Wave", "Fort", "Tanks", "Enemy", "Fields"]
+    assert status.x.phase == :play and status.x.wave == 1 and status.x.waves == 5
+    assert status.x.fort == HillFort.fort_hits() and status.x.tanks == [3, -1]
+    # The two fields that do not move: to the fort, and around the middle.
+    assert status.x.made == 2 and Enum.sort(Map.keys(state(scene).fields)) == [:flank, :fort]
+    assert byte_size(status.x.walls) == length(HillFort.cells(HillFort.map(), ["t", "s"]))
+    assert status.x.walls =~ ~r/^2+$/
+    assert IO.iodata_to_binary(:json.encode(status))
+
+    header = BoidsExamples.Scene.header(scene)
+    assert header.ground == "grass" and header.size == [26, 17] and header.keep == [1, 8]
+    assert length(header.walls) == byte_size(status.x.walls) and length(header.kinds) == 9
+    assert List.last(hd(header.walls)) in ["t", "s"]
+    assert IO.iodata_to_binary(:json.encode(header))
   end
 
   test "the two tanks of a squad stay behind their leader by a relation, and apart" do
@@ -356,64 +565,18 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert state(scene).squads == %{}
   end
 
-  test "a squad that goes around takes a ford at a side, and a squad that goes to the fort takes the middle ford" do
-    scene = start(%{waves: [[:flank, :ram]], first: 0.1, gap: 0.5})
-    [top, middle, _bottom] = state(scene).spawns
-    fields = state(scene).fields
-    # The ways of the two fields from their places: where they cross the river.
-    crossing = fn field, from ->
-      field
-      |> :boids_field.path(HillFort.center(from))
-      |> Enum.chunk_every(2, 1, :discard)
-      |> Enum.find_value(fn [{x0, y0}, {x1, y1}] ->
-        if x0 >= 79.5 and x1 < 79.5, do: y0 + (y1 - y0) * (x0 - 79.5) / (x0 - x1)
-      end)
-    end
-
-    {_x, ford_middle} = HillFort.center({12, 8})
-    assert abs(crossing.(fields.fort, middle) - ford_middle) < 4.0
-    assert abs(crossing.(fields.flank, middle) - ford_middle) > 20.0
-    assert abs(crossing.(fields.flank, top) - ford_middle) > 20.0
-
-    length = fn path ->
-      path |> Enum.chunk_every(2, 1, :discard) |> Enum.map(fn [a, b] -> :boids_vec.dist(a, b) end) |> Enum.sum()
-    end
-
-    around = length.(:boids_field.path(fields.flank, HillFort.center(middle)))
-    straight = length.(:boids_field.path(fields.fort, HillFort.center(middle)))
-    # The squads go: the leader that goes around crosses the river at a side.
-    {_mx, my} = HillFort.center({12, 8})
-
-    ys =
-      Enum.reduce(1..400, %{}, fn _step, ys ->
-        advance(scene, 0.1)
-
-        Enum.reduce(enemies(scene), ys, fn
-          %{data: %{role: :lead, kind: kind}, pos: {x, y}}, ys when x > 76 and x < 84 -> Map.put_new(ys, kind, y)
-          _row, ys -> ys
-        end)
-      end)
-
-    assert abs(ys.ram - my) < 6.0
-    assert abs(ys.flank - my) > 20.0
-
-    # The way around is 19 % longer, and the leaders cross the river at
-    # about 1 and 31 units from the middle ford.
-    assert around > straight * 1.1, "#{around} and #{straight}"
-  end
-
   test "a squad that hunts follows the field to the nearest player, and chases a player that it sees" do
     scene = start(%{waves: [[:hunt]], first: 0.1})
-    # Player 1 waits on the bank of the river, in front of the middle ford.
-    put(scene, 1, {10, 8}, :math.pi())
+    # Player 1 waits in the middle of the maze, at the middle ford.
+    put(scene, 1, {12, 8}, :math.pi())
     leader = {:enemy, 1, 0}
     advance(scene, 0.3)
-    assert state(scene).cells[1] == {10, 8}
+    assert state(scene).cells[1] == {12, 8}
 
-    # Out of the limit, the squad goes to the fort; in the limit, it
-    # follows the field to the player.
-    far = :boids_field.has_way(state(scene).fields[{:hunt, 1}], elem(:boids.lookup(scene.space, leader), 1).pos)
-    assert state(scene).squads[1].field == if(far, do: {:hunt, 1}, else: :fort)
+    # Far from the player (a cost of more than the nose), the squad goes
+    # to the fort; near it, it follows the field to the player.
+    cost = :boids_field.distance(state(scene).fields[{:hunt, 1}], elem(:boids.lookup(scene.space, leader), 1).pos)
+    assert state(scene).squads[1].field == if(cost <= HillFort.nose(), do: {:hunt, 1}, else: :fort)
     assert until(scene, 20.0, fn -> state(scene).squads[1].field == {:hunt, 1} end)
 
     # It sees the player: pursue.
@@ -460,11 +623,11 @@ defmodule BoidsExamples.Games.HillFortTest do
     scene = start(%{waves: [[:ram, :ram]], first: 0.1, gap: 2.0, fort: 3})
     # Player 1 waits far from the way of the squads.
     put(scene, 1, {0, 0}, 0.0)
-    assert until(scene, 120.0, fn -> Director.status(scene.director).x.phase == :lost end)
+    assert until(scene, 150.0, fn -> Director.status(scene.director).x.phase == :lost end)
     status = Director.status(scene.director)
     assert status.x.reason == :fort and status.x.fort == 0
-    # The shells broke walls of the palisade first.
-    # The fort with 3 hits falls after about 20 seconds.
+    # The shells broke a wall of the palisade first.
+    # The fort with 3 hits falls after about 30 seconds.
     assert Enum.any?(HillFort.around(@keep, 1) -- [@keep], &(not Map.has_key?(state(scene).walls, &1)))
   end
 
@@ -472,12 +635,15 @@ defmodule BoidsExamples.Games.HillFortTest do
     scene = start(%{tanks: 2, players: 2})
     hit = fn n -> :gen_boid.cast(pid(scene, {:player, n}), {:hit, :enemy}) end
 
-    # The first hit takes a part of the armor; the tank is then safe for
-    # 2 seconds, and the next hit takes the last part.
+    # A hit takes a part of the armor (3 parts); the tank is then safe for
+    # 2 seconds: a hit in that time does nothing. The last hit makes a wreck.
     kill = fn n ->
       hit.(n)
       advance(scene, 0.1)
-      assert tank(scene, n).data.armor == 1 and tank(scene, n).data.safe
+      assert tank(scene, n).data.armor == 2 and tank(scene, n).data.safe
+      hit.(n)
+      advance(scene, 2.1)
+      assert tank(scene, n).data.armor == 2
       hit.(n)
       advance(scene, 2.1)
       assert tank(scene, n).data.armor == 1

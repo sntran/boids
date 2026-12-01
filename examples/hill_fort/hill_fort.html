@@ -20,11 +20,11 @@
 
   <div class="flex flex-col gap-2.5">
     <h1>Hill Fort</h1>
-    <p class="max-w-[66ch] text-lg text-muted">Defend the fort on the hill with your tank. Waves of enemy squads cross the river to the fort, and each shot can break a wall of timber or of stone. Play alone, or with a friend on the same keyboard or with two controllers.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Defend the fort on the hill with your tank, in a maze of rock, timber and stone. Waves of enemy squads come through the maze: they go around a wall, or they break through it. Shoot through the walls yourself to open short ways. Play alone, or with a friend on the same keyboard or with two controllers.</p>
   </div>
 
   <div class="field">
-    <canvas id="field" width="1600" height="906" role="img" aria-label="A field of hexagons with a river, walls of timber and of stone, a fort on a hill, the tanks of the players and the squads of the enemy"></canvas>
+    <canvas id="field" width="1600" height="906" role="img" aria-label="A maze of hexagons with rock, walls of timber and of stone, a river, a fort on a hill, the tanks of the players and the squads of the enemy"></canvas>
     <span class="source" id="source">Connecting</span>
   </div>
   <div class="strip">
@@ -43,6 +43,7 @@
     <span><i class="bg-gold"></i>A squad that hunts</span>
     <span><i class="box rounded-[2px] bg-fur"></i>Timber: one hit</span>
     <span><i class="box rounded-[2px] bg-rock"></i>Stone: two hits</span>
+    <span><i class="box rounded-[2px] bg-boid opacity-70"></i>Rock: no shot breaks it</span>
     <span><i class="box rounded-[2px] bg-water"></i>Water</span>
   </div>
 
@@ -58,10 +59,11 @@
     <div>
       <h3>The squads</h3>
       <ul class="flex flex-col gap-1 text-md *:flex *:items-baseline *:gap-2.5 *:border-b *:border-line *:py-1 [&_i]:inline-block [&_i]:size-2.5 [&_i]:flex-none [&_i]:rounded-full">
-        <li><i class="bg-warm"></i><span><b>To the fort:</b> the shortest way to the fort, then they shoot its walls and its keep.</span></li>
-        <li><i class="bg-plum"></i><span><b>Around:</b> a way that goes around the middle of the battlefield, and comes to the fort from a flank.</span></li>
+        <li><i class="bg-warm"></i><span><b>To the fort:</b> the way to the fort that costs the least, through the walls or around them. Then they shoot the palisade and the keep.</span></li>
+        <li><i class="bg-plum"></i><span><b>Around:</b> a way around the middle of the maze, to the fort from a flank.</span></li>
         <li><i class="bg-gold"></i><span><b>Hunters:</b> they follow the scent of the nearest player, and chase a player that they see.</span></li>
         <li><i class="bg-ink"></i><span><b>The leader</b> has a flag and takes two hits. When it is lost, its squad forms again under a new leader.</span></li>
+        <li><i class="bg-fur"></i><span><b>A wall on the way:</b> a tank stops at it, shoots it, and goes on when it breaks.</span></li>
       </ul>
     </div>
   </div>
@@ -69,20 +71,20 @@
 
   <section class="notes">
     <div>
-      <h3>A battlefield of hexagons</h3>
-      <p>The map is a grid of hexagons (<code>boids_grid</code> with the shape <code>{hex, pointy, odd}</code>). Each tank has the option <code>walkable</code> with that grid: no force can push it into a wall or into the water. A shell has another grid, with the walls and no water, so it flies over the river.</p>
+      <h3>A maze of hexagons</h3>
+      <p>The map is a grid of hexagons (<code>boids_grid</code> with the shape <code>{hex, pointy, odd}</code>): rooms of 2 by 2 hexagons with walls between them, so each way is 2 hexagons wide. Each tank has the option <code>walkable</code> with that grid: no force can push it into a wall or into the water. A shell has another grid, with the walls and no water, so it flies over the river.</p>
+    </div>
+    <div>
+      <h3>Around, or through</h3>
+      <p>In the fields of directions of the enemy (<code>boids_field</code>), a wall of timber costs 4 and a wall of stone 7: about the hexagons that a tank crosses in the time to break it. So a squad goes around a wall when that is shorter, and through it when not. A tank whose way goes into a wall stops, and shoots the wall in front of it.</p>
     </div>
     <div>
       <h3>A broken wall is a new grid</h3>
-      <p>A shell that breaks a wall makes a new grid for the same name (<code>boids:set_grid/3</code>) while the world runs, and new ways open for all the tanks. The director makes a field of directions again only when the new open cell changes it: the reading Fields counts them.</p>
-    </div>
-    <div>
-      <h3>Three ways to the fort</h3>
-      <p>Each squad has the rule <code>flow</code> with a field (<code>boids_field</code>). The field of the squads that go around has costs of its own: the middle of the battlefield costs more, so their way goes around it. The hunters follow a field to the nearest player, with a limit: far from the player, they smell nothing, and go to the fort. A hunter that sees a player chases it with <code>pursue</code>.</p>
+      <p>A shell that breaks a wall makes a new grid for the same name (<code>boids:set_grid/3</code>) while the world runs, and new ways open for all the tanks. The director makes a field again only when the new open cell changes it: the reading Fields counts them.</p>
     </div>
     <div>
       <h3>A squad is a leader and a relation</h3>
-      <p>Two tanks of each squad have the relation <code>follows</code> to their leader, and the rule <code>leader</code> with the target <code>{related, follows}</code>, with <code>separation</code> in the squad. The lines show the relations. Each tank, each shell and the tank of each player is a <code>gen_boid</code> process.</p>
+      <p>Two tanks of each squad have the relation <code>follows</code> to their leader, and the rule <code>leader</code> with the target <code>{related, follows}</code>, with <code>separation</code> in the squad: in a narrow way, they go in a line behind it. The hunters follow a field to the nearest player, and chase a player that they see with <code>pursue</code>. Each tank and each shell is a <code>gen_boid</code> process.</p>
     </div>
   </section>
   <p><a href="https://github.com/sntran/boids/blob/main/examples/hill_fort/hill_fort.ex">Read the code of the game.</a></p>
@@ -150,7 +152,17 @@
     for (var j = 0; j < map.size[1]; j++) {
       for (var i = 0; i < map.size[0]; i++) {
         var p = at(i, j, scale, height);
-        if (char(i, j) === "~") {
+        if (char(i, j) === "#") {
+          // Rock: a ridge of boulders that no shot breaks.
+          gx.fillStyle = c.shade; hexagon(gx, p[0] + r * 0.08, p[1] + r * 0.12, r); gx.fill();
+          gx.fillStyle = c.rock; hexagon(gx, p[0], p[1], r + 0.5); gx.fill();
+          gx.fillStyle = "rgba(22, 24, 43, 0.42)"; hexagon(gx, p[0], p[1], r + 0.5); gx.fill();
+          [[-0.3, -0.25, 0.42], [0.32, -0.1, 0.38], [-0.05, 0.38, 0.4]].forEach(function (b, k) {
+            var bx = p[0] + b[0] * r, by = p[1] + b[1] * r, br = b[2] * r * (0.9 + 0.2 * seeded(i * 13 + j * 5 + k));
+            gx.fillStyle = "rgba(255, 255, 255, 0.12)"; circle(gx, bx, by, br); gx.fill();
+            gx.fillStyle = "rgba(255, 255, 255, 0.16)"; circle(gx, bx - br * 0.3, by - br * 0.35, br * 0.35); gx.fill();
+          });
+        } else if (char(i, j) === "~") {
           gx.fillStyle = c.water; hexagon(gx, p[0], p[1], r + 0.6); gx.fill();
           gx.strokeStyle = c.cool; gx.globalAlpha = 0.25; gx.lineWidth = 1.5;
           for (var k = 0; k < 2; k++) {

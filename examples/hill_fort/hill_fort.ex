@@ -1,25 +1,28 @@
 defmodule BoidsExamples.Games.HillFort do
   @moduledoc """
-  Hill Fort: a tank battle on a field of hexagons, for one or two players
+  Hill Fort: a tank battle in a maze of hexagons, for one or two players
   on one device. The players defend their fort on a hill. Waves of enemy
-  squads cross a river to the fort, and the shots of all the tanks break
-  the walls of timber and of stone.
+  squads come through the maze to the fort, and the shots of all the
+  tanks break the walls of timber and of stone. No shot breaks the rock.
 
   The example shows these parts of the library:
 
   - A grid of hexagons (`boids_grid` with `shape => {hex, pointy, odd}`):
-    the walls and the water are blocked hexagons, and each tank has the
-    option `walkable`. A shot has the option `walkable` with another grid
-    (the walls only, not the water): it flies over the water.
+    the walls, the rock and the water are blocked hexagons, and each tank
+    has the option `walkable`. A shot has the option `walkable` with
+    another grid (the walls and the rock, not the water): it flies over
+    the water.
   - A door is a new grid for the same name: a shot that breaks a wall
     makes the grids again (`boids:set_grid/3`) while the world runs, and
     new ways open for the players and for the enemy.
-  - Fields of directions on the hexagons (`boids_field`) and the rule
-    `flow`. The director makes a field again after a wall breaks only
-    when the new open cell changes that field. A field to a player has a
-    limit, so it has only a window of the grid.
-  - A field with costs of its own: the squads that go around the river
-    follow a field whose middle has a high cost.
+  - Fields of directions on the hexagons (`boids_field`) with costs, and
+    the rule `flow`. In the fields of the enemy, a wall is not a block but
+    a cost (the time to break it), so a squad goes around a wall or
+    through it, as its field tells. A tank whose way goes into a wall
+    stops and shoots the wall in front of it. The director makes a field
+    again after a wall breaks only when the new open cell changes it.
+  - A field with costs of its own: the squads that go around follow a
+    field whose middle has a higher cost.
   - The rule `leader` with a relation (`boids:relate/4`) and `separation`
     in each squad. When a leader is lost, the director gives the squad a
     new leader, and makes the relations again.
@@ -40,9 +43,9 @@ defmodule BoidsExamples.Games.HillFort do
       title: "Hill Fort",
       tag: "Two players",
       pitch:
-        "Defend a fort on a hill with one or two tanks on one device. Waves of enemy squads cross a river to your fort, and each shot can break a wall of timber or of stone.",
+        "Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device. Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways.",
       shows:
-        "a grid of hexagons that changes while the world runs, fields of directions that the director makes again only where a broken wall changes them, a field with costs of its own, squads with the rules leader and separation and a relation to the leader, pursue, and two tanks that two persons control.",
+        "fields of directions where a wall is a cost and not a block, so a squad goes around a wall or breaks through it; a grid of hexagons that changes while the world runs, fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, pursue, and two tanks that two persons control.",
       icon:
         ~S(<path class="fill-cool" d="M15 17 L24.5 22.5 L24.5 33.5 L15 39 L5.5 33.5 L5.5 22.5 Z" opacity="0.45"/><path class="fill-rock" d="M28 6 L34 9.5 L34 16.5 L28 20 L22 16.5 L22 9.5 Z" opacity="0.6"/><path class="fill-rock" d="M28 36 L34 39.5 L34 46.5 L28 50 L22 46.5 L22 39.5 Z" opacity="0.6"/><circle class="fill-boid" cx="15" cy="28" r="4.5"/><rect class="fill-warm" x="39" y="9" width="14" height="11" rx="2"/><rect class="fill-warm" x="39" y="36" width="14" height="11" rx="2"/><path class="stroke-boid" d="M45 14.5 L35 19.5 M45 41.5 L35 36.5" stroke-width="3" stroke-linecap="round"/><circle class="fill-gold" cx="31" cy="28" r="2.5"/>),
       order: 180
@@ -57,31 +60,39 @@ defmodule BoidsExamples.Games.HillFort do
   @shape {:hex, :pointy, :odd}
 
   @doc """
-  The battlefield. The rows of the text are the rows of hexagons, the top
-  first, and the odd rows (from the bottom) are half a hexagon farther:
-  `.` is the ground, `~` water, `t` a wall of timber, `s` a wall of
-  stone, `K` the keep of the fort, `1` and `2` the places of the tanks of
-  the players, and `E` the places where the squads come in.
+  The battlefield: a maze of hexagons. The rows of the text are the rows
+  of hexagons, the top first, and the odd rows (from the bottom) are half
+  a hexagon farther. `.` is the ground, `#` rock (no shot breaks it), `t`
+  a wall of timber (one hit), `s` a wall of stone (two hits), `~` water,
+  `K` the keep of the fort, `1` and `2` the places of the tanks of the
+  players, and `E` the places where the squads come in.
+
+  The maze is a lattice of rooms of 2 by 2 hexagons with walls of one
+  hexagon between them, so each way is 2 hexagons wide or more. The
+  lower half and the upper half are mirrors. The keep is at the edge,
+  with rock behind it and a palisade of timber in front of it, in a
+  bailey with a gate of timber and two gates of stone. A river with three
+  fords is in the middle, and the camp of the enemy is at the far side.
   """
   def map do
     [
-      "............~~............",
-      ".....~~.....~~....t.......",
-      ".....~..................E.",
-      "............~~............",
-      "......tt....~~.....tt.....",
-      "............~~.s..........",
-      "....1.......~~............",
-      ".ts......s..~~..s....t....",
-      ".tKs...t........s....t..E.",
-      ".ts......s..~~..s.........",
-      "....2.......~~............",
-      "............~~.s..........",
-      "......tt....~~.....tt.....",
-      "............~~............",
-      ".....~..................E.",
-      ".....~~.....~~....t.......",
-      "............~~............"
+      "........t........s..#.....",
+      "........t........s..#.....",
+      ".....####..#~~#..####...E.",
+      ".....#.....#~~#...........",
+      "###ss#.....#~~#...........",
+      ".....#..#ss#~~####..#.....",
+      "...1.t..t...~~...s..t..t..",
+      "#t...t..t........s..t.....",
+      "#Kt..t###......tt###t...E.",
+      "#t...t..t........s..t.....",
+      "...2.t..t...~~...s..t..t..",
+      ".....#..#ss#~~####..#.....",
+      "###ss#.....#~~#...........",
+      ".....#.....#~~#...........",
+      ".....####..#~~#..####...E.",
+      "........t........s..#.....",
+      "........t........s..#....."
     ]
   end
 
@@ -101,18 +112,34 @@ defmodule BoidsExamples.Games.HillFort do
   end
 
   # The hits that the fort takes, and the tanks of each player.
-  @fort 10
+  @fort 12
   @tanks 3
 
-  # The cost of a cell in the middle of the battlefield for the field of
-  # the squads that go around. The middle: the rows and the columns of the
-  # band.
-  @detour 6
+  # The cost of a wall in the fields of the enemy: about the hexagons
+  # that a tank crosses in the time to break the wall (a shot each 2.4
+  # seconds, at 7 units in a second: 2.8 hexagons), and the wall itself.
+  # Timber: one shot, 1 + 2.8; stone: two shots, 1 + 5.6.
+  @costs %{timber: 4, stone: 7}
+
+  # The cost of rock, water and the keep in the fields of the enemy. It is
+  # not a block: on hexagons, a way of a field can go along the edge
+  # between a blocked hexagon and a hexagon with a cost, and pay only the
+  # cost of the ground. With no blocked hexagon in the grid of a field,
+  # each way pays the cost of the walls that it crosses. No way crosses a
+  # hexagon of the cost 100: the longest way around costs less.
+  @hard 100
+
+  # The cost that the cells in the middle of the battlefield add for the
+  # field of the squads that go around. The middle: the rows and the
+  # columns of the band.
+  @detour 5
   @band_rows 5..11
   @band_cols 5..21
 
-  # The limit of a field to a player: a squad that hunts smells a player
-  # at this cost or less (about this number of hexagons).
+  # A squad that hunts smells a player at this cost or less (about this
+  # number of hexagons). The field to a player has no limit: with the
+  # cost 100 of the rock, the window of a field with a limit is all the
+  # grid, and the march goes farther (see "The limit" in docs/fields.md).
   @nose 10
 
   @doc "The box of the world: the rectangle around all the hexagons."
@@ -133,11 +160,14 @@ defmodule BoidsExamples.Games.HillFort do
   @doc "The tanks of each player."
   def tanks, do: @tanks
 
-  @doc "The limit of the field to a player."
+  @doc "The cost of the way to a player at which a squad that hunts smells it."
   def nose, do: @nose
 
-  @doc "The cost of a cell of the middle in the field of the squads that go around."
+  @doc "The cost that a cell of the middle adds in the field of the squads that go around."
   def detour, do: @detour
+
+  @doc "The costs of a wall of timber and of stone in the fields of the enemy."
+  def costs, do: @costs
 
   # --- The map ---------------------------------------------------------------
 
@@ -151,11 +181,24 @@ defmodule BoidsExamples.Games.HillFort do
         do: {i, top - r}
   end
 
-  @doc "The grid of the tanks: the walls, the keep and the water are blocked."
-  def grid(rows), do: from_rows(rows, ~r/[ts~K]/)
+  @doc "The grid of the tanks: the walls, the rock, the keep and the water are blocked."
+  def grid(rows), do: from_rows(rows, ~r/[ts#~K]/)
 
-  @doc "The grid of the shots: only the walls and the keep are blocked. A shot flies over the water."
-  def shot_grid(rows), do: from_rows(rows, ~r/[tsK]/)
+  @doc "The grid of the shots: the walls, the rock and the keep are blocked. A shot flies over the water."
+  def shot_grid(rows), do: from_rows(rows, ~r/[ts#K]/)
+
+  @doc """
+  The grid of the fields of the enemy: no cell is blocked. A wall of
+  timber or of stone has its cost (`costs/0`), so a way can go through
+  it. Rock, water and the keep cost 100, more than the longest way
+  around, so no way goes through them.
+  """
+  def cost_grid(rows) do
+    grid = :boids_grid.new(%{size: {@cols, @rows}, cell_size: @cell, shape: @shape})
+
+    [{"t", @costs.timber}, {"s", @costs.stone}, {"#", @hard}, {"~", @hard}, {"K", @hard}]
+    |> Enum.reduce(grid, fn {char, cost}, grid -> :boids_grid.set_cost(grid, cells(rows, [char]), cost) end)
+  end
 
   defp from_rows(rows, blocked) do
     rows
@@ -177,6 +220,16 @@ defmodule BoidsExamples.Games.HillFort do
   # The axial coordinates of a cell of the odd rows in offset.
   defp axial({i, j}), do: {i - div(j - Bitwise.band(j, 1), 2), j}
 
+  @doc "The 6 cells next to a cell (some can be out of the grid)."
+  def neighbors(cell) do
+    {q, r} = axial(cell)
+
+    for {dq, dr} <- [{1, 0}, {0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}] do
+      {q2, r2} = {q + dq, r + dr}
+      {q2 + div(r2 - Bitwise.band(r2, 1), 2), r2}
+    end
+  end
+
   @doc "The cells of the grid at `n` hexagons or less from a cell."
   def around(cell, n) do
     for i <- 0..(@cols - 1), j <- 0..(@rows - 1), hex_distance(cell, {i, j}) <= n, do: {i, j}
@@ -185,14 +238,22 @@ defmodule BoidsExamples.Games.HillFort do
   @doc "True for a cell in the middle of the battlefield (the band of the field `flank`)."
   def band?({i, j}), do: i in @band_cols and j in @band_rows
 
-  @doc "The grid of the squads that go around: the grid of the tanks, with a high cost in the middle."
-  def flank_grid(grid) do
-    middle = for i <- @band_cols, j <- @band_rows, not :boids_grid.blocked(grid, {i, j}), do: {i, j}
-    :boids_grid.set_cost(grid, middle, @detour)
+  @doc """
+  The grid of the squads that go around: the grid of the fields, where
+  each cell of the middle costs `detour/0` more.
+  """
+  def flank_grid(costs) do
+    for i <- @band_cols, j <- @band_rows, not :boids_grid.blocked(costs, {i, j}), reduce: costs do
+      grid -> :boids_grid.set_cost(grid, [{i, j}], :boids_grid.cost(costs, {i, j}) + @detour)
+    end
   end
 
-  @doc "The goals of the squads: the open cells at 2 hexagons or less from the keep."
-  def goals(grid, keep), do: Enum.reject(around(keep, 2), &:boids_grid.blocked(grid, &1))
+  @doc """
+  The goals of the squads: the cells next to the keep that are not rock
+  or water, the palisade. A squad breaks the palisade, then it shoots the
+  keep.
+  """
+  def goals(rows, keep), do: (around(keep, 1) -- [keep]) -- cells(rows, ["#", "~"])
 
   @doc "The direction of an angle."
   def direction(angle), do: {:math.cos(angle), :math.sin(angle)}
@@ -241,7 +302,7 @@ defmodule BoidsExamples.Games.HillFort do
     (`fire`). Its force is a rule of its own (`tracks/3`), and the option
     `walkable` keeps it out of the walls and of the water.
 
-    A hit takes one part of its armor (2 parts). After a hit, the tank is
+    A hit takes one part of its armor (3 parts). After a hit, the tank is
     safe for some time. The last hit makes it a wreck (the group `wreck`):
     the director then gives the player a new tank at its place near the
     fort, while the player has tanks.
@@ -256,7 +317,7 @@ defmodule BoidsExamples.Games.HillFort do
     @reload 0.45
     @shell 40.0
     @life 1.4
-    @armor 2
+    @armor 3
     @safe 2.0
 
     @doc "The speed of a tank forward."
@@ -380,12 +441,19 @@ defmodule BoidsExamples.Games.HillFort do
     - `follow`: the other tanks stay behind the leader (`leader` with the
       target `{related, follows}`), keep away from each other
       (`separation` in the squad), and follow the same field a little.
+    - `rejoin`: a tank that follows, with a wall between it and its
+      leader, or too far to see it: it follows the field of its squad, as
+      its leader, until it sees its leader again.
     - `chase`: a tank of a squad that hunts sees a player: it chases it
       (`pursue`).
+    - `breach`: the way of the field of its squad goes into a wall of
+      timber or of stone just in front of the tank. The tank stays at the
+      wall and shoots it, and goes on when the wall breaks.
 
-    The turret of a tank aims at a player that it sees, or at the keep of
-    the fort when it is near it, and the tank shoots when the turret is
-    on the target. The leader takes 2 hits, and the other tanks one.
+    The turret of a tank aims at a player that it sees, at the wall in
+    front of it, or at the keep of the fort when no wall is between them,
+    and the tank shoots when the turret is on the target. The leader
+    takes 2 hits, and the other tanks one.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.HillFort
@@ -401,6 +469,10 @@ defmodule BoidsExamples.Games.HillFort do
     @life 1.6
     # Each tank keeps away from the walls before it touches them.
     @walls {:walls, 1.0, %{margin: 2.5}}
+    # A wall on the way of a tank, with its center at this distance or
+    # less, is the wall in front of it (a tank at the edge of the wall is
+    # half a hexagon from its center).
+    @front 4.5
 
     @doc "The speed of a leader. The other tanks of a squad are faster, so that they keep up with it."
     def speed(:lead), do: @speed
@@ -420,7 +492,10 @@ defmodule BoidsExamples.Games.HillFort do
         reload: 1.0 + 0.4 * elem(id, 2),
         fire: false,
         prey: nil,
+        wall: nil,
+        steps: 0,
         keep: options.keep,
+        keep_cell: options.keep_cell,
         space: options.space,
         director: options.director
       }
@@ -457,8 +532,15 @@ defmodule BoidsExamples.Games.HillFort do
       ]
     end
 
+    def rules(:rejoin, %{field: field}),
+      do: [{:flow, 3.0, %{field: {:named, field}}}, {:separation, 2.0, %{radius: 4.5, groups: [:enemies]}}, @walls]
+
     def rules(:chase, %{prey: prey}),
       do: [{:pursue, 3.0, %{target: {:boid, prey}}}, {:separation, 1.5, %{radius: 5.0, groups: [:enemies]}}, @walls]
+
+    # At a wall: the field pushes the tank to the wall, which stops it.
+    def rules(:breach, %{field: field}),
+      do: [{:flow, 1.0, %{field: {:named, field}}}, {:separation, 1.5, %{radius: 4.5, groups: [:enemies]}}]
 
     # A new mode, or a new field: new rules.
     defp mode(%{state: state} = boid, mode, changes) do
@@ -469,25 +551,33 @@ defmodule BoidsExamples.Games.HillFort do
         else: %{:boids_boid.update(boid, %{rules: rules(mode, new)}) | state: new, data: show(new)}
     end
 
-    # Decide: the mode (a squad that hunts chases a player that it sees),
-    # the target of the turret, and the turn of the turret.
+    # Decide: the mode (a squad that hunts chases a player that it sees;
+    # a tank stops at a wall on its way), the target of the turret, and the
+    # turn of the turret.
     @impl true
-    def handle_decide(%{neighbors: neighbors, dt: dt}, %{pos: pos, vel: vel, state: state} = boid) do
-      seen = seen_player(neighbors, state.space, pos)
+    def handle_decide(%{neighbors: neighbors, dt: dt} = seen, %{pos: pos, vel: vel, state: state} = boid) do
+      player = seen_player(neighbors, state.space, pos)
 
       boid =
-        case {state.kind, seen} do
-          {:hunt, %{id: id}} -> mode(boid, :chase, %{prey: id})
+        case {state.kind, player} do
+          {:hunt, %{id: id}} -> mode(boid, :chase, %{prey: id, wall: nil})
           {:hunt, nil} when state.mode == :chase -> mode(boid, state.role, %{prey: nil})
           _ -> boid
         end
+
+      # The way, at one step of 2 (the checks read the grid and the field):
+      # a tank that follows sees its leader, or follows the field of its
+      # squad; a tank stops at a wall on its way.
+      boid = if rem(boid.state.steps, 2) == 0, do: way(seen, boid), else: boid
+      wall = boid.state.wall
 
       state = boid.state
 
       target =
         cond do
-          seen != nil and seen.dist <= @range -> seen.offset
-          :boids_vec.dist(pos, state.keep) <= @siege -> :boids_vec.sub(state.keep, pos)
+          player != nil and player.dist <= @range -> player.offset
+          wall != nil -> :boids_vec.sub(HillFort.center(wall), pos)
+          siege?(state, pos) -> :boids_vec.sub(state.keep, pos)
           true -> nil
         end
 
@@ -501,9 +591,98 @@ defmodule BoidsExamples.Games.HillFort do
       error = HillFort.wrap_angle(want - state.aim)
       aim = HillFort.wrap_angle(state.aim + max(min(error, @aim * dt), -@aim * dt))
       fire = target != nil and abs(HillFort.wrap_angle(want - aim)) < 0.12
-      state = %{state | aim: aim, fire: fire, reload: max(state.reload - dt, 0.0)}
+      state = %{state | aim: aim, fire: fire, reload: max(state.reload - dt, 0.0), steps: state.steps + 1}
       {:ok, %{boid | state: state, data: show(state)}}
     end
+
+    @doc """
+    The wall in front of a tank: a cell next to the cell of the tank that
+    is blocked for the tank, in the direction of the field of its squad
+    (60 degrees or less from it), with its center at `@front` or less from
+    the tank, and with a cost to the goal of not more than the cost of the
+    cell of the tank and 12; or nil. The field pushes the tank into that
+    wall. Rock and water cost 100 in the field, so they are never the
+    wall in front: it is timber or stone.
+    """
+    def wall_ahead(%{fields: fields, grids: %{land: land}}, %{pos: pos, state: %{field: name}}) do
+      with field when field != nil <- Map.get(fields, name),
+           {dx, dy} when dx != 0 or dy != 0 <- :boids_field.direction(field, pos),
+           own = :boids_grid.cell(land, pos),
+           here when is_number(here) <- :boids_field.distance(field, HillFort.center(own)) do
+        own
+        |> HillFort.neighbors()
+        |> Enum.filter(&(:boids_grid.blocked(land, &1) and breakable?(field, &1, here)))
+        |> Enum.map(fn cell ->
+          to = :boids_vec.sub(HillFort.center(cell), pos)
+          {cell, :boids_vec.dot(to, {dx, dy}) / max(:boids_vec.norm(to), 1.0e-9), :boids_vec.norm(to)}
+        end)
+        |> Enum.filter(fn {_cell, cos, dist} -> cos >= 0.5 and dist <= @front end)
+        |> Enum.max_by(fn {_cell, cos, _dist} -> cos end, fn -> {nil, 0, 0} end)
+        |> elem(0)
+      else
+        _ -> nil
+      end
+    end
+
+    def wall_ahead(_seen, _boid), do: nil
+
+    defp breakable?(field, cell, here) do
+      case :boids_field.distance(field, HillFort.center(cell)) do
+        :infinity -> false
+        cost -> cost < here + 12
+      end
+    end
+
+    # The keep is near, and the first wall on the line to it is the keep.
+    defp siege?(state, pos) do
+      :boids_vec.dist(pos, state.keep) <= @siege and
+        case :boids.grid(state.space, :shots) do
+          {:ok, grid} -> match?({cell, _at} when cell == state.keep_cell, HillFort.wall_on(grid, pos, state.keep))
+          :error -> false
+        end
+    end
+
+    defp way(seen, boid) do
+      boid =
+        case boid.state.mode do
+          mode when mode in [:follow, :rejoin] ->
+            mode(boid, if(leader_seen?(seen, boid), do: :follow, else: :rejoin), %{})
+
+          _mode ->
+            boid
+        end
+
+      wall = if boid.state.mode == :chase, do: nil, else: wall_ahead(seen, boid)
+
+      case {boid.state.mode, wall} do
+        {:breach, nil} -> mode(boid, back(boid), %{wall: nil})
+        {:chase, _} -> boid
+        {_mode, nil} -> boid
+        {_mode, cell} -> mode(boid, :breach, %{wall: cell})
+      end
+    end
+
+    # The mode after a wall breaks: a leader leads, and a tank that follows
+    # follows its leader again when it sees it.
+    defp back(%{state: %{role: :lead}}), do: :lead
+    defp back(_boid), do: :rejoin
+
+    # True when a tank sees the leader of its squad: near, with no wall
+    # between them.
+    defp leader_seen?(%{neighbors: neighbors, grids: %{land: land}}, %{id: id, pos: pos, state: state}) do
+      case :boids.related(state.space, id, :follows) do
+        [leader] ->
+          case Enum.find(neighbors, &(&1.id == leader)) do
+            %{pos: at} -> :boids_grid.hit(land, pos, at) == :none
+            nil -> false
+          end
+
+        _none ->
+          false
+      end
+    end
+
+    defp leader_seen?(_seen, _boid), do: false
 
     # The nearest player that the tank sees: no wall between them. A shot
     # flies over the water, so the grid of the shots tells it.
@@ -558,7 +737,15 @@ defmodule BoidsExamples.Games.HillFort do
     def handle_cast(_message, boid), do: {:noreply, boid}
 
     defp show(state),
-      do: %{squad: state.squad, kind: state.kind, role: state.role, mode: state.mode, aim: state.aim, hit: state.hit}
+      do: %{
+        squad: state.squad,
+        kind: state.kind,
+        role: state.role,
+        mode: state.mode,
+        aim: state.aim,
+        hit: state.hit,
+        wall: state.wall
+      }
   end
 
   defmodule Shell do
@@ -674,15 +861,16 @@ defmodule BoidsExamples.Games.HillFort do
       squad nearest to its goal. The director tells it (`lead`), and
       relates the other tanks of the squad to it.
     - A squad that hunts follows the field of the player nearest to its
-      leader, or the field of the fort when it is out of the limit of that
-      field. When that player is 2 hexagons or more from the goal of its
-      field, the director makes the field again.
+      leader when the way to it costs the nose or less, and else the
+      field of the fort. When that player is 2 hexagons or more from the
+      goal of its field, the director makes the field again.
 
     A shell that hits a wall tells the director. A wall of timber breaks
-    at the first hit, and a wall of stone at the second. Then the
-    director makes the grids again (`boids:set_grid/3` with the same
-    names), and makes again only the fields that the new open cell
-    changes.
+    at the first hit, and a wall of stone at the second; rock does not
+    break. Then the director makes the grids again (`boids:set_grid/3`
+    with the same names), gives the cell the cost of the ground in the
+    grids of the fields, and makes again only the fields that the new
+    open cell changes: at once, then at most once in 2 seconds.
 
     With the option `manual`, the boids move only with `advance/2`, and
     the time of the battle is the sum of the steps. The tests use it.
@@ -697,6 +885,11 @@ defmodule BoidsExamples.Games.HillFort do
     @first 1.0
     @rest 4.0
     @respawn 2.5
+    # The seconds between two times that the director makes the fields
+    # that broken walls changed.
+    @again 2.0
+    # The seconds between two fields to the same player, at least.
+    @regoal 1.5
     # The step of the manual mode.
     @dt 0.1
 
@@ -743,9 +936,9 @@ defmodule BoidsExamples.Games.HillFort do
         first: Map.get(options, :first, @first),
         grid: grid,
         shots: HillFort.shot_grid(rows),
-        flank: HillFort.flank_grid(grid),
+        costs: HillFort.cost_grid(rows),
+        flank: HillFort.flank_grid(HillFort.cost_grid(rows)),
         walls: walls,
-        goals: [],
         fields: %{},
         cells: %{},
         phase: :play,
@@ -762,8 +955,13 @@ defmodule BoidsExamples.Games.HillFort do
         made: 0,
         work: 0,
         broken: 0,
+        breached: 0,
         remade: 0,
+        changes: 0,
         skipped: 0,
+        dirty: MapSet.new(),
+        again_at: 0.0,
+        hunted: %{},
         formed: 0,
         last: now()
       }
@@ -864,7 +1062,7 @@ defmodule BoidsExamples.Games.HillFort do
     defp event({:shell, cell, from}, %{phase: phase} = state) when phase in [:play, :between] do
       cond do
         cell == state.keep and from == :enemy -> hit_fort(state)
-        Map.has_key?(state.walls, cell) -> hit_wall(state, cell)
+        Map.has_key?(state.walls, cell) -> hit_wall(state, cell, from)
         true -> state
       end
     end
@@ -899,42 +1097,53 @@ defmodule BoidsExamples.Games.HillFort do
 
     # A wall of timber breaks; a wall of stone cracks, and breaks at the
     # second hit.
-    defp hit_wall(state, cell) do
+    defp hit_wall(state, cell, from) do
       case Map.fetch!(state.walls, cell) do
         :stone -> %{state | walls: Map.put(state.walls, cell, :cracked)}
+        _timber_or_cracked when from == :enemy -> break(%{state | breached: state.breached + 1}, cell)
         _timber_or_cracked -> break(state, cell)
       end
     end
 
-    # The wall breaks: a new grid for the same names, and the fields that
-    # the new open cell changes.
+    # The wall breaks: a new grid for the same names (the grids of the
+    # tanks and of the shots), new costs in the grids of the fields, and
+    # the fields that the new open cell changes (see `again/1`).
     defp break(state, cell) do
       grid = :boids_grid.set_cost(state.grid, [cell], 1)
       shots = :boids_grid.set_cost(state.shots, [cell], 1)
-      flank = :boids_grid.set_cost(state.flank, [cell], if(HillFort.band?(cell), do: HillFort.detour(), else: 1))
+      costs = :boids_grid.set_cost(state.costs, [cell], 1)
+      flank = :boids_grid.set_cost(state.flank, [cell], if(HillFort.band?(cell), do: 1 + HillFort.detour(), else: 1))
       :ok = :boids.set_grid(state.space, :land, grid)
       :ok = :boids.set_grid(state.space, :shots, shots)
       walls = Map.delete(state.walls, cell)
-      state = %{state | grid: grid, shots: shots, flank: flank, walls: walls, broken: state.broken + 1}
-      goals = HillFort.goals(grid, state.keep)
+      state = %{state | grid: grid, shots: shots, costs: costs, flank: flank, walls: walls, broken: state.broken + 1}
 
       Enum.reduce(Map.keys(state.fields), state, fn name, state ->
-        {costs, limit} =
-          case name do
-            :flank -> {flank, :infinity}
-            :fort -> {grid, :infinity}
-            {:hunt, _n} -> {grid, HillFort.nose()}
-          end
+        grid = if name == :flank, do: flank, else: costs
 
-        changed = (name in [:fort, :flank] and goals != state.goals) or shorter?(state.fields[name], costs, limit, cell)
-
-        if changed do
-          make(%{state | remade: state.remade + 1}, name)
+        if shorter?(state.fields[name], grid, :infinity, cell) do
+          %{state | dirty: MapSet.put(state.dirty, name), changes: state.changes + 1}
         else
           %{state | skipped: state.skipped + 1}
         end
       end)
-      |> Map.put(:goals, goals)
+    end
+
+    # The fields that a broken wall changed: made again at once, and then
+    # at most once in 2 seconds. The walls that break in that time share
+    # one field again. Until then, the old field leads through the broken
+    # wall with its old cost.
+    defp again(%{dirty: dirty, clock: clock} = state) do
+      if MapSet.size(dirty) > 0 and clock >= state.again_at do
+        dirty
+        |> Enum.filter(&Map.has_key?(state.fields, &1))
+        |> Enum.reduce(
+          %{state | dirty: MapSet.new(), again_at: clock + @again},
+          &make(%{&2 | remade: &2.remade + 1}, &1)
+        )
+      else
+        state
+      end
     end
 
     @doc """
@@ -975,9 +1184,9 @@ defmodule BoidsExamples.Games.HillFort do
 
       field =
         case name do
-          :fort -> :boids_field.new(state.grid, HillFort.goals(state.grid, state.keep))
-          :flank -> :boids_field.new(state.flank, HillFort.goals(state.grid, state.keep))
-          {:hunt, n} -> :boids_field.new(state.grid, [state.cells[n]], %{limit: HillFort.nose()})
+          :fort -> :boids_field.new(state.costs, HillFort.goals(state.rows, state.keep))
+          :flank -> :boids_field.new(state.flank, HillFort.goals(state.rows, state.keep))
+          {:hunt, n} -> :boids_field.new(state.costs, [state.cells[n]])
         end
 
       {:reductions, later} = Process.info(self(), :reductions)
@@ -1000,9 +1209,9 @@ defmodule BoidsExamples.Games.HillFort do
         state
         | grid: grid,
           shots: shots,
-          flank: HillFort.flank_grid(grid),
+          costs: HillFort.cost_grid(state.rows),
+          flank: HillFort.flank_grid(HillFort.cost_grid(state.rows)),
           walls: state.walls0,
-          goals: HillFort.goals(grid, state.keep),
           fields: %{},
           cells: %{},
           phase: :play,
@@ -1014,8 +1223,13 @@ defmodule BoidsExamples.Games.HillFort do
           made: 0,
           work: 0,
           broken: 0,
+          breached: 0,
           remade: 0,
+          changes: 0,
           skipped: 0,
+          dirty: MapSet.new(),
+          again_at: 0.0,
+          hunted: %{},
           formed: 0
       }
 
@@ -1045,6 +1259,7 @@ defmodule BoidsExamples.Games.HillFort do
 
       # A squad that comes in now is in the rows of the next tick.
       state
+      |> again()
       |> respawn()
       |> squads(Enum.filter(rows, &(&1.group == :enemies)))
       |> hunts(rows)
@@ -1053,7 +1268,7 @@ defmodule BoidsExamples.Games.HillFort do
     end
 
     defp check(%{phase: :between} = state, dt) do
-      state = respawn(%{state | clock: state.clock + dt})
+      state = %{state | clock: state.clock + dt} |> again() |> respawn()
       if state.clock >= state.until, do: start_wave(state, state.wave + 1), else: state
     end
 
@@ -1101,6 +1316,7 @@ defmodule BoidsExamples.Games.HillFort do
           role: if(k == 0, do: :lead, else: :follow),
           field: field,
           keep: HillFort.center(state.keep),
+          keep_cell: state.keep,
           space: state.space,
           director: self()
         }
@@ -1155,9 +1371,11 @@ defmodule BoidsExamples.Games.HillFort do
 
     # The squads that hunt: each one hunts the player nearest to its
     # leader. The field to a player that a squad hunts is made again when
-    # the player is 2 hexagons or more from the goal of the field: a squad
-    # that sees the player chases it with pursue, and needs no field.
-    # Out of the limit of that field, a squad follows the field of the fort.
+    # the player is 2 hexagons or more from the goal of the field, and 1.5
+    # seconds or more after the last field to that player: a squad that
+    # sees the player chases it with pursue, and needs no field. When the
+    # way to the player costs more than the nose, a squad follows the
+    # field of the fort.
     defp hunts(state, rows) do
       players = for %{group: :players, id: {:player, n}, pos: pos} <- rows, into: %{}, do: {n, pos}
 
@@ -1174,7 +1392,7 @@ defmodule BoidsExamples.Games.HillFort do
         |> Enum.reduce(state, &follow_player(&2, &1, :boids_grid.cell(&2.grid, players[&1])))
 
       Enum.reduce(hunters, state, fn {squad, info, pos, prey}, state ->
-        field = if prey && :boids_field.has_way(state.fields[{:hunt, prey}], pos), do: {:hunt, prey}, else: :fort
+        field = if prey && smells?(state.fields[{:hunt, prey}], pos), do: {:hunt, prey}, else: :fort
 
         if field == info.field do
           state
@@ -1183,6 +1401,15 @@ defmodule BoidsExamples.Games.HillFort do
           put_in(state, [:squads, squad, :field], field)
         end
       end)
+    end
+
+    # A squad smells a player when the cost of the way to it is the nose
+    # or less. The field has no limit (see `HillFort.nose/0`).
+    defp smells?(field, pos) do
+      case :boids_field.distance(field, pos) do
+        :infinity -> false
+        cost -> cost <= HillFort.nose()
+      end
     end
 
     # The number of the player nearest to a position, or nil.
@@ -1196,9 +1423,23 @@ defmodule BoidsExamples.Games.HillFort do
     defp follow_player(state, n, cell) do
       goal = state.cells[n]
 
-      if goal != nil and HillFort.hex_distance(goal, cell) < 2,
-        do: state,
-        else: make(%{state | cells: Map.put(state.cells, n, cell)}, {:hunt, n})
+      cond do
+        goal == nil -> regoal(state, n, cell)
+        HillFort.hex_distance(goal, cell) < 2 -> state
+        state.clock < Map.get(state.hunted, n, 0.0) + @regoal -> state
+        true -> regoal(state, n, cell)
+      end
+    end
+
+    defp regoal(state, n, cell) do
+      state = %{
+        state
+        | cells: Map.put(state.cells, n, cell),
+          hunted: Map.put(state.hunted, n, state.clock),
+          dirty: MapSet.delete(state.dirty, {:hunt, n})
+      }
+
+      make(state, {:hunt, n})
     end
 
     # All the squads of the wave came, and no tank of the enemy is left:
