@@ -329,6 +329,9 @@ loads as before.
   - Ant Trail: ants make a trail to food with a scent.
   - Tag Yard: children play tag, and the child that is "it" changes.
   - Firefly Field: fireflies that see each other come to flash together.
+  - Hedge Run: a mouse eats the seeds of a hedge maze, and four cats hunt it, each in its own
+    way: fields of directions that follow the mouse, `wander` and `pursue`, `follow`, and
+    `evade` after a berry.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of

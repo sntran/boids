@@ -2,7 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-14 games in `/examples`, and a playground. The site runs at
+15 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -41,6 +41,7 @@ a part of the library: the Hex package does not have them.
 | [Ant Trail](ant_trail/ant_trail.ex) | Ants search for food, and an ant with food leaves a scent on its way home. Place food and rocks, and see the ants make a trail. | The rule flow with a field that is a function, a grid of scent that the boids read and write, and a trail that no ant knows. |
 | [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
 | [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
+| [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -401,6 +402,65 @@ merge to `main` deploys the site.
   animal give the weights of its rules, its speed and its sight. An
   animal starts its young as a new process, and a hunter calls the
   process of the grazer that it catches.
+- Hedge Run is the example for fields of directions whose goal moves:
+  [`hedge_run.ex`](hedge_run/hedge_run.ex). The maze is a grid of the
+  world (`boids:set_grid/3`) of 27 by 15 cells of 6 units, and each
+  animal has the option `walkable` with it. The force of the mouse is a
+  rule of its own (`Mouse.legs/3`, weight 1). Each cat hunts in its own
+  way, with these rules (`combine => sum`):
+
+  | Cat | Mode | Rules and weights |
+  |---|---|---|
+  | Tracker | `scent` | `flow` 4 with the field `scent`: its goal is the cell of the mouse |
+  | | `roam`: out of the limit of the field | `flow` 4, `wander` 2, `walls` 1.5 |
+  | Ambusher | `scent`, `roam` | the same, with the field `ahead`: its goal is 4 cells in front of the mouse, along its corridor |
+  | Prowler | `wander` | `wander` 2, `walls` 1.5 |
+  | | `chase`: the mouse at 4 cells or less, with no hedge between them | `pursue` 4 of the mouse, `walls` 1 |
+  | Warden | `patrol` | `follow` 4 along its loop |
+  | | `chase`: the mouse at 7 cells or less, in front of it, with no hedge between them | `pursue` 4 of the mouse, `walls` 1 |
+  | | `back`: it lost the mouse | `flow` 4 with the field `beat`: its goals are all the cells of the loop |
+  | Each cat | `flee`: for some seconds after a berry | `evade` 4 of the mouse, `wander` 1, `walls` 1.5 |
+  | | `home`, then `rest`: the mouse caught it | `flow` 4 with the field of its den, then `arrive` 4 at its den for 2 seconds |
+
+  The decisions:
+
+  - **A field is made again only when the cell of its goal changes.**
+    At each tick, the director reads the cell of the mouse and the cell
+    in front of it. A mouse that runs all the time changes its cell
+    about 2 times in a second: in 10 seconds, the director made 40 to
+    48 fields, and not 200 (a field for each cat at each tick).
+  - **The limit of a field is the nose of its cat:** 16 cells for the
+    tracker and 12 for the ambusher in the first garden, more in the
+    next gardens. A cat out of the limit smells nothing, and wanders:
+    the limit is also a rule of the game. The tint of the page shows
+    the cells in the nose of the tracker.
+  - **The maze is small, so a field is cheap:** 10,000 to 14,000
+    reductions, about 0.1 ms on a computer. The window of a field with a
+    limit is all the maze for a goal in its middle, and smaller near a
+    side: on average 356 of the 405 cells with `limit => 12`. With the
+    limits of the first garden, a field takes 16 % (`limit => 16`) and
+    27 % (`limit => 12`) fewer reductions than with no limit
+    (`hedge_run_test.exs` measures it for each goal).
+  - **The fields of a goal that does not move** (each den, and the loop
+    of the warden) are made one time for each garden.
+  - **The work of the scene** for 10 seconds (`BOIDS_TICK=100`, one
+    scheduler, a moment for the page at each tick, a person that runs
+    all the time): 1.14 to 1.25 million reductions in 5 runs (median
+    1.17 million), and about 0.5 million of them are the fields. The
+    moments are 6 KB/s. Rock Patrol, measured in the same way, does 1.39
+    to 1.49 million. A field for each cat at each tick would be about
+    2.5 million for the fields alone.
+  - **After a catch,** the world stops for 1.5 seconds. Then each animal
+    goes back to its place, and for 0.3 second no cat can catch the
+    mouse: an animal writes its new place in the world only at its next
+    step.
+  - **The seeds and the cells of the scent go to the page as maps of
+    hexadecimal digits** (102 characters for the 405 cells), and the
+    mazes of all the gardens are in the header of the scene.
+  - **The mouse keeps to the middle of the path,** and turns at the next
+    crossing for a key that the person pressed before it. On a phone, a
+    swipe on the field gives it a direction (`scene.direction`), and the
+    field does not scroll the page (`phone:[touch-action:none]`).
 
 ## The limit of the scenes
 
