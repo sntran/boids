@@ -60,7 +60,10 @@ beat =
       uniq: true,
       do: {i, j}
 
-fields = Map.new([{:beat, :boids_field.new(hedges, beat)} | for({k, d} <- dens, do: {{:den, k}, :boids_field.new(hedges, [d])})])
+fields =
+  Map.new([
+    {:beat, :boids_field.new(hedges, beat)} | for({k, d} <- dens, do: {{:den, k}, :boids_field.new(hedges, [d])})
+  ])
 
 # The mouse. Its force is a rule of its own: along the path at its
 # speed, back to the middle of the path, and a stop before a hedge.
@@ -75,7 +78,9 @@ run = fn
     {cx, cy} = center.(c)
     {di, dj} = dirs[dir]
     along = if open.(next.(c, dir)), do: speed, else: clamp.(((cx - x) * di + (cy - y) * dj) * 6.0, speed)
-    {di * along + if(di == 0, do: clamp.((cx - x) * 6.0, speed), else: 0.0), dj * along + if(dj == 0, do: clamp.((cy - y) * 6.0, speed), else: 0.0)}
+
+    {di * along + if(di == 0, do: clamp.((cx - x) * 6.0, speed), else: 0.0),
+     dj * along + if(dj == 0, do: clamp.((cy - y) * 6.0, speed), else: 0.0)}
 end
 
 legs = fn %{pos: pos, vel: vel, state: %{dir: dir}}, _near, %{dt: dt} ->

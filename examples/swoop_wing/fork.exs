@@ -198,7 +198,9 @@ hits = fn %{world: world, time: t}, %{boids: boids, safe: safe} = game ->
   down = hit |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
   for id <- Enum.uniq(Enum.map(hit, &elem(&1, 0))) ++ Enum.map(down, & &1.id), do: :boids.remove(world, id)
 
-  for %{id: id, group: group, pos: {x, y}} <- boids, group in [:sparks, :quills], y > 92 or y < -2 or x < -2 or x > 162,
+  for %{id: id, group: group, pos: {x, y}} <- boids,
+      group in [:sparks, :quills],
+      y > 92 or y < -2 or x < -2 or x > 162,
       do: :boids.remove(world, id)
 
   scatter = for %{pos: p, data: %{leader: true, wing: k}} <- down, into: %{}, do: {k, {p, t + 1.4}}

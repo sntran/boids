@@ -230,7 +230,12 @@ defmodule BoidsExamples.Fork.Eval do
   defp reason_text(:error, {:fork_refused, text}, _stack), do: text
 
   defp reason_text(:error, reason, stack) do
-    :error |> Exception.normalize(reason, stack) |> Exception.message() |> String.slice(0, 300)
+    :error
+    |> Exception.normalize(reason, stack)
+    |> Exception.message()
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+    |> String.slice(0, 300)
   end
 
   defp reason_text(:throw, value, _stack), do: "A throw that no catch took: " <> inspect(value, limit: 10)

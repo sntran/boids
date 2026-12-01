@@ -85,6 +85,9 @@ defmodule BoidsExamples.Fork.Boid do
     Process.put(Allow.key(), session)
     Process.put(:"$boids_fork_boid", fork)
     Eval.limit(session.budgets.step.memory)
+    # An error of the script is not an error of the server: the warden
+    # gives it to the page, and the log does not get it.
+    :logger.set_process_level(:none)
     send(session.warden, {:watch, self(), {:boid, options.id, Map.get(fork, :kind)}, session.budgets.step})
 
     data =

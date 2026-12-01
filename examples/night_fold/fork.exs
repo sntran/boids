@@ -62,7 +62,12 @@ sheep_act = fn
         %{boid | state: pos}
 
       {true, true} ->
-        :boids_boid.update(%{boid | state: pos}, %{group: :penned, rules: penned, max_speed: 2.0, data: %{kind: :penned}})
+        :boids_boid.update(%{boid | state: pos}, %{
+          group: :penned,
+          rules: penned,
+          max_speed: 2.0,
+          data: %{kind: :penned}
+        })
 
       {true, false} ->
         %{boid | pos: last, vel: :boids_vec.scale(vel, -0.3)}
@@ -156,8 +161,11 @@ hunt = fn %{world: world}, game ->
   rows = :boids.snapshot(world)
 
   taken =
-    for %{group: :wolves, pos: p} <- rows, %{group: :sheep, id: id, pos: q} <- rows, :boids_vec.dist(p, q) <= 1.6, uniq: true,
-      do: id
+    for %{group: :wolves, pos: p} <- rows,
+        %{group: :sheep, id: id, pos: q} <- rows,
+        :boids_vec.dist(p, q) <= 1.6,
+        uniq: true,
+        do: id
 
   for id <- taken, do: :boids.remove(world, id)
   %{game | lost: game.lost + length(taken)}
