@@ -45,6 +45,7 @@ a part of the library: the Hex package does not have them.
 | [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 | [Swoop Wing](swoop_wing/swoop_wing.ex) | Move your ship along the ground and shoot at the sky. Wings of swifts fly in and take their places in a formation, then a wing dives at you behind its leader. Shoot a leader, and its wing scatters until a new leader takes it. | The rule follow along a curved path, arrive at a place that moves, pursue of a boid, the rule leader with the target {related, follows}, separation and flee, and relations that change while the game runs (a new leader for a wing). |
+| [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -307,6 +308,7 @@ A page tells `Boids.scene` what it needs:
 | `beneath`, `above` | Drawings of the page under and over the boids, in pixels of the world. Their last argument is the view: `view.upright(x, y, draw)` draws at a point with no turn. |
 | `shapes: {name: draw}` | Shapes of the page. The scene draws a boid of a kind with such a shape with `draw(ctx, boid, size, c, now, view)`: the canvas is at the point of the boid and not turned, `boid.angle` is its direction, `boid.size` its size in the moment, and `size` the size of its kind in pixels. Rock Patrol draws its ship and the pieces of the ship. |
 | `turn: "down"`, `turn: false` | The +x of the world is down on the screen, or no turn. |
+| `server`, `onClose(event, opened)` | `server` is the origin of the socket, for example `"wss://boids.mkfifo.workers.dev"`, or a function that gives it or null: the socket then goes to another site. With no `server`, the socket goes to the site of the page. `onClose` tells the page that its socket closed, and if it was open. Crab Crossing uses them on GitHub Pages. |
 | `crop: {shape, follow}` | No turn: the field shows all the height of the world and a part of its width, and follows the boids of these kinds. |
 
 - Hive Guard uses `turn: "down"`: the hive is at the bottom, near the
@@ -365,7 +367,9 @@ merge to `main` deploys the site.
 - The old addresses move to their new addresses (see the table of the
   addresses at the top).
 - A page opens one WebSocket for its scene (for example `/ws/words`, `/ws/rock-patrol` and `/ws/playground`). The server starts one world with its boids for
-  that socket, and sends one moment of it at each tick: the position, the
+  that socket (or the socket joins a world that the visitors share: see
+  [A world that the visitors share](#a-world-that-the-visitors-share)),
+  and sends one moment of it at each tick: the position, the
   direction and the kind of each boid. The page draws the moments.
 - A scene stops when its socket closes, and the page closes its socket
   when the visitor leaves the page or hides it (see
@@ -490,6 +494,19 @@ merge to `main` deploys the site.
   settings of Workers (`BOIDS_TICK=100`), the largest wave (36 swifts,
   48 boids at most) used about 375,000 reductions in a second on a
   computer, about the same for each boid as Rock Patrol.
+- Crab Crossing is the example for a world that the visitors share:
+  [`crab_crossing.ex`](crab_crossing/crab_crossing.ex). Its director has
+  the rounds (a count from 3, the race, and 5 seconds with the winner),
+  the players, the visitors that watch, the crabs and the wins. Each
+  lane of fish is a stream: `flow` along the lane, `contain` with the box
+  of the lane (weight 4, margin 3), `alignment` (0.6) and `cohesion`
+  (0.8) with `oncoming => false`, `separation` (1.5, radius 2.5) and
+  `dodge` of the crabs (3.0, radius 3). A slow school (5 to 6 units in a
+  second) looks 1.5 seconds ahead with `dodge`, and parts around a crab:
+  in the tests, its nearest fish passes at 1.5 to 1.7 units from the
+  crab, and fish pass at the two sides of it; with no `dodge` and no
+  `separation`, at 0.1 to 0.2. A fast school (11 to 12.5) looks only 0.3
+  second ahead: it hits the crab, and the crab goes back to the beach.
 
 ## The limit of the scenes
 
@@ -543,7 +560,75 @@ the correct time. The server does no work for a page that waits.
 On Workers, the Durable Object accepts 16 WebSockets at one time
 (`BEAM_MAX_WEBSOCKETS` in [`wrangler.jsonc`](../wrangler.jsonc)): 4 scenes
 and 12 pages in the line. One more page gets no connection, and tries
-again each 10 seconds.
+again each 10 seconds. The pages of a shared world (below) count in
+these 16 WebSockets, each with its own socket.
+
+## A world that the visitors share
+
+A scene has one visitor, but a scene with `shared/0` (true) is one world
+for all the visitors of its page:
+[`BoidsExamples.World`](lib/boids_examples/world.ex). Crab Crossing is
+such a scene: a race with 6 crabs at most.
+
+- **One place of the line.** The first visitor starts the world, and the
+  world takes one place of the line for all its visitors. When all the
+  places are in use, the world waits in the line, and all its visitors
+  wait with it: each one gets the text of the line. When the world gets
+  its place, its visitors join it at once.
+- **The last visitor stops it.** A visitor that leaves the page, hides
+  it, or loses its connection goes from the world: its crab goes too.
+  After the last visitor, the world stops, and its place is free.
+- **The key `player`.** The scene that a visitor gets has the key
+  `player`, the process of its socket. So `look/2` draws the crab of the
+  visitor as "you", `more/2` gives the readings of that visitor, and
+  `input/2` moves only the crab of that visitor. The callbacks `join/2`
+  and `leave/2` tell the module that a visitor comes or goes.
+- **Each message is checked.** A shared scene gets each message of its
+  page, also a text that is not JSON. Crab Crossing takes only `{"keys":
+  [NAME]}` with the names `up`, `down`, `left` and `right` (4 at most,
+  each one time), and `{"ping": 1}`. A page sends at most one message for
+  each moment: each moment adds one message to a reserve of 10, and each
+  message takes one, so fast keys are not a problem. A bad message
+  changes nothing: `input/2` gives `{:close, TEXT}`, and the socket
+  closes with the code 1008.
+- **The moments.** The socket of each visitor makes its own moments, as
+  for the other scenes: a moment has "you" and the readings of its
+  visitor. The work of the race for 10 seconds (`BOIDS_TICK=100`, one
+  scheduler, the median of 3 runs, each visitor holds a key): 1 visitor
+  (60 fish and 3 crabs) does 5.6 million reductions, and 6 visitors (60
+  fish and 6 crabs) do 9.0 million, with 19 to 20 KB/s of moments for
+  each page. 6 scenes of one visitor would take 6 places of the line.
+
+**On GitHub Pages**, each visitor has a VM in the browser, so a world in
+that VM has one visitor. The page of Crab Crossing connects to the world
+of the site on Workers, `wss://boids.mkfifo.workers.dev/ws/crab-crossing`,
+so that the visitors of the two sites race each other:
+
+- **The origin.** A WebSocket has no CORS. The Worker gives the app the
+  `Origin` of a page of another site as it is, and Cowboy does not check
+  it. An upgrade to the site on Workers with the `Origin`
+  `https://sntran.github.io` got 101, then the code 1008 of the app for
+  a scene that does not exist ("no such scene"): the site accepts a
+  socket from GitHub Pages, and that check took no place of a scene.
+- **The frame.** The shim of the frame of beam.com takes only a socket
+  to the host of the frame to the VM of the browser. A socket to another
+  host is a real WebSocket.
+- **The base path.** A page knows that it is on GitHub Pages when the
+  address of `scene.js` has a prefix (`/boids/app/assets/scene.js`, from
+  `BEAM_BASE_PATH`). Only then it gives `server` to `Boids.scene`. The
+  path of the socket on Workers has no prefix.
+- **A fallback.** When the world on Workers does not answer 2 times (no
+  connection, or the code 1008), the page connects to the VM of the
+  browser: the visitor races 2 crabs of the computer, and the page shows
+  the link "Race other people" to the site on Workers.
+
+A check in Chromium gave a page of another origin, with the base path, a
+socket to the site of the computer: it joined the same world as a page
+of that site (Chromium has a check of the local network that blocks
+this between a page of the internet and a computer; the check was off
+for this test, and it does not apply between GitHub Pages and Workers).
+With a world that did not answer, the page raced in its own world, with
+the link.
 
 ## The documentation on the site
 

@@ -336,6 +336,8 @@ loads as before.
     the segment behind the hit becomes a head.
   - Swoop Wing: a formation shooter. Wings of swifts dive behind their leaders, and a
     wing that loses its leader scatters, then gets a new leader.
+  - Crab Crossing: a race of crabs across lanes of fish, in one world that
+    all the visitors of the page share.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
@@ -346,6 +348,12 @@ loads as before.
   visitor comes back. The scene of a page that is gone stops in 30
   seconds at most. A visitor above the limit waits in a line, and gets
   a scene when a scene stops.
+- A scene can be one world that all the visitors of its page share
+  (`BoidsExamples.World`): it takes one place of the line, and stops
+  after its last visitor. Its page checks each message, and a bad
+  message closes the socket. On GitHub Pages, the page of Crab Crossing
+  connects to the shared world of the site on Workers (the option
+  `server` of `Boids.scene`).
 - The site is also a static site on GitHub Pages
   (`https://sntran.github.io/boids/`), where the app runs in the browser
   of each visitor (`beam.com --page`): each visitor has a VM of their
