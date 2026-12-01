@@ -346,6 +346,7 @@ defmodule BoidsExamples.Games.FlockWall do
        Map.merge(boid, %{
          group: :birds,
          perception: 9.5,
+         search: 2,
          max_speed: @cruise,
          max_force: 80.0,
          rules: rules(:back, place(boid))
@@ -394,11 +395,19 @@ defmodule BoidsExamples.Games.FlockWall do
     def handle_cast(_request, boid), do: {:noreply, boid}
 
     # In the wall: the place moves with the wall, so the target of arrive
-    # moves with it, at each step. A bird near its place holds it.
-    defp decide(mode, %{pos: pos} = boid) when mode in [:hold, :back] do
+    # moves with it. A new target is a change of the rules, which the
+    # library checks: about a third of the work of a step. So the bird
+    # gives a new target only when the place moved 0.25 or more from the
+    # target. A bird near its place holds it.
+    defp decide(mode, %{pos: pos, rules: [{:arrive, weight, %{target: target} = options} | rest]} = boid)
+         when mode in [:hold, :back] do
       place = place(boid)
-      %{rules: [{:arrive, weight, options} | rest]} = boid
-      boid = :boids_boid.update(boid, %{rules: [{:arrive, weight, %{options | target: place}} | rest]})
+
+      boid =
+        if :boids_vec.dist(place, target) >= 0.25,
+          do: :boids_boid.update(boid, %{rules: [{:arrive, weight, %{options | target: place}} | rest]}),
+          else: boid
+
       if mode == :back and :boids_vec.dist(pos, place) < 1.5, do: %{boid | data: %{boid.data | mode: :hold}}, else: boid
     end
 
