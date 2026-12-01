@@ -654,8 +654,9 @@ defmodule BoidsExamples.Games.SkyGallery do
     @targets [:drones, :leaders, :racers, :decoys]
     # The boids of a scene at most (the sight too).
     @most 56
-    # A leader calls its flock for this time at most, and a drone at this
-    # distance from it is back.
+    # A leader calls its flock for this time at least (the drones scatter
+    # first) and at most, and a drone at this distance from it is back.
+    @shortest 1200
     @calling 4000
     @near 9.0
     # The life of a decoy.
@@ -911,11 +912,11 @@ defmodule BoidsExamples.Games.SkyGallery do
     end
 
     # The flocks that call: a flock that is back (3 drones of 4 near the
-    # leader), or that called for long enough, goes on.
+    # leader) after the scatter, or that called for long enough, goes on.
     defp regroup(state, now) do
       Enum.reduce(state.flocks, state, fn
         {key, %{call: at, leader: leader} = flock}, acc when is_integer(at) and leader != nil ->
-          if now - at >= @calling or back?(acc.space, flock) do
+          if now - at >= @calling or (now - at >= @shortest and back?(acc.space, flock)) do
             :gen_boid.cast(Map.fetch!(flock.members, leader), :go)
             keep(acc, key, %{flock | call: nil})
           else
