@@ -278,6 +278,8 @@ defmodule BoidsExamples.Games.SwoopWingTest do
     assert Enum.all?(escorts, &(:boids.related(space, &1, :follows) == [leader]))
     assert eventually(fn -> swift(space, leader).data.mode == :dive end, 60)
     assert :pursue in :gen_boid.which_rules(swift(space, leader).pid)
+    assert eventually(fn -> Enum.all?(escorts, &(swift(space, &1).data.mode == :escort)) end, 10)
+    assert Enum.all?(escorts, &(:leader in :gen_boid.which_rules(swift(space, &1).pid)))
 
     # The dive: the leader and its escorts, until the leader goes back.
     samples =
@@ -304,13 +306,13 @@ defmodule BoidsExamples.Games.SwoopWingTest do
     assert Enum.min(distances) < 10
     assert abs(elem(start, 0) - ship_x) > 9 and abs(end_x - ship_x) < 4
 
-    # The escorts follow the leader: after the first second of the dive,
-    # they are about 5 from it.
-    near = samples |> Enum.drop(20) |> Enum.flat_map(&elem(&1, 1))
-    assert length(near) > 40
-    assert mean(near) < 8
-    escort = Enum.find(escorts, &match?(%{data: %{mode: mode}} when mode in [:escort, :back], swift(space, &1)))
-    assert escort != nil
+    # The escorts follow the leader, and come nearer to it: about 9 from
+    # it in the first second of the dive, and about 6 in the last second.
+    first = samples |> Enum.take(20) |> Enum.flat_map(&elem(&1, 1))
+    last = samples |> Enum.take(-20) |> Enum.flat_map(&elem(&1, 1))
+    assert length(first) >= 60 and length(last) >= 60
+    assert mean(last) < 7.5
+    assert mean(last) < mean(first) - 1
   end
 
   # separation and flee: a wing with no leader scatters; then the

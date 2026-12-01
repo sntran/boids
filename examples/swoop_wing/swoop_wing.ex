@@ -403,7 +403,9 @@ defmodule BoidsExamples.Games.SwoopWing do
           _ -> @cruise
         end
 
-      boid = :boids_boid.update(boid, %{rules: rules(mode, argument), max_speed: speed})
+      # An escort turns faster, to catch its leader.
+      force = if mode == :escort, do: 100.0, else: 60.0
+      boid = :boids_boid.update(boid, %{rules: rules(mode, argument), max_speed: speed, max_force: force})
       %{boid | data: %{data | mode: mode}, state: %{state | since: 0, aim: nil}}
     end
 
