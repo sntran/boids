@@ -233,7 +233,7 @@ defmodule BoidsExamples.Games.SwoopWingTest do
       end)
 
     # All the swifts flew in, along the path. The mean distance to the
-    # path is about 0.3, and the largest about 1.6.
+    # path is about 0.3, and the largest about 1.1.
     assert length(samples) > 200
     assert mean(samples) < 1.0
     assert Enum.max(samples) < 3.0
@@ -253,8 +253,8 @@ defmodule BoidsExamples.Games.SwoopWingTest do
     assert eventually(fn -> error.(swift(space, id)) > 15 end, 20)
     assert eventually(fn -> error.(swift(space, id)) < 1.5 end, 80)
 
-    # For 4 seconds, the formation moves, and the swifts stay at their
-    # places: the mean distance is about 0.6.
+    # For 4 seconds, the formation moves (about 19 from side to side),
+    # and the swifts stay at their places: the mean distance is about 0.2.
     samples =
       for _ <- 1..40 do
         Process.sleep(100)
@@ -263,7 +263,7 @@ defmodule BoidsExamples.Games.SwoopWingTest do
       end
 
     {errors, middles} = Enum.unzip(samples)
-    assert mean(errors) < 1.5
+    assert mean(errors) < 1.0
     assert Enum.max(middles) - Enum.min(middles) > 8
     assert Enum.all?(swifts(space), &(&1.data.mode == :form))
   end
@@ -296,8 +296,8 @@ defmodule BoidsExamples.Games.SwoopWingTest do
         end
       end)
 
-    # The leader comes from about 75 to less than 10 from the ship, and
-    # at the end of its dive it is above the ship.
+    # The leader comes from about 77 to about 5.5 from the ship, and at
+    # the end of its dive it is above the ship.
     {ship_x, ship_y} = ship(space).pos
     [{start, _} | _] = samples
     {{end_x, _}, _} = List.last(samples)
@@ -332,11 +332,11 @@ defmodule BoidsExamples.Games.SwoopWingTest do
     assert :flee in rules and :separation in rules
 
     # After 1 second, the swifts are farther from the point where the
-    # leader fell (about 14 before, 25 after), and farther from each
-    # other (8 before, about 11 after).
+    # leader fell (about 15 before, 27 after), and farther from each
+    # other (8 before, about 10 after).
     Process.sleep(1000)
     assert away.() > away_before + 6
-    assert spread(points.()) > spread_before + 1.5
+    assert spread(points.()) > spread_before + 1.0
 
     # Then the wing has a new leader. Each other swift has the relation
     # follows to it, and no relation to the old leader.

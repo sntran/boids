@@ -227,6 +227,9 @@ defmodule BoidsExamples.Games.SwoopWing do
     @longest 5000
     # The time of a scatter.
     @scatter 1200
+    # The time, in milliseconds, between the place now and the target of
+    # arrive.
+    @ahead 200
 
     @doc """
     The rules of a swift in a mode, with their weights. The argument is
@@ -385,7 +388,11 @@ defmodule BoidsExamples.Games.SwoopWing do
     defp follow_place(%{rules: [{:arrive, weight, options} | rest]} = boid),
       do: :boids_boid.update(boid, %{rules: [{:arrive, weight, %{options | target: place(boid)}} | rest]})
 
-    defp place(%{data: %{leader: leader}, state: %{slot: slot, t0: t0}}), do: Game.place(slot, t0, leader)
+    # The target is the place a little later (@ahead): arrive slows the
+    # swift near its target, so a swift that aims at the place now comes
+    # late to a place that moves.
+    defp place(%{data: %{leader: leader}, state: %{slot: slot, t0: t0}}),
+      do: Game.place(slot, t0, leader, Game.now() + @ahead)
 
     # A new mode: its rules, its speed, and the time in the mode from 0.
     defp switch(%{data: data, state: state} = boid, mode) do
