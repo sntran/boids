@@ -50,9 +50,9 @@ follow each other.
 | Address | Page |
 |---|---|
 | `/` | The README of the library. All its text, but the tables and the code, is boids: a hawk and a touch scatter the words, and the sentences form again. Each row of the table of the rules acts out its rule (see [The home page](#the-home-page)). |
-| `/docs` | The list of the pages of the documentation: the files of [`docs/`](../docs). |
+| `/docs` | The pages of the documentation (the files of [`docs/`](../docs)), as a grid of cards. |
 | `/docs/NAME` | The page `docs/NAME.md` (see [The documentation on the site](#the-documentation-on-the-site)). |
-| `/examples` | The list of the games, with what each one shows of the library, and a link to the playground. |
+| `/examples` | The games as a grid of cards, with what each one shows of the library. The last card, "Create your own", goes to the playground. |
 | `/examples/SLUG` | The page of one game. |
 | `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move. |
 | `/ws/SCENE`, `/assets/...` | The socket of a scene, and the files of the pages. |
@@ -975,7 +975,7 @@ rules have only the differences:
 | `--button` | `button`, `select` | a button: hover, focus, pressed, disabled. Its colors are custom properties (`--button-fill`, `--button-text`, `--button-edge`, `--button-hover`): `.main`, a pressed button and the blocks of Flock Lab change them |
 | `--badge` | `.source`, `.tag`, `.rating` | a small label in a frame: LIVE, the tag of a game, the rating of a level |
 | `--frame` | `.field`, `.notice`, `pre`, `textarea`, the code in a text of `/docs` | a frame with a ground |
-| `--card` | `.card`, `.panel`, the result of Flock Lab | a part of a page in a border |
+| `--card` | `.card`, `.panel`, the result of Flock Lab | a part of a page in a border; the cards of `/examples` and `/docs` (`BoidsExamples.Card`: the title is the link, and its `::after` covers the card, so the card has one link and one focus ring) |
 | `--page`, `--nav` | `.page` (and its `nav` and `footer`) | the column of a page, the navigation |
 | `--strip` | `.strip` (with `.readings` and `.controls`) | the strip below a field |
 | `--legend` | `.legend` | the colors of a field: a dot, a dart (`i.dart`) or a box (`i.box`) |
@@ -983,9 +983,12 @@ rules have only the differences:
 | `--choices` | `.choices` | buttons with a name and a text (Ant Trail, Hive Guard) |
 | `--prose` | `.doc` | the typography of the HTML of the Markdown |
 
-The list of the games (`/examples`) uses `sibling-index()`: each game
-comes into the page 40 ms after the game above it, with no motion when
-the reader asks for less motion.
+The grids of cards (`/examples`, `/docs`) use `sibling-index()`: each
+card comes into the page 40 ms after the card before it, with no motion
+when the reader asks for less motion. A grid has one column on a phone,
+two on a tablet and three on a computer
+(`grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]`); `/docs` has two on
+a computer, in the column of the text.
 
 **Add a style:**
 

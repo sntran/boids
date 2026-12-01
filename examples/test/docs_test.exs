@@ -152,7 +152,9 @@ defmodule BoidsExamples.DocsTest do
       end
 
       index = Docs.html(:index)
-      for name <- names, do: assert(index =~ ~s(<li><a href="/docs/#{name}">))
+      # The index is a grid of cards: one card for each page, in order.
+      [grid] = Regex.run(~r/<ul class="cards grid.*?<\/ul>/s, index)
+      assert for([_, name] <- Regex.scan(~r/<h2[^>]*><a [^>]*href="\/docs\/([^"]+)"/, grid), do: name) == names
       assert Docs.html("no-such-page") == nil
     end
 

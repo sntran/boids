@@ -107,9 +107,7 @@ defmodule BoidsExamples.Docs do
             """
             <h1 id="the-documentation">The documentation</h1>
             <p class="lead">The pages of the folder <code>docs/</code> of the repository. The <a href="/">README</a> tells what the library is, and how to start a first flock.</p>
-            <ul class="list-none pl-0 *:border-t *:border-line *:pt-3.5 [&_li>a]:font-display [&_li>a]:text-lg [&_li>a]:font-semibold [&_li>a]:no-underline [&_li>p]:text-muted">
-            #{Enum.map_join(@pages, "\n", fn {name, %{title: title, summary: summary}} -> ~s(  <li><a href="/docs/#{name}">#{escape.(title)}</a><p>#{escape.(summary)}</p></li>) end)}
-            </ul>
+            #{BoidsExamples.Card.grid(for {name, %{title: title, summary: summary}} <- @pages, do: BoidsExamples.Card.card(%{href: "/docs/#{name}", title: title, text: summary}))}
             """}
          ])
 

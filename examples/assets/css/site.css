@@ -485,11 +485,11 @@
     .two [data-phone="tools"] { margin-top: 0; }
   }
 
-  /* The list of the games (/examples): the games come into the page one
+  /* A grid of cards (/examples, /docs): the cards come into the page one
      after the other (sibling-index), with no motion when the reader asks
      for less motion. */
   @media (prefers-reduced-motion: no-preference) {
-    .games > li { animation: rise 0.4s ease-out backwards; animation-delay: calc(sibling-index() * 40ms); }
+    .cards > li { animation: rise 0.4s ease-out backwards; animation-delay: calc(sibling-index() * 40ms); }
   }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
