@@ -395,7 +395,7 @@
   .field, .notice, pre, textarea, .docs .doc :not(pre) > code { @apply --frame; }
   /* On the pages of docs/, the code in a text has a frame. */
   .docs .doc :not(pre) > code { padding: 0 3px; border-radius: 3px; }
-  .source, .tag, .rating { @apply --badge; }
+  .source, .tag, .rating, .gamepad { @apply --badge; }
   .tag { margin-left: 8px; padding: 1px 7px; background: none; vertical-align: 2px; }
   .rating { background: none; color: inherit; letter-spacing: 0.07em; }
   .card, .panel, .flock-lab .result { @apply --card; }
@@ -409,6 +409,8 @@
      a phone (the classes phone and bar of the field). */
   .field { position: relative; overflow: hidden; }
   .source { position: absolute; top: 10px; left: 10px; }
+  /* A note of the controllers (gamepad.js): "Controller 1 connected". */
+  .gamepad { position: absolute; z-index: 4; top: 10px; right: 10px; color: var(--color-ink); }
   /* A text on the field while the page has no scene: the page waits for a
      free scene, or has no connection. */
   .notice {
@@ -446,6 +448,7 @@
   .field.phone .hud .reading span { font-size: --step(-2); }
   .field.phone .hud .reading b { font-size: --step(-1); }
   .field.phone .source { left: 8px; top: 5px; padding: 1px 6px; font-size: --step(-2); }
+  .field.phone .gamepad { right: 8px; top: 5px; padding: 1px 6px; font-size: --step(-2); }
   /* The message of the game, in a band below the readings. */
   .field.phone .band {
     display: block; position: absolute; z-index: 3; left: 0; right: 0; padding: 7px 12px; line-height: 1.4;

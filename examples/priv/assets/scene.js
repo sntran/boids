@@ -40,9 +40,15 @@
 //   (`{keys: ["left", "run"]}`). An action is `{label, key, codes}` (a
 //   key that the person holds) or `{label, send, codes}` (a message at
 //   each press). `codes` are the codes of the keys of a keyboard. `side:
-//   "left"` puts an action at the left corner. `mirror` is a list of
-//   buttons of the page: while a button shows in the page, a copy of it
-//   shows on the field of a phone.
+//   "left"` puts an action at the left corner. `phone: false` gives an
+//   action no key on the field of a phone (the keys of a second player),
+//   and `player: 2` tells the controllers that it is for the second
+//   player. `mirror` is a list of buttons of the page: while a button
+//   shows in the page, a copy of it shows on the field of a phone.
+//   The controllers of `gamepad.js` (next to this file) give these keys:
+//   the scene loads that file, and gives it `scene.keys` (the option)
+//   and `scene.hold(id, down)` (a key of the pad, "pad-up", or of an
+//   action).
 // - `scene.direction("left")` gives the direction of the world for a
 //   direction of the screen.
 // - The readings are in a bar at the top of the field.
@@ -74,6 +80,8 @@
 // as pairs of numbers.
 (function () {
   "use strict";
+  // The address of this file: the controllers (gamepad.js) are next to it.
+  var here = document.currentScript ? document.currentScript.src : "";
 
   function media(query) { return window.matchMedia ? window.matchMedia(query) : { matches: false }; }
   // A phone in portrait, and a phone in landscape.
@@ -346,7 +354,7 @@
         }
         (action.codes || []).forEach(function (code) { codes[code] = action.key ? { hold: action.key } : { send: action.send }; });
         all.push(element);
-        corners[action.side === "left" ? "left" : "right"].push(element);
+        if (action.phone !== false) { corners[action.side === "left" ? "left" : "right"].push(element); }
       });
       // A copy of a button of the page: the button, or `{button, when}`
       // with a function that tells when the copy shows.
@@ -445,7 +453,7 @@
       fit();
     }, 250);
 
-    if (options.keys) { makeKeys(options.keys); }
+    if (options.keys) { makeKeys(options.keys); pads(); }
     [portrait, landscape].forEach(function (query) {
       if (query.addEventListener) { query.addEventListener("change", layout); } else if (query.addListener) { query.addListener(layout); }
     });
@@ -1107,6 +1115,8 @@
       toWorld: toWorld,
       direction: direction,
       where: where,
+      keys: options.keys || null,
+      hold: setKey,
       // The view now, for the checks of the site: the turn, and the pixels
       // of the screen for one unit of the world.
       view: function () {
@@ -1120,6 +1130,15 @@
 
   // The scenes of the page.
   var scenes = [];
+
+  // The controllers of the games (gamepad.js), one time for the page.
+  function pads() {
+    if (pads.loaded || !here) { return; }
+    pads.loaded = true;
+    var script = document.createElement("script");
+    script.src = here.replace(/scene\.js(\?.*)?$/, "gamepad.js");
+    document.head.appendChild(script);
+  }
 
   // A button that changes a state of the scene.
   function toggle(button, change, labels) {
