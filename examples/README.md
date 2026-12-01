@@ -439,7 +439,7 @@ var scene = Boids.scene({
     on: {
       flick: function (flick) { scene.sense.post({spin: Math.round(flick.velocity[0])}); },
       tap: function () { scene.sense.post({launch: true}); },
-      motion: function (event) { if (event.state === "denied") { /* show the keys of the game */ } }
+      motion: function (event) { if (event.state === "denied" || event.state === "none") { /* show the keys of the game */ } }
     },
     // At each moment of the scene: the values that the server needs.
     send: function (sense) { return {paddle: Math.round(sense.tilt.x * 100) / 100}; }
@@ -469,7 +469,7 @@ there from then on (the functions of `on` and `send` run only then).
 |---|---|
 | `tilt` | `{x, y}`, each from -1 to 1. |
 | `heading` | An angle with no limit: the game uses the change between two moments (a spinner), or the angle modulo 2π (a dial). |
-| `aim` | The point of the world where the phone or the mouse points (a light gun). The middle of the world before the first aim. |
+| `aim` | The point of the world where the phone or the mouse points (a light gun). The middle of the world before the first aim, and null before the scene starts. |
 | `face` | `"up"` or `"down"`. |
 | `spin` | The angle of a finger that circles a point, with no limit. |
 | `sticks.left`, `sticks.right` | `{x, y, down}`: a vector of the length 1 or less, and `down` while a thumb, a key, the mouse or a controller holds the stick. |
@@ -504,11 +504,12 @@ there from then on (the functions of `on` and `send` run only then).
 `phase` is `"start"`, `"move"` or `"end"`. A wheel and a key give one
 event with the phase `"move"`. A drag and a pull stop when a second
 finger comes (then a pinch and a twist start), and a pull that stops so,
-or that the browser cancels, ends with the strength 0. Each gesture sends its events at one time: a fast drag
-gives `drag`, `pull` and `flick`, and the game uses the ones of `use`.
-Do not give one key to two inputs of a game, and do not give a key of
-the sense to the option `keys` of the scene too (the arrows are `tilt`
-and the right stick).
+or that the browser cancels, ends with the strength 0. One gesture can
+give more than one event: a fast drag gives `drag`, `pull` and `flick`,
+and the game gets only the events of the inputs of `use`. Do not give
+one key to two inputs of a game, and do not give a key of the sense to
+the option `keys` of the scene too (the arrows are `tilt` and the right
+stick).
 
 The field of a game with a gesture does not scroll the page and does not
 zoom: the canvas has `touch-action: none`, and no menu opens on a long
@@ -543,7 +544,7 @@ each frame (0.08 of a full tilt from one to the next) change the tilt by
 
 The layer gives the values to the page, and the page sends what its
 game needs, at most one message for each moment of the scene, as the
-keys do (a shared world closes a socket that sends too fast: see
+keys do (Crab Crossing closes a socket that sends too many messages: see
 [A world that the visitors share](#a-world-that-the-visitors-share)):
 
 - At each moment, the layer calls `send(sense)`. It sends the result
@@ -636,8 +637,8 @@ clipboard-write; fullscreen"`, with no `accelerometer`, `gyroscope` or
 start page. In Chromium, `document.featurePolicy.allowsFeature()` is
 true for the three in such a frame, and the events of the virtual
 sensors reach it: the tilt, the heading and a shake of the check work
-there. iOS asks for the permission in the frame (the tap is in the
-frame); nobody checked this on an iPhone yet.
+there. On iOS, the button and its tap are in the frame; nobody checked
+the permission there on an iPhone yet.
 
 ### The decisions
 
@@ -662,6 +663,9 @@ frame); nobody checked this on an iPhone yet.
   the vector "up" of the orientation. The signs of
   `accelerationIncludingGravity` can be different on iOS and Android: the
   layer uses only the size of an acceleration.
+- **Pointer events.** One code for the mouse, a pen and the fingers,
+  with `setPointerCapture`: a finger that leaves the field stays in its
+  gesture.
 - **The events of a gesture all come.** The layer does not choose
   between a drag, a pull and a flick: the game names the ones that it
   uses.
@@ -682,7 +686,9 @@ frame); nobody checked this on an iPhone yet.
 - Firefox and Safari on a computer: the check runs only in Chromium.
 - A phone in landscape: the angle of `screen.orientation` turns the tilt
   and the aim, with the sign of three.js (`DeviceOrientationControls`).
-  The check has the fake sensors in portrait only.
+  The check has the fake sensors in portrait only. One run by hand in
+  Chromium at 844 by 390 pixels (the angle 90) gave a tilt to the right
+  of the screen as +x, and a tilt to the top as +y.
 
 ## How it works
 
