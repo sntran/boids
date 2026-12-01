@@ -153,11 +153,16 @@ Cat = fun(K, Mode) ->
       end,
 
 %% The steps of the game, at each tick.
+%% The seeds and the berries for the page, made again only when they change.
+Marks = fun(Seeds, Berries) ->
+                [{X, Y, gold, 0.55} || {X, Y} <- [Center(S) || S <- Seeds]]
+                    ++ [{X, Y, warm, 1.2} || {X, Y} <- [Center(B) || B <- Berries]]
+        end,
 %% Eat: the mouse eats the seed or the berry of its cell.
 Eat = fun(_Tick, G = #{mouse := C, seeds := Seeds, berries := Berries}) ->
               case {lists:member(C, Seeds), lists:member(C, Berries)} of
-                  {true, _} -> G#{seeds := Seeds -- [C]};
-                  {_, true} -> G#{berries := Berries -- [C], fright := 6.0};
+                  {true, _} -> G#{seeds := Seeds -- [C], marks := Marks(Seeds -- [C], Berries)};
+                  {_, true} -> G#{berries := Berries -- [C], fright := 6.0, marks := Marks(Seeds, Berries -- [C])};
                   _ -> G
               end
       end,
@@ -202,9 +207,8 @@ Catch = fun(#{world := W, time := T}, G = #{home := Home, lives := Lives, grace 
                         G#{home := Home1}
                 end
         end,
-%% The end: all the seeds, or no life. The readings, the seeds and the
-%% berries for the page.
-End = fun(#{world := W, dt := Dt}, G = #{seeds := Seeds, berries := Berries, lives := Lives, fright := Fright}) ->
+%% The end: all the seeds, or no life. The readings for the page.
+End = fun(#{world := W, dt := Dt}, G = #{seeds := Seeds, lives := Lives, fright := Fright}) ->
               Phase = if Seeds =:= [] -> won; Lives =< 0 -> lost; true -> play end,
               Phase =/= play andalso boids:set_time_scale(W, 0.0),
               G#{fright := max(0.0, Fright - Dt),
@@ -214,9 +218,7 @@ End = fun(#{world := W, dt := Dt}, G = #{seeds := Seeds, berries := Berries, liv
                                 play when Fright > 0 -> <<"The cats are afraid of you: catch them before the berry ends.">>;
                                 play -> <<"Eat all the seeds of the maze.">>
                             end,
-                 readings => [{<<"Seeds">>, length(Seeds)}, {<<"Lives">>, Lives}, {<<"Berry">>, ceil(Fright)}],
-                 marks => [{X, Y, gold, 0.55} || {X, Y} <- [Center(S) || S <- Seeds]]
-                       ++ [{X, Y, warm, 1.2} || {X, Y} <- [Center(B) || B <- Berries]]}
+                 readings => [{<<"Seeds">>, length(Seeds)}, {<<"Lives">>, Lives}, {<<"Berry">>, ceil(Fright)}]}
       end,
 %% Where the mouse is: its cell and its direction, for the other steps.
 Where = fun(#{world := W}, G) ->
@@ -237,6 +239,6 @@ Where = fun(#{world := W}, G) ->
             #{name => afraid, shape => cat, color => rock, size => 3.6},
             #{name => home, shape => cat, color => rock, size => 3.2}],
   boids => [Mouse, Cat(tracker, scent), Cat(ambusher, scent), Cat(prowler, wander), Cat(warden, back)],
-  game => #{seeds => Cells("."), berries => Cells("o"), lives => 3, fright => 0.0, home => #{}, grace => 0.0,
-            mouse => Nest, dir => undefined, goals => #{}},
+  game => #{seeds => Cells("."), berries => Cells("o"), marks => Marks(Cells("."), Cells("o")), lives => 3,
+            fright => 0.0, home => #{}, grace => 0.0, mouse => Nest, dir => undefined, goals => #{}},
   step => [Where, Eat, Smells, Catch, End]}.

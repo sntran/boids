@@ -237,11 +237,17 @@ where = fn %{world: world}, game ->
   %{game | mouse: cell_of.(pos), dir: Map.get(data, :dir)}
 end
 
+# The seeds and the berries for the page, made again only when they change.
+marks = fn seeds, berries ->
+  for({x, y} <- Enum.map(seeds, center), do: {x, y, :gold, 0.55}) ++
+    for({x, y} <- Enum.map(berries, center), do: {x, y, :warm, 1.2})
+end
+
 # Eat: the mouse eats the seed or the berry of its cell.
 eat = fn _tick, %{mouse: c, seeds: seeds, berries: berries} = game ->
   cond do
-    c in seeds -> %{game | seeds: seeds -- [c]}
-    c in berries -> %{game | berries: berries -- [c], fright: 6.0}
+    c in seeds -> %{game | seeds: seeds -- [c], marks: marks.(seeds -- [c], berries)}
+    c in berries -> %{game | berries: berries -- [c], fright: 6.0, marks: marks.(seeds, berries -- [c])}
     true -> game
   end
 end
@@ -295,9 +301,8 @@ catch_mouse = fn %{world: world, time: time}, %{home: home, lives: lives, grace:
   end
 end
 
-# The end: all the seeds, or no life. The readings, the seeds and the
-# berries for the page.
-finish = fn %{world: world, dt: dt}, %{seeds: seeds, berries: berries, lives: lives, fright: fright} = game ->
+# The end: all the seeds, or no life. The readings for the page.
+finish = fn %{world: world, dt: dt}, %{seeds: seeds, lives: lives, fright: fright} = game ->
   phase =
     cond do
       seeds == [] -> :won
@@ -317,10 +322,7 @@ finish = fn %{world: world, dt: dt}, %{seeds: seeds, berries: berries, lives: li
 
   Map.merge(%{game | fright: max(0.0, fright - dt)}, %{
     message: message,
-    readings: [{"Seeds", length(seeds)}, {"Lives", lives}, {"Berry", ceil(fright)}],
-    marks:
-      for({x, y} <- Enum.map(seeds, center), do: {x, y, :gold, 0.55}) ++
-        for({x, y} <- Enum.map(berries, center), do: {x, y, :warm, 1.2})
+    readings: [{"Seeds", length(seeds)}, {"Lives", lives}, {"Berry", ceil(fright)}]
   })
 end
 
@@ -343,6 +345,7 @@ end
   game: %{
     seeds: cells.(["."]),
     berries: cells.(["o"]),
+    marks: marks.(cells.(["."]), cells.(["o"])),
     lives: 3,
     fright: 0.0,
     home: %{},
