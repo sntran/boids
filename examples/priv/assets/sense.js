@@ -897,7 +897,8 @@
       Object.keys(part).forEach(function (key) { parts[key] = part[key]; });
     };
     scene.onMoment(function () {
-      var values = options.send ? options.send(state) : null;
+      var values = null;
+      try { values = options.send ? options.send(state) : null; } catch (error) { setTimeout(function () { throw error; }); }
       var text = values ? JSON.stringify(values) : null;
       // A value that did not change goes to the server one time.
       var message = {};
