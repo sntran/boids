@@ -121,14 +121,6 @@ defmodule BoidsExamples.Games.HillFort do
   # Timber: one shot, 1 + 2.8; stone: two shots, 1 + 5.6.
   @costs %{timber: 4, stone: 7}
 
-  # The cost of rock, water and the keep in the fields of the enemy. It is
-  # not a block: on hexagons, a way of a field can go along the edge
-  # between a blocked hexagon and a hexagon with a cost, and pay only the
-  # cost of the ground. With no blocked hexagon in the grid of a field,
-  # each way pays the cost of the walls that it crosses. No way crosses a
-  # hexagon of the cost 100: the longest way around costs less.
-  @hard 100
-
   # The cost that the cells in the middle of the battlefield add for the
   # field of the squads that go around. The middle: the rows and the
   # columns of the band.
@@ -137,9 +129,9 @@ defmodule BoidsExamples.Games.HillFort do
   @band_cols 5..21
 
   # A squad that hunts smells a player at this cost or less (about this
-  # number of hexagons). The field to a player has no limit: with the
-  # cost 100 of the rock, the window of a field with a limit is all the
-  # grid, and the march goes farther (see "The limit" in docs/fields.md).
+  # number of hexagons): the limit of the field to a player. Its window is
+  # a part of the grid, and the march stops at the limit (see "The limit"
+  # in docs/fields.md).
   @nose 10
 
   @doc "The box of the world: the rectangle around all the hexagons."
@@ -160,7 +152,7 @@ defmodule BoidsExamples.Games.HillFort do
   @doc "The tanks of each player."
   def tanks, do: @tanks
 
-  @doc "The cost of the way to a player at which a squad that hunts smells it."
+  @doc "The limit of the field to a player: a squad that hunts smells a player at this cost or less."
   def nose, do: @nose
 
   @doc "The cost that a cell of the middle adds in the field of the squads that go around."
@@ -188,15 +180,15 @@ defmodule BoidsExamples.Games.HillFort do
   def shot_grid(rows), do: from_rows(rows, ~r/[ts#K]/)
 
   @doc """
-  The grid of the fields of the enemy: no cell is blocked. A wall of
-  timber or of stone has its cost (`costs/0`), so a way can go through
-  it. Rock, water and the keep cost 100, more than the longest way
-  around, so no way goes through them.
+  The grid of the fields of the enemy: rock, water and the keep are
+  blocked. A wall of timber or of stone has its cost (`costs/0`), so a
+  way can go through it, and a way through a gate between rock pays the
+  cost of the gate.
   """
   def cost_grid(rows) do
     grid = :boids_grid.new(%{size: {@cols, @rows}, cell_size: @cell, shape: @shape})
 
-    [{"t", @costs.timber}, {"s", @costs.stone}, {"#", @hard}, {"~", @hard}, {"K", @hard}]
+    [{"t", @costs.timber}, {"s", @costs.stone}, {"#", :blocked}, {"~", :blocked}, {"K", :blocked}]
     |> Enum.reduce(grid, fn {char, cost}, grid -> :boids_grid.set_cost(grid, cells(rows, [char]), cost) end)
   end
 
@@ -601,8 +593,8 @@ defmodule BoidsExamples.Games.HillFort do
     (60 degrees or less from it), with its center at `@front` or less from
     the tank, and with a cost to the goal of not more than the cost of the
     cell of the tank and 12; or nil. The field pushes the tank into that
-    wall. Rock and water cost 100 in the field, so they are never the
-    wall in front: it is timber or stone.
+    wall. Rock and water are blocked in the field and have no way, so they
+    are never the wall in front: it is timber or stone.
     """
     def wall_ahead(%{fields: fields, grids: %{land: land}}, %{pos: pos, state: %{field: name}}) do
       with field when field != nil <- Map.get(fields, name),
@@ -1121,7 +1113,9 @@ defmodule BoidsExamples.Games.HillFort do
       Enum.reduce(Map.keys(state.fields), state, fn name, state ->
         grid = if name == :flank, do: flank, else: costs
 
-        if shorter?(state.fields[name], grid, :infinity, cell) do
+        limit = if match?({:hunt, _n}, name), do: HillFort.nose(), else: :infinity
+
+        if shorter?(state.fields[name], grid, limit, cell) do
           %{state | dirty: MapSet.put(state.dirty, name), changes: state.changes + 1}
         else
           %{state | skipped: state.skipped + 1}
@@ -1186,7 +1180,7 @@ defmodule BoidsExamples.Games.HillFort do
         case name do
           :fort -> :boids_field.new(state.costs, HillFort.goals(state.rows, state.keep))
           :flank -> :boids_field.new(state.flank, HillFort.goals(state.rows, state.keep))
-          {:hunt, n} -> :boids_field.new(state.costs, [state.cells[n]])
+          {:hunt, n} -> :boids_field.new(state.costs, [state.cells[n]], %{limit: HillFort.nose()})
         end
 
       {:reductions, later} = Process.info(self(), :reductions)
@@ -1404,7 +1398,7 @@ defmodule BoidsExamples.Games.HillFort do
     end
 
     # A squad smells a player when the cost of the way to it is the nose
-    # or less. The field has no limit (see `HillFort.nose/0`).
+    # or less: the limit of the field (see `HillFort.nose/0`).
     defp smells?(field, pos) do
       case :boids_field.distance(field, pos) do
         :infinity -> false

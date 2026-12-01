@@ -124,32 +124,38 @@ defmodule BoidsExamples.Games.HillFortTest do
   end
 
   # In the fields of the enemy a wall is a cost: the time to break it.
-  # Rock, water and the keep cost 100, and are never on a way.
-  test "in the fields of the enemy, a wall of timber costs 4, a wall of stone 7, and rock 100" do
+  # Rock, water and the keep are blocked, and are never on a way.
+  test "in the fields of the enemy, a wall of timber costs 4, a wall of stone 7, and rock is blocked" do
     rows = HillFort.map()
     costs = HillFort.cost_grid(rows)
     assert :boids_grid.cost(costs, {8, 7}) == 4.0 and :boids_grid.cost(costs, {9, 5}) == 7.0
-    assert :boids_grid.cost(costs, {6, 2}) == 100.0 and :boids_grid.cost(costs, {12, 5}) == 100.0
+    assert :boids_grid.blocked(costs, {6, 2}) and :boids_grid.blocked(costs, {12, 5})
     assert :boids_grid.cost(costs, {10, 7}) == 1.0
-    # No cell of the grid of a field is blocked.
+    # The blocked cells of the grid of a field: the rock, the water and the keep.
     {cols, height} = HillFort.size()
-    refute Enum.any?(for(i <- 0..(cols - 1), j <- 0..(height - 1), do: {i, j}), &:boids_grid.blocked(costs, &1))
+    blocked = for i <- 0..(cols - 1), j <- 0..(height - 1), :boids_grid.blocked(costs, {i, j}), do: {i, j}
+    assert Enum.sort(blocked) == Enum.sort(HillFort.cells(rows, ["#", "~", "K"]))
 
     # The gate of stone of the bailey, between rock: the way from out of
-    # the bailey (3, 3) pays its cost, and costs 7 more than the way from
-    # the cell behind the gate (3, 5), or more. With rock as a block, a way
-    # of a field on hexagons goes along the edge between the rock and the
-    # stone, and pays only the ground.
+    # the bailey (3, 3) pays its cost, and costs 6.66 more than the way
+    # from the cell behind the gate (3, 5), as with rock of the cost 100.
+    # Before the fix of the fields on hexagons, a way went along the edge
+    # between the rock and the stone, and paid only the ground (2.7).
     field = :boids_field.new(costs, HillFort.goals(rows, @keep))
     out = :boids_field.distance(field, HillFort.center({3, 3}))
     inside = :boids_field.distance(field, HillFort.center({3, 5}))
     assert out - inside > 6.0
 
-    blocked = :boids_grid.set_cost(costs, HillFort.cells(rows, ["#", "~", "K"]), :blocked)
-    leak = :boids_field.new(blocked, HillFort.goals(rows, @keep))
+    hard = :boids_grid.set_cost(costs, HillFort.cells(rows, ["#", "~", "K"]), 100)
+    high = :boids_field.new(hard, HillFort.goals(rows, @keep))
 
-    assert :boids_field.distance(leak, HillFort.center({3, 3})) - :boids_field.distance(leak, HillFort.center({3, 5})) <
-             2.0
+    high_cost =
+      :boids_field.distance(high, HillFort.center({3, 3})) - :boids_field.distance(high, HillFort.center({3, 5}))
+
+    assert_in_delta out - inside, high_cost, 0.01
+
+    # Rock has no way: a tank never takes it for the wall in front of it.
+    assert :boids_field.distance(field, HillFort.center({6, 2})) == :infinity
   end
 
   test "the keys of player 1 turn the tank, move it forward and back, and shoot shells" do
@@ -337,10 +343,13 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert break.({23, 6}) == [:flank]
     # The gate of the camp: on the ways to the fort only.
     assert break.({20, 9}) == [:fort]
-    # The gate of the bailey: on the two ways.
-    assert Enum.sort(break.({5, 8})) == [:flank, :fort]
+    # The wall of the bailey in front of the rock: on the ways to the fort
+    # only. Behind it, the rock is blocked: the cell gives no way to the
+    # squads that go around (with rock of the cost 100, a way through the
+    # rock changed their field too).
+    assert break.({5, 8}) == [:fort]
     later = state(scene)
-    assert later.broken == 4 and later.changes == 5 and later.remade == 5 and later.skipped == 3
+    assert later.broken == 4 and later.changes == 4 and later.remade == 4 and later.skipped == 4
 
     # Two walls at one time: one field again for the two.
     GenServer.cast(scene.director, {:shell, {8, 7}, {:player, 1}})
