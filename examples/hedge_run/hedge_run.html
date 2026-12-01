@@ -361,6 +361,8 @@
     el("panel").setAttribute("data-state", x.phase);
     var next = el("next");
     var name = x.name + " (garden " + x.garden + " of " + x.gardens + ")";
+    // The name of the garden in a sentence: "the herb garden".
+    var inside = x.name.charAt(0).toLowerCase() + x.name.slice(1);
     if (x.phase === "play") {
       say(x.fright > 0
         ? "<b>The cats are afraid of you.</b> Catch them before the berry ends. " + plural(x.left, "seed") + " left."
@@ -370,7 +372,7 @@
       say("<b>A cat caught you.</b> " + (x.lives === 1 ? "1 life" : x.lives + " lives") + " left.");
       next.hidden = true;
     } else if (x.phase === "cleared") {
-      say("<b>You ate all the seeds of " + x.name + ".</b> You sent " + plural(x.sent, "cat") + " back to the dens.");
+      say("<b>You ate all the seeds of " + inside + ".</b> You sent " + plural(x.sent, "cat") + " back to the dens.");
       next.textContent = "Next garden";
       next.hidden = false;
     } else if (x.phase === "won") {
@@ -378,7 +380,7 @@
       next.textContent = "Play again";
       next.hidden = false;
     } else {
-      say("<b>The cats caught you 3 times.</b> Try " + x.name + " again.");
+      say("<b>The cats caught you 3 times.</b> Try " + inside + " again.");
       next.textContent = "Try again";
       next.hidden = false;
     }

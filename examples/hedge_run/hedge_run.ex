@@ -447,9 +447,6 @@ defmodule BoidsExamples.Games.HedgeRun do
     @doc "The kinds of cats, in the order of their dens."
     def kinds, do: [:tracker, :ambusher, :prowler, :warden]
 
-    @doc "The distances at which the prowler and the warden see the mouse."
-    def sight, do: %{prowler: @near, warden: @far}
-
     @doc "The seconds of a cat in its den."
     def rest, do: @rest
 
