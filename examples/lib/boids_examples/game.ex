@@ -29,7 +29,6 @@ defmodule BoidsExamples.Game do
 
         [_, _] ->
           quote do
-            for {_language, path} <- unquote(forks), do: @external_resource(path)
             @boids_examples_fork Map.new(unquote(forks), fn {language, path} -> {language, File.read!(path)} end)
 
             @doc "The fork of the game: its script in Erlang (`fork.erl`) and in Elixir (`fork.exs`)."
@@ -44,6 +43,9 @@ defmodule BoidsExamples.Game do
     quote do
       @behaviour BoidsExamples.Game
       @external_resource unquote(page)
+      # The scripts of a fork, also before they exist: a new script then
+      # compiles the module again.
+      for {_language, path} <- unquote(forks), do: @external_resource(path)
       @boids_examples_page File.read!(unquote(page))
 
       @doc "The page of the game: the file next to its module, with the extension `.html`."

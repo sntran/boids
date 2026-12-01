@@ -121,6 +121,7 @@ defmodule BoidsExamples.Fork.Allow do
                  {:io_lib, :format, 2},
                  {:io_lib, :fwrite, 2},
                  {Kernel, :inspect, 1},
+                 {Kernel, :**, 2},
                  {String.Chars, :to_string, 1},
                  {Access, :get, 2},
                  {Access, :get, 3},
