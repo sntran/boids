@@ -1,0 +1,28 @@
+// A test, and not the site: two Durable Objects of one Worker, each a VM
+// of BEAM.com, as two Erlang nodes (see README.md). Only for wrangler dev:
+// do not deploy it.
+{
+  "name": "boids-nodes-test",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["no_handle_cross_request_promise_resolution"],
+  "rules": [{ "type": "Data", "globs": ["**/*.com"], "fallthrough": true }],
+  // Each object of the class Node is one VM and one Erlang node: n1, n2.
+  "durable_objects": { "bindings": [{ "name": "NODE", "class_name": "Node" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Node"] }],
+  // The VM connects to another node with node:net. This module gives it a
+  // WebSocket to /.tcp/PORT of the object of that node.
+  "alias": { "node:net": "./net.js" },
+  "vars": {
+    // DIST_NAME makes the runtime start the VM with -proto_dist wasm_tcp.
+    // Each object gives its own name (worker.js).
+    "DIST_NAME": "node@10.0.0.1",
+    "DIST_COOKIE": "boids-nodes-test",
+    "DIST_LISTEN": "true",
+    "BEAM_MAX_WEBSOCKETS": "16",
+    // No snapshot: with a snapshot at the boot point, the second VM
+    // restores the first one, and the distribution of the first VM (its
+    // node name) is in that snapshot.
+    "BEAM_SNAPSHOT": "off"
+  }
+}
