@@ -193,8 +193,10 @@ defmodule BoidsExamples.CrabCrossingTest do
     result
   end
 
-  @slow %{from: 40, to: 60, dir: -1, speed: 5.0, schools: [{62, 5}]}
-  @fast %{from: 40, to: 60, dir: -1, speed: 11.0, schools: [{75, 5}]}
+  # The crab of a visitor who is alone stands at y 25: the slow school
+  # comes from 17 units, and the fast school from 30 units.
+  @slow %{from: 40, to: 60, dir: -1, speed: 5.0, schools: [{42, 5}]}
+  @fast %{from: 40, to: 60, dir: -1, speed: 11.0, schools: [{55, 5}]}
 
   test "a slow school parts around a crab (dodge and separation), and a fast school sends it back to the beach" do
     # The slow school sees the crab 1.5 seconds ahead: it parts, and no
