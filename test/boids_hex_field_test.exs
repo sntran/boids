@@ -626,6 +626,47 @@ defmodule BoidsHexFieldTest do
                       1.0e3 + :boids_vec.dist(center(grid, {9, 9}), center(grid, {0, 0})) * 1.05
     end
 
+    # A wall across a grid of 9 x 7 cells in the column 4, with one gate
+    # cell {4, 3}, and the goal {8, 3}. A way pays the cost of the gate
+    # also when the cells of the wall are blocked: it does not go along the
+    # edge between a blocked cell and the gate. The numbers are the costs
+    # from {3, 3} less the costs from {5, 3}: with a gate of the cost 1, and
+    # with a gate of the cost 7 in a blocked wall and in a wall of the cost
+    # 100.
+    test "a gate with a cost in a blocked wall costs as much as in a wall of a high cost" do
+      gate = fn shape, cost, wall ->
+        grid =
+          open(9, 7, shape)
+          |> :boids_grid.set_cost(for(j <- 0..6, j != 3, do: {4, j}), wall)
+          |> :boids_grid.set_cost([{4, 3}], cost)
+
+        field = :boids_field.new(grid, [{8, 3}])
+        d = fn cell -> :boids_field.distance(field, center(grid, cell)) end
+        {d.({3, 3}) - d.({5, 3}), field, grid}
+      end
+
+      numbers = %{
+        {:hex, :pointy, :odd} => {2.0, 7.34},
+        {:hex, :pointy, :even} => {2.0, 8.0},
+        {:hex, :flat, :odd} => {1.73, 7.06},
+        {:hex, :flat, :even} => {1.73, 7.06}
+      }
+
+      for {shape, {free, stone}} <- numbers do
+        {open, _, _} = gate.(shape, 1, :blocked)
+        {blocked, field, grid} = gate.(shape, 7, :blocked)
+        {high, _, _} = gate.(shape, 7, 100)
+        assert_in_delta open, free, 0.01
+        assert_in_delta blocked, stone, 0.01
+        assert_in_delta high, stone, 0.01
+        # The gate adds 5.3 to 6, as the 6 of the gate on squares.
+        assert blocked - open > 5.3 and blocked - open < 6.01
+        # From the cell before the gate, the direction goes to the gate.
+        to = :boids_vec.normalize(:boids_vec.sub(center(grid, {4, 3}), center(grid, {3, 3})))
+        assert angle(:boids_field.direction(field, center(grid, {3, 3})), to) < 1.0
+      end
+    end
+
     test "costs that are very different give the values of their equation" do
       # A way of one row: the goal, a cell of the cost 500, and cells of
       # the cost 1. The march jumps over the buckets with no cell.
