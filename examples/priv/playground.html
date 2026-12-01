@@ -447,14 +447,14 @@
   setMode("json");
 
   // The fork of the address: ?fork=SLUG, or #code=LANGUAGE.PACKED (a link).
+  // Else the first definition runs.
   var wanted = new URLSearchParams(location.search).get("fork");
   var linked = /^#code=(erlang|elixir)\.([A-Za-z0-9_-]+)$/.exec(location.hash);
+  el("definition").value = JSON.stringify(presets[Object.keys(presets)[0]], null, 2);
   if (linked) {
     fromLink(linked[1], linked[2]);
   } else if (wanted && data.forks.some(function (one) { return one.slug === wanted; })) {
     if (data.on) { load(wanted); } else { off("Code forks run only where the VM is your own."); }
-  } else {
-    el("definition").value = JSON.stringify(presets[Object.keys(presets)[0]], null, 2);
   }
 </script>
 </body>
