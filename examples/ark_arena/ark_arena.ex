@@ -129,7 +129,7 @@ defmodule BoidsExamples.Games.ArkArena do
         wait: 0.0,
         safe: Map.get(args, :safe, @safe),
         shoot: false,
-        blast: nil
+        blasts: []
       }
 
       {:ok,
@@ -161,7 +161,7 @@ defmodule BoidsExamples.Games.ArkArena do
     # Decide: the hits of the hordes that touch the rover, and the shots.
     @impl true
     def handle_decide(%{neighbors: neighbors, dt: dt, lookup: lookup}, %{pos: pos, state: state} = boid) do
-      state = %{state | wait: max(state.wait - dt, 0.0), safe: max(state.safe - dt, 0.0)}
+      state = %{state | wait: state.wait - dt, safe: max(state.safe - dt, 0.0)}
       touching = Enum.filter(neighbors, &(&1.group in Game.hordes() and &1.dist <= Game.reach(boid) + Game.reach(&1)))
 
       state =
@@ -173,7 +173,14 @@ defmodule BoidsExamples.Games.ArkArena do
           state
         end
 
-      state = if state.fire and state.wait <= 0, do: %{state | wait: @every, shoot: true}, else: state
+      # One shot each 0.12 second on average, at most one in a step.
+      state =
+        cond do
+          state.fire and state.wait <= 0 -> %{state | wait: max(state.wait, -@every) + @every, shoot: true}
+          state.wait < 0 -> %{state | wait: 0.0}
+          true -> state
+        end
+
       {:ok, %{boid | state: state, data: show(state)}}
     end
 
@@ -192,11 +199,11 @@ defmodule BoidsExamples.Games.ArkArena do
         {:ok, _} = :gen_boid.start(state.space, Game.Shot, shot)
       end
 
-      if state.blast do
-        {:ok, _} = :gen_boid.start(state.space, Game.Shockwave, %{pos: pos, strength: state.blast})
+      for strength <- state.blasts do
+        {:ok, _} = :gen_boid.start(state.space, Game.Shockwave, %{pos: pos, strength: strength})
       end
 
-      {:ok, %{boid | pos: pos, vel: {vx, vy}, state: %{state | shoot: false, blast: nil}}}
+      {:ok, %{boid | pos: pos, vel: {vx, vy}, state: %{state | shoot: false, blasts: []}}}
     end
 
     # A part of the position at a side of the arena: the rover stops there.
@@ -217,7 +224,7 @@ defmodule BoidsExamples.Games.ArkArena do
     end
 
     def handle_cast({:shockwave, strength}, %{state: state} = boid),
-      do: {:noreply, %{boid | state: %{state | blast: strength}}}
+      do: {:noreply, %{boid | state: %{state | blasts: [strength | state.blasts]}}}
 
     defp show(state), do: %{aim: state.aim, safe: state.safe > 0}
   end
@@ -382,8 +389,10 @@ defmodule BoidsExamples.Games.ArkArena do
       it. A goat that it sees is a target too (`pursue` of the group
       `goats`, with a larger weight): a pack takes the goats on its way.
     - A runner is fast. It hunts the rover, and it `evade`s the sight of
-      the rover (the aim): it keeps out of the way of the shots, and comes
-      from a flank.
+      the rover (the aim) in a radius of 12 units: it keeps out of the way
+      of the shots. In front of the rover, the two rules push against each
+      other, and `wander` takes the runner to a side: it comes to the
+      rover from a flank, where the sight is farther than 12 units.
 
     Each one stays in the arena (`contain`). A hit stops it, and it tells
     the director (`down`). A horde that touches the rover stops too
@@ -405,7 +414,8 @@ defmodule BoidsExamples.Games.ArkArena do
     def rules(:runners) do
       [
         {:pursue, 2.0, %{target: {:boid, :rover}}},
-        {:evade, 4.0, %{target: {:boid, :sight}, radius: 14, max_time: 0.5}},
+        {:evade, 4.0, %{target: {:boid, :sight}, radius: 12, max_time: 0.5}},
+        {:wander, 1.5},
         {:separation, 2.0, %{radius: 3.0, groups: [:grunts, :runners, :splitters]}},
         {:contain, 3.0, %{margin: 4}}
       ]
@@ -452,12 +462,14 @@ defmodule BoidsExamples.Games.ArkArena do
     """
     @behaviour :gen_boid
 
-    @separate {:separation, 2.0, %{radius: 3.2, groups: [:grunts, :runners, :splitters]}}
+    @separate {:separation, 1.5, %{radius: 3.0, groups: [:grunts, :runners, :splitters]}}
     @inside {:contain, 3.0, %{margin: 5}}
 
     @doc "The rules of a splitter that hunts alone (`hunt`), and of one that follows its maker (`follow`)."
     def rules(:hunt), do: [{:pursue, 1.5, %{target: {:boid, :rover}}}, {:wander, 0.8}, @separate, @inside]
-    def rules(:follow), do: [{:leader, 3.0, %{target: {:related, :made_by}, distance: 3.0}}, @separate, @inside]
+
+    def rules(:follow),
+      do: [{:leader, 4.0, %{target: {:related, :made_by}, distance: 3.5, slow_radius: 4.0}}, @separate, @inside]
 
     @impl true
     def init(%{pos: pos, vel: vel, size: size, speed: speed, director: director, space: space} = args) do
@@ -666,6 +678,7 @@ defmodule BoidsExamples.Games.ArkArena do
         saved: 0,
         taken: 0,
         kills: 0,
+        crashes: 0,
         hits: 0,
         events: [],
         number: 0,
@@ -774,7 +787,7 @@ defmodule BoidsExamples.Games.ArkArena do
     end
 
     defp event({:split, pos}, state), do: note(%{state | score: state.score + @split}, "split", pos, @split)
-    defp event({:crash, _group, pos}, state), do: note(state, "crash", pos, 0)
+    defp event({:crash, _group, pos}, state), do: note(%{state | crashes: state.crashes + 1}, "crash", pos, 0)
 
     defp event({:hit, pos}, %{phase: phase} = state) when phase in [:between, :play] do
       state = note(%{state | hull: state.hull - 1, hits: state.hits + 1}, "hit", pos, 0)
@@ -822,6 +835,7 @@ defmodule BoidsExamples.Games.ArkArena do
           saved: 0,
           taken: 0,
           kills: 0,
+          crashes: 0,
           hits: 0,
           events: [],
           most: 0
