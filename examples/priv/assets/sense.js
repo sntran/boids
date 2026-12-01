@@ -575,9 +575,11 @@
       return Math.atan2(dy, dx);
     }
 
+    // A finger near the point of the spin turns nothing: the next angle
+    // far from it starts again.
     function spinTo(at) {
       var angle = spinAngle(at);
-      if (angle === null) { return; }
+      if (angle === null) { spinAt = null; return; }
       if (spinAt !== null) {
         var change = wrap(angle - spinAt);
         state.spin += change;
