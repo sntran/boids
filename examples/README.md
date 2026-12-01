@@ -2,7 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-18 games in `/examples`, and a playground. The site runs at
+19 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -45,6 +45,7 @@ a part of the library: the Hex package does not have them.
 | [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
+| [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads cross a river to the fort, and each shot can break a wall of timber or of stone. | A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields of directions that are made again only where the new open cell changes them, a field with costs of its own, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -299,7 +300,7 @@ A page tells `Boids.scene` what it needs:
 
 | Option or attribute | What |
 |---|---|
-| `keys: {into, pad, actions, mirror}` | The keys of the game. `into` is the element of the page that gets the keys on a large screen. `pad: true` gives four arrows. An action is `{label, key, codes}` (a key that the person holds) or `{label, send, codes}` (a message at each press); `side: "left"` puts it at the left corner. `mirror` is a list of buttons of the page: while a button shows in the page, a copy of it shows on the field. An entry can be `{button, when, end}`: `when` is a function that tells when the copy shows, and `end: false` is for a button that is not for the end of a level. |
+| `keys: {into, pad, actions, mirror}` | The keys of the game. `into` is the element of the page that gets the keys on a large screen. `pad: true` gives four arrows. An action is `{label, key, codes}` (a key that the person holds) or `{label, send, codes}` (a message at each press); `side: "left"` puts it at the left corner. `phone: false` gives an action no key on the field of a phone (the keys of a second player), and `player: 2` gives it to the second controller (see [Controllers](#controllers)). `mirror` is a list of buttons of the page: while a button shows in the page, a copy of it shows on the field. An entry can be `{button, when, end}`: `when` is a function that tells when the copy shows, and `end: false` is for a button that is not for the end of a level. |
 | `message: element` | The element with the message of the game, or a list of elements (the first one that shows and has a text). `{from, stay}` has a function `stay` that tells when the message stays: for a game with no copy of a button on the field. |
 | `data-phone="tools"` | An element of the page (the tools of a game) that is just below the field on a phone. `data-phone="open"` on an element between it and the column of the page lets it go there. |
 | `scene.toWorld(event)` | The point of the world under a click or a touch. |
@@ -360,6 +361,45 @@ The pictures are in `examples/phone/`. CI runs the check in the job
 for each pull request, and keeps the pictures of the pages as the
 artifact `phone-pictures` of the run: look at them before a merge. A
 merge to `main` deploys the site.
+
+## Controllers
+
+A controller that the computer or the phone paired (with Bluetooth or a
+cable) plays each game with keys, with no other step. The site uses the
+Gamepad API of the browser (`navigator.getGamepads()` and the event
+`gamepadconnected`), not Web Bluetooth.
+[`gamepad.js`](priv/assets/gamepad.js) gives the keys of the game: the
+option `keys` of `Boids.scene`. `scene.js` loads it for each scene with
+keys, so a game needs no change.
+
+| Part of the controller | Key of the game |
+|---|---|
+| The d-pad and the left stick | The arrows: the four arrows of the pad (`pad: true`), or an action with the code of an arrow key or of W, A, S or D (`ArrowLeft` or `KeyA` for left, and so on). In Rock Patrol: Left, Right and Thrust. |
+| A, B, X and Y | The other actions, in their order. A is the main action: Fire, Steal, Burst. |
+| The shoulder buttons and the triggers | The action with the code of Shift (Run, Hurry, Fast), or else the action of A. In a game with no other action, A gives the action with Shift too. |
+| Start | The button of the page for the end of a level (the list `mirror`): Next, Play again. In a game with no action, A gives it too. |
+
+- **Two players:** the first controller is player 1, and the second one
+  is player 2. An action with `player: 2` is for the second controller
+  (Hill Fort). In a game with no action for player 2, each controller is
+  player 1. One controller and the keyboard also work: the controller is
+  player 1, and the keyboard plays player 2 with the keys of player 2.
+- **The arrows are directions of the screen,** as the arrows on the
+  field: on a phone in portrait, the scene turns them to directions of
+  the world.
+- **A note on the field** tells when a controller connects: "Controller
+  1 connected", for 3 seconds.
+- **A browser gives a controller to a page only after a press of one of
+  its buttons** while the page shows. That is a rule of the browsers for
+  privacy: press a button first.
+- **On GitHub Pages,** the site runs in a frame at `/boids/app`, of the
+  same origin as the start page. The permission of the Gamepad API (the
+  policy `gamepad`) has the default `self`, so the frame gets the
+  controllers with no change of the start page of beam.com. In Chromium,
+  `document.featurePolicy.allowsFeature("gamepad")` is true in the
+  frame, and `navigator.getGamepads()` works there. A check with two
+  fake controllers in the frame moved the two tanks of Hill Fort, and
+  they shot.
 
 ## How it works
 
@@ -506,6 +546,80 @@ merge to `main` deploys the site.
   crab, and fish pass at the two sides of it; with no `dodge` and no
   `separation`, at 0.1 to 0.2. A fast school (11 to 12.5) looks only 0.3
   second ahead: it hits the crab, and the crab goes back to the beach.
+- Hill Fort is the example for a grid that changes while the world runs,
+  and for two players on one device: [`hill_fort.ex`](hill_fort/hill_fort.ex).
+  The battlefield is a grid of 26 by 17 pointy hexagons of the width 6
+  (`{hex, pointy, odd}`), with walls of timber (one hit), walls of stone
+  (two hits), water, and the keep of the fort. Each tank has the option
+  `walkable` with the grid `land` (the walls, the keep and the water). A
+  shell has the option `walkable` with the grid `shots` (the walls and
+  the keep, not the water): it gets that grid at each step, and it flies
+  over the river. The rules of each kind of boid (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | The tank of a player | | `Tank.tracks/3` 1, a rule of its own: the velocity of its keys in one step. Speed 11 forward and 6 back, a turn of 2.8 radians in a second, a shell each 0.45 second |
+  | The leader of a squad | `lead` | `flow` 3 with the field of its squad, `separation` 1.5 (radius 5), `walls` 1 |
+  | The other tanks of a squad | `follow` | `leader` 3 with the target `{related, follows}` (distance 4), `separation` 2 in the squad (radius 4.5), `flow` 0.5 with the field of the squad, `walls` 1. They are 1.3 times as fast as the leader, so they keep up with it |
+  | A tank of a squad that hunts | `chase`: it sees a player at 24 or less, with no wall between them | `pursue` 3 of that player, `separation` 1.5 (radius 5), `walls` 1 |
+  | A shell | | No rule: it flies straight, at 40 for 1.4 seconds (a player) or at 26 for 1.6 seconds (the enemy) |
+
+  The fields: `fort` goes to the open hexagons at 2 hexagons or less
+  from the keep; `flank` goes to the same goals on a grid where the
+  middle of the battlefield costs 6, so its way goes around the middle
+  and across a ford at a side; `{hunt, N}` goes to the cell of player N,
+  with `limit => 10`. A squad that hunts follows the field of the player
+  nearest to its leader, or the field of the fort when its leader is out
+  of the limit. The turret of a tank of the enemy aims at a player that
+  it sees, or at the keep when it is at 28 or less, and the tank shoots
+  when the turret is on the target.
+
+  The decisions:
+
+  - **A broken wall is a new grid for the same names.** A shell that
+    meets a wall tells the director, and the director makes the grids
+    `land` and `shots` again with `boids:set_grid/3` while the world
+    runs. A wall of stone cracks at the first hit, and breaks at the
+    second.
+  - **A field is made again only when the new open cell changes it:**
+    when the way through the new cell, from one of the open cells next to
+    it to another one, costs less than the way of the field by more than
+    a quarter of a hexagon, in the limit of the field
+    (`Director.shorter?/4`). The costs of a field are 0 to 8 % more than
+    the costs of the shortest ways, so a smaller change is not a change.
+    A wall of the palisade changes the goals, so the fields `fort` and
+    `flank` are made again. Of the 26 walls of the map, 12 change the
+    field `fort` (6 of them are the palisade) and 18 the field `flank`;
+    2 change no field. A field takes 72,000 to 84,000 reductions, about
+    0.9 ms on a computer (`hill_fort_test.exs` measures it).
+  - **The field to a player is made again only when the player is 2
+    hexagons or more from its goal,** and only for a player that a squad
+    hunts. A squad near the player sees it, and chases it with `pursue`.
+  - **A squad forms again under a new leader:** when the leader is gone,
+    the director gives the squad the tank nearest to its goal as the new
+    leader (the message `lead`), and relates the other tank to it
+    (`boids:relate/4`). The relations of a tank go with the tank.
+  - **The tanks of the enemy search for their neighbors at one step of
+    3** (`search => 3`): the search is the largest part of a step.
+  - **Two players on one device (couch co-op):** the two tanks are in
+    the scene of one visitor, so the game needs no server of its own and
+    works on GitHub Pages too. The keys of player 2 end with `2`, and a
+    key of player 2 brings the second tank into the battle. Their
+    actions have `phone: false` and `player: 2`: on a phone there is one
+    player, and the second controller is player 2.
+  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
+    one scheduler, a moment for the page at each tick) for 10 seconds,
+    with two players that drive, turn and shoot all the time, and the 4
+    squads of the last wave on the battlefield: 2.15 to 3.02 million
+    reductions in 5 runs (median 2.54 million), with 7 to 19 fields made
+    (0.28 to 1.14 million reductions). The moments are 7.3 KB/s. The
+    first wave with one player: 1.00 to 1.35 million. The heaviest part
+    is the step of each tank (about 1,000 reductions), then the fields.
+    Rock Patrol, measured in the same way, does 1.39 to 1.49 million.
+  - **The page draws the hull of a tank of the enemy in the direction of
+    its way** (from the moments), and its turret in the direction of the
+    boid. The state of the walls goes to the page as one digit for each
+    wall (26 characters), and the map is in the header of the scene.
 
 ## The limit of the scenes
 
