@@ -2,7 +2,7 @@
 // (`navigator.getGamepads()` and the event `gamepadconnected`). A
 // controller that the computer or the phone paired (with Bluetooth or a
 // cable) works with no other step. scene.js loads this file for a scene
-// with keys.
+// with keys or with the option `sense`.
 //
 // A controller gives the keys of the game: the option `keys` of
 // `Boids.scene` (`scene.keys`). So each game with keys gets the
@@ -25,6 +25,11 @@
 //
 // The arrows of the pad are directions of the screen, so on a phone the
 // scene turns them to directions of the world, as for a touch.
+//
+// For a scene with the option `sense` (sense.js), the two sticks of the
+// first controller are the two sticks of the game (`scene.sense.sticks`),
+// and the right stick turns the heading: a full circle of the stick is a
+// full turn.
 (function () {
   "use strict";
   // The buttons of the standard map of a controller.
@@ -148,6 +153,12 @@
     requestAnimationFrame(poll);
     var scenes = (window.Boids && window.Boids.scenes || []).filter(function (scene) { return scene.keys; });
     var pads = list().sort(function (a, b) { return a.index - b.index; });
+    // The sticks of the first controller, for the gestures of a scene.
+    var first = pads[0];
+    (window.Boids && window.Boids.scenes || []).forEach(function (scene) {
+      if (!scene.sense || !scene.sense.fromPad) { return; }
+      scene.sense.fromPad(first ? [first.axes[0] || 0, first.axes[1] || 0] : null, first ? [first.axes[2] || 0, first.axes[3] || 0] : null);
+    });
     var now = {};
     pads.forEach(function (pad, n) {
       var player = n + 1, was = before[pad.index] || { down: {} };

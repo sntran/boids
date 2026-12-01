@@ -411,6 +411,22 @@
   .source { position: absolute; top: 10px; left: 10px; }
   /* A note of the controllers (gamepad.js): "Controller 1 connected". */
   .gamepad { position: absolute; z-index: 4; top: 10px; right: 10px; color: var(--color-ink); }
+  /* The gestures and the motion (sense.js): the button that starts the
+     motion on iOS, a note (the line of the controls, or the calibration of
+     the aim), and a ring with a knob for each stick under a thumb. */
+  .sense-start { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .sense-note {
+    position: absolute; z-index: 4; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 90%;
+    padding: 4px 10px; border: 1px solid var(--color-line); border-radius: 4px; background: --transparent(var(--color-panel), 90%);
+    font-size: --step(-1); text-align: center; pointer-events: none;
+  }
+  .sense-stick {
+    position: absolute; z-index: 2; border: 2px solid --transparent(var(--color-ink), 35%); border-radius: 50%;
+    transform: translate(-50%, -50%); pointer-events: none;
+  }
+  .sense-stick i {
+    position: absolute; left: 30%; top: 30%; width: 40%; height: 40%; border-radius: 50%; background: --transparent(var(--color-ink), 30%);
+  }
   /* A text on the field while the page has no scene: the page waits for a
      free scene, or has no connection. */
   .notice {

@@ -51,6 +51,13 @@
 //   action).
 // - `scene.direction("left")` gives the direction of the world for a
 //   direction of the screen.
+// - `sense`: the gestures and the motion of the person, for a game that
+//   uses them (`sense.js` next to this file, and examples/README.md,
+//   "Gestures and motion"). The scene loads that file, and its values
+//   are in `scene.sense`:
+//       sense: {use: {tilt: "move the paddle"}, on: {...}, send: function (sense) { ... }}
+// - `scene.onMoment(function (moment) { ... })` gets each moment of the
+//   scene after the scene takes it.
 // - The readings are in a bar at the top of the field.
 // - `message`: the element of the page with the message of the game (or
 //   a list of elements: the first one that shows and has a text). On a
@@ -80,7 +87,8 @@
 // as pairs of numbers.
 (function () {
   "use strict";
-  // The address of this file: the controllers (gamepad.js) are next to it.
+  // The address of this file: the controllers (gamepad.js) and the
+  // gestures and the motion (sense.js) are next to it.
   var here = document.currentScript ? document.currentScript.src : "";
 
   function media(query) { return window.matchMedia ? window.matchMedia(query) : { matches: false }; }
@@ -453,7 +461,8 @@
       fit();
     }, 250);
 
-    if (options.keys) { makeKeys(options.keys); pads(); }
+    if (options.keys || options.sense) { pads(); }
+    if (options.keys) { makeKeys(options.keys); }
     [portrait, landscape].forEach(function (query) {
       if (query.addEventListener) { query.addEventListener("change", layout); } else if (query.addListener) { query.addListener(layout); }
     });
@@ -473,6 +482,7 @@
       }
       if (moment.x && options.onMore) { options.onMore(moment.x); }
       (moment.r || []).forEach(function (pair) { reading(pair[0], pair[1]); });
+      watchers.forEach(function (watcher) { watcher(moment); });
     }
 
     // The position between two moments. A boid that went across a side of
@@ -995,6 +1005,9 @@
       return false;
     }
 
+    // The functions that get each moment (scene.onMoment).
+    var watchers = [];
+
     // The life of the socket. The page has a socket, and so a scene on the
     // server, only while the visitor sees the page. When the visitor leaves
     // the page or hides it, the page sends "bye" and closes its socket: the
@@ -1117,28 +1130,45 @@
       where: where,
       keys: options.keys || null,
       hold: setKey,
-      // The view now, for the checks of the site: the turn, and the pixels
-      // of the screen for one unit of the world.
+      onMoment: function (watcher) { watchers.push(watcher); },
+      // The values of the gestures and the motion (sense.js). They have
+      // their defaults at once, and sense.js changes them when it runs.
+      sense: options.sense ? {
+        ready: false, motion: "wait", device: "computer", tilt: { x: 0, y: 0 }, heading: 0, aim: null, face: "up", spin: 0, pointer: null,
+        sticks: { left: { x: 0, y: 0, down: false }, right: { x: 0, y: 0, down: false } }
+      } : null,
+      // The view now: the turn, the pixels of the screen for one unit of
+      // the world, and the box of the world (null before the start).
       view: function () {
         var rect = canvas.getBoundingClientRect();
-        return { turn: turn, crop: !!crop, phone: onField, boost: boost, unit: rect.width / canvas.width * W / (run ? run.box[0] : 160) };
+        return { turn: turn, crop: !!crop, phone: onField, boost: boost, unit: rect.width / canvas.width * W / (run ? run.box[0] : 160), box: run ? run.box : null };
       }
     };
     scenes.push(self);
+    if (options.sense) { load("sense.js", function () { window.BoidsSense.attach(self, canvas, options.sense); }); }
     return self;
   }
 
   // The scenes of the page.
   var scenes = [];
 
-  // The controllers of the games (gamepad.js), one time for the page.
-  function pads() {
-    if (pads.loaded || !here) { return; }
-    pads.loaded = true;
-    var script = document.createElement("script");
-    script.src = here.replace(/scene\.js(\?.*)?$/, "gamepad.js");
-    document.head.appendChild(script);
+  // A file next to this file, one time for the page. `then` runs when the
+  // file is loaded.
+  var files = {};
+  function load(file, then) {
+    if (!here) { return; }
+    if (!files[file]) {
+      var waiting = files[file] = [];
+      var script = document.createElement("script");
+      script.src = here.replace(/scene\.js(\?.*)?$/, file);
+      script.onload = function () { files[file] = true; waiting.forEach(function (one) { one(); }); };
+      document.head.appendChild(script);
+    }
+    if (then) { if (files[file] === true) { then(); } else { files[file].push(then); } }
   }
+
+  // The controllers of the games (gamepad.js).
+  function pads() { load("gamepad.js"); }
 
   // A button that changes a state of the scene.
   function toggle(button, change, labels) {
