@@ -40,7 +40,7 @@
 @source "../../priv/assets/*.js";
 /* Words of the texts and of the scripts that are also names of utility
    classes. No page uses them as classes. */
-@source not inline("blur fixed grow hidden inline resize ring shadow table transform visible");
+@source not inline("absolute blur filter fixed grow hidden inline resize ring shadow table transform visible");
 
 /* A phone in portrait, as in scene.js. */
 @custom-variant phone (@media (max-width: 700px) and (orientation: portrait));
