@@ -685,9 +685,11 @@ defmodule BoidsExamples.Games.SwarmTable do
       that point for 1.5 to 2.5 seconds: `flee` 3 of the point,
       `separation` 1, `wander` 0.6 and `contain` 2 in the table. Speed 16.
     - `build`: it goes back, and builds the nest again: `arrive` 2.5 at the
-      nest with a slow radius of 6, `cohesion` 1, `separation` 1.2 and
-      `flee` 5 of the ball. Speed 10. Near the nest (3.5 or less), it is
-      `home` again. A wasp at home that is 9 or more from its nest builds.
+      nest with a slow radius of 6, `cohesion` 1, and `flee` 5 of the
+      ball. Speed 10. Near the nest (3.5 or less), it is `home` again. A
+      wasp at home that is 9 or more from its nest builds. This mode has
+      no `separation`: two wasps that come back side by side can stop
+      when separation pushes each one back as much as arrive pulls it.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.SwarmTable, as: Game
@@ -720,7 +722,6 @@ defmodule BoidsExamples.Games.SwarmTable do
       [
         {:arrive, 2.5, %{target: nest, slow_radius: 6}},
         {:cohesion, 1.0},
-        {:separation, 1.2, %{radius: 1.8}},
         {:flee, 5.0, %{target: {:group, :ball}, radius: 9}}
       ]
     end

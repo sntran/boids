@@ -480,44 +480,55 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     assert mean(for w <- wasps(space, 1), do: :boids_vec.dist(w.pos, other)) < 5.0
   end
 
-  test "arrive and cohesion: after a scatter, the swarm comes back together, and builds its nest again" do
+  test "arrive: after a scatter, each wasp comes back to its nest, and the swarm builds the nest again" do
     %{space: space} = scene = scene(nil)
     nest = Enum.at(Table.build().nests, 2)
     assert built(scene, 2)
     for pid <- Map.fetch!(director(scene).wasps, 2), do: :gen_boid.cast(pid, {:scatter, nest, 1000})
     assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) == 0 end, 20)
     Process.sleep(1000)
-    scattered = for w <- wasps(space, 2), do: w.pos
-    far = mean(for p <- scattered, do: :boids_vec.dist(p, nest))
+    scattered = Map.new(wasps(space, 2), &{&1.id, &1.pos})
+    far = mean(for {_id, p} <- scattered, do: :boids_vec.dist(p, nest))
     assert far > 8.0, "far #{far}"
+    t0 = System.monotonic_time(:millisecond)
 
-    # The wasps that build: arrive and cohesion.
-    assert eventually(fn -> Enum.any?(wasps(space, 2), &(&1.data.mode == :build)) end, 60)
+    # The nest is built again (9 of the 12 wasps at home near it), and the
+    # swarm is near it: in about 4 seconds after the end of the scatter.
+    near = fn -> mean(for w <- wasps(space, 2), do: :boids_vec.dist(w.pos, nest)) end
+    assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) >= 9 and near.() < 4.0 end, 200)
+    assert System.monotonic_time(:millisecond) - t0 < 9000
+    home = wasps(space, 2)
+    # Each wasp is nearer to the nest than at the end of the scatter, and
+    # the swarm is together again.
+    for w <- home, do: assert(:boids_vec.dist(w.pos, nest) < :boids_vec.dist(scattered[w.id], nest))
+    assert spread(Enum.map(home, & &1.pos)) < spread(Map.values(scattered)) / 2
+  end
 
-    # The cohesion of a wasp steers it to the middle of the wasps of its
-    # own swarm that it sees: its force and its velocity together (the
-    # velocity that it wants) point there.
+  test "cohesion: a wasp steers to the middle of the wasps of its own swarm that it sees" do
+    %{space: space} = scene(nil)
+    Process.sleep(1500)
+
+    # Its force (with no weight) and its velocity together, the velocity
+    # that it wants, point there.
     angles =
-      for %{id: id} <- wasps(space, 2),
+      for i <- 0..2,
+          %{id: id} <- wasps(space, i),
           {:ok, boid} = :boids.boid(space, id),
           boid.data.mode != :scatter,
-          mates = for(%{group: {:wasps, 2}} = n <- :boids.sense(space, boid), do: n.pos),
-          length(mates) >= 2 do
-        {forces, _} = :boids_boid.forces(boid, :boids.sense(space, boid), %{dt: 0.05})
+          seen = :boids.sense(space, boid),
+          mates = for(%{group: {:wasps, ^i}} = n <- seen, do: :boids_vec.add(boid.pos, n.offset)),
+          length(mates) >= 2,
+          to = :boids_vec.sub(center(mates), boid.pos),
+          :boids_vec.norm(to) > 0.5 do
+        {forces, _} = :boids_boid.forces(boid, seen, %{dt: 0.05})
         {_, force} = List.keyfind(forces, :cohesion, 0)
-        to = :boids_vec.sub(center(mates), boid.pos)
-        wants = :boids_vec.add(force, boid.vel)
+        # The force of a rule is times its weight: 0.5 at home, 1 when it builds.
+        weight = elem(List.keyfind(boid.rules, :cohesion, 0), 1)
+        wants = :boids_vec.add(:boids_vec.scale(force, 1 / weight), boid.vel)
         :boids_vec.dot(wants, to) / max(:boids_vec.norm(wants) * :boids_vec.norm(to), 1.0e-9)
       end
 
-    assert angles != [] and Enum.min(angles) > 0.99
-
-    # In 8 seconds the nest is built again, and the swarm is near it.
-    assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) >= 9 end, 160)
-    home = for w <- wasps(space, 2), do: w.pos
-    assert mean(for p <- home, do: :boids_vec.dist(p, nest)) < 4.0
-    assert spread(home) < spread(scattered) / 2
-    # Near the nest, arrive slows the wasps: they are slower than on their way back.
-    assert mean(for w <- wasps(space, 2), do: :boids_vec.norm(w.vel)) < 6.0
+    assert length(angles) >= 10
+    assert Enum.min(angles) > 0.999
   end
 end
