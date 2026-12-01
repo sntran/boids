@@ -756,10 +756,10 @@ defmodule BoidsExamples.Games.CaterpillarDrop do
   @impl true
   def kinds(_scene) do
     [
-      %{name: "gardener", shape: "gardener", color: "warm", size: 2.2},
+      %{name: "gardener", shape: "gardener", color: "warm", size: 2.8},
       %{name: "heads", shape: "caterpillar", color: "plum", size: 1.5},
       %{name: "segments", shape: "caterpillar", color: "leaf", size: 1.5},
-      %{name: "drops", shape: "drop", color: "cool", size: 0.7}
+      %{name: "drops", shape: "drop", color: "cool", size: 0.85}
     ]
   end
 

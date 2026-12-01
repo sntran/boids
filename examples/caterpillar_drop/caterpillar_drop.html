@@ -92,10 +92,10 @@
   // of the world that the page draws. The scene draws the stones.
   function beneath(ctx, scale, height, c, now, sprites, view) {
     ctx.fillStyle = c.leaf;
-    for (var k = 0; k <= 40; k++) {
-      var hx = k * 4 * scale, hy = (1.2 + (k * 7 % 5) * 0.25) * scale;
-      ctx.globalAlpha = 0.55 + (k % 3) * 0.12;
-      ctx.beginPath(); ctx.arc(hx, hy, (2.2 + (k * 3 % 4) * 0.3) * scale, 0, 2 * Math.PI); ctx.fill();
+    for (var k = 0; k <= 53; k++) {
+      var hx = k * 3 * scale, hy = (0.2 + (k * 7 % 5) * 0.15) * scale;
+      ctx.globalAlpha = 0.4 + (k % 3) * 0.1;
+      ctx.beginPath(); ctx.arc(hx, hy, (1.5 + (k * 3 % 4) * 0.25) * scale, 0, 2 * Math.PI); ctx.fill();
     }
     ctx.globalAlpha = 1;
     leaves.forEach(function (leaf, n) {
