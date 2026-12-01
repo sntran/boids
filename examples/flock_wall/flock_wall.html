@@ -112,7 +112,7 @@
     if (x.state === "play") {
       text = "Level " + x.level + " of " + x.levels + ", " + x.name + ". Hit each bird two times, and the wall is gone." +
         " Swipe as the ball meets the paddle, and the ball curves." +
-        (touch ? " With no motion, touch the field: the paddle goes to your finger." : "");
+        (touch && scene.sense.device === "phone" ? " With no motion, touch the field: the paddle goes to your finger." : "");
     } else if (x.state === "clear") {
       text = "The wall of level " + x.level + " is gone, with " + x.score + " points. The next wall has a new shape, and it moves more.";
     } else if (x.state === "won") {
@@ -294,13 +294,15 @@
       ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.35, 0, 0, 2 * Math.PI); ctx.ellipse(x + r * 0.5, y - r * 0.2, r * 0.6, r * 0.3, 0, 0, 2 * Math.PI); ctx.fill();
     });
     ctx.globalAlpha = 1;
-    // The ground below the paddle.
+    // The ground below the paddle, with blades of grass.
     var top = (height - 2.5) * scale;
     ctx.fillStyle = c.grass; ctx.fillRect(0, top, w, h - top);
-    ctx.strokeStyle = c.leaf; ctx.globalAlpha = 0.5; ctx.lineWidth = Math.max(1, scale * 0.15);
-    for (var i = 0; i < 64; i++) {
-      var gx = (i + 0.5) * w / 64;
-      ctx.beginPath(); ctx.moveTo(gx, top + scale * 0.6); ctx.lineTo(gx - scale * 0.4, top - scale * 0.6); ctx.moveTo(gx, top + scale * 0.6); ctx.lineTo(gx + scale * 0.5, top - scale * 0.4); ctx.stroke();
+    ctx.strokeStyle = c.leaf; ctx.globalAlpha = 0.55; ctx.lineWidth = Math.max(1, scale * 0.14); ctx.lineCap = "round";
+    for (var i = 0; i < 120; i++) {
+      var r1 = Math.sin(i * 12.9898) * 43758.5453, r2 = Math.sin(i * 78.233) * 12345.6789;
+      r1 -= Math.floor(r1); r2 -= Math.floor(r2);
+      var gx = (i + r1) * w / 120, tall = scale * (0.6 + 1.2 * r2), lean = scale * (r1 - 0.5) * 0.8;
+      ctx.beginPath(); ctx.moveTo(gx, top + scale * 0.8); ctx.quadraticCurveTo(gx, top, gx + lean, top + scale * 0.8 - tall); ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }
@@ -324,7 +326,7 @@
         }
       } else if (more.held) {
         var hint = scene.sense && scene.sense.device === "phone" ? "Tap to launch" : "Click or press Space";
-        label(ctx, view, px, py - scale * 7, hint, c.gold, 0.6 + 0.4 * Math.sin(now * 0.005), scale * 2.6, 0);
+        label(ctx, view, px, py - scale * 24, hint, c.gold, 0.6 + 0.4 * Math.sin(now * 0.005), scale * 2.6, 0);
       }
     }
     effects = effects.filter(function (e) { return now - e.at < 1400; });

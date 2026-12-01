@@ -376,7 +376,7 @@ defmodule BoidsExamples.Games.FlockWall do
         )
         when mode != :away do
       hits = hits + 1
-      GenServer.cast(state.director, {:hit, id, pos, hits, curve})
+      GenServer.cast(state.director, {:hit, id, pos, point, hits, curve})
       boid = %{boid | data: %{data | hits: hits}, state: %{state | point: point}}
       if hits >= 2, do: {:noreply, switch(boid, :away)}, else: {:noreply, switch(boid, :scatter)}
     end
@@ -434,7 +434,7 @@ defmodule BoidsExamples.Games.FlockWall do
     a bird (a circle), the paddle (its top) or a side of the box. It
     bounces there, and goes on in its new direction for the rest of the
     step. It sends `{hit, Point, Curve}` to the bird that it touches, and
-    `{bounce, X}` to the director at the paddle. A ball under the paddle
+    `bounce` to the director at the paddle. A ball under the paddle
     is lost: it tells the director, and stops.
     """
     @behaviour :gen_boid
@@ -574,7 +574,7 @@ defmodule BoidsExamples.Games.FlockWall do
             {bounce_off(vel, normal), state}
 
           {:paddle, part} ->
-            GenServer.cast(state.director, {:bounce, elem(at, 0)})
+            GenServer.cast(state.director, :bounce)
             # A small random part (2.4 degrees at most) breaks a loop of
             # the ball that comes back to the same point again and again.
             {Game.from_paddle(part + (:rand.uniform() - 0.5) * 0.08, speed), state}
@@ -708,8 +708,9 @@ defmodule BoidsExamples.Games.FlockWall do
 
     # --- GenServer -------------------------------------------------------
 
-    # The options are from a test: the levels, the first level and the
-    # balls.
+    # The options are from a test: the levels, the first level, the
+    # balls, and the time before the paddle launches the ball (`launch`,
+    # nil for never).
     @impl true
     def init({space, options}) do
       state = %{
@@ -730,6 +731,7 @@ defmodule BoidsExamples.Games.FlockWall do
         swipe: nil,
         bounced: nil,
         balls: Map.get(options, :balls, @balls),
+        after: Map.get(options, :launch, @launch),
         score: 0,
         best: 0,
         state: :play,
@@ -747,7 +749,7 @@ defmodule BoidsExamples.Games.FlockWall do
     def handle_call(:status, _from, state), do: {:reply, show(state), state}
 
     @impl true
-    def handle_cast({:hit, id, pos, hits, curve}, %{state: :play} = state) do
+    def handle_cast({:hit, id, pos, point, hits, curve}, %{state: :play} = state) do
       case state.birds do
         %{^id => _bird} ->
           kind = if hits >= 2, do: :away, else: :hit
@@ -755,7 +757,7 @@ defmodule BoidsExamples.Games.FlockWall do
           score = state.score + points
           state = %{state | score: score, best: max(state.best, score)}
           state = event(state, kind, pos, points, if(curve, do: 1, else: 0))
-          {:noreply, state |> scatter(id, pos) |> lose(id, hits)}
+          {:noreply, state |> scatter(id, pos, point) |> lose(id, hits)}
 
         _ ->
           {:noreply, state}
@@ -763,7 +765,7 @@ defmodule BoidsExamples.Games.FlockWall do
     end
 
     # The ball met the paddle: a swipe just before it gives spin.
-    def handle_cast({:bounce, x}, %{state: :play} = state), do: {:noreply, served(state, {x, Game.deck()})}
+    def handle_cast(:bounce, %{state: :play} = state), do: {:noreply, served(state)}
 
     def handle_cast({:lost, x}, %{state: :play} = state) do
       state = event(%{state | ball: nil, balls: state.balls - 1}, :lost, {x, 0.0}, 0, 0)
@@ -772,7 +774,7 @@ defmodule BoidsExamples.Games.FlockWall do
         {:noreply, %{state | state: :over}}
       else
         :gen_boid.cast(state.paddle, {:held, true})
-        {:noreply, %{state | launch: Game.now() + @launch}}
+        {:noreply, %{state | launch: later(state)}}
       end
     end
 
@@ -828,13 +830,13 @@ defmodule BoidsExamples.Games.FlockWall do
 
     # The ball leaves the paddle (a bounce or a launch): a swipe just
     # before gives the spin; else a swipe can come just after.
-    defp served(%{swipe: {s, at}} = state, _point) do
+    defp served(%{swipe: {s, at}} = state) do
       if Game.now() - at <= @early,
         do: spin(%{state | swipe: nil}, s),
         else: %{state | swipe: nil, bounced: Game.now()}
     end
 
-    defp served(state, _point), do: %{state | bounced: Game.now()}
+    defp served(state), do: %{state | bounced: Game.now()}
 
     defp spin(%{ball: ball} = state, s) when ball != nil do
       :gen_boid.cast(ball, {:spin, s})
@@ -869,7 +871,7 @@ defmodule BoidsExamples.Games.FlockWall do
           regroup: nil,
           paddle: paddle,
           ball: nil,
-          launch: now + @launch,
+          launch: later(state),
           swipe: nil,
           bounced: nil,
           state: :play
@@ -901,20 +903,25 @@ defmodule BoidsExamples.Games.FlockWall do
         pos = {px, py + 1.0 + Game.radius() + 0.2}
         {:ok, ball} = :gen_boid.start(space, Ball, %{pos: pos, vel: vel, speed: level.speed, director: self()})
         :gen_boid.cast(state.paddle, {:held, false})
-        served(event(%{state | ball: ball, launch: nil}, :launch, pos, 0, 0), pos)
+        served(event(%{state | ball: ball, launch: nil}, :launch, pos, 0, 0))
       else
         _ -> state
       end
     end
 
+    # The time when the paddle launches the ball, if the person does not.
+    defp later(%{after: nil}), do: nil
+    defp later(%{after: ms}), do: Game.now() + ms
+
     # The paddle launches the ball when the person does not.
     defp auto(%{state: :play, ball: nil, launch: at} = state, now) when is_integer(at) and now >= at, do: launch(state)
     defp auto(state, _now), do: state
 
-    # A hit scatters the birds near its point. They and the bird of the
-    # hit are loose: they get places again at the next regroup.
-    defp scatter(%{space: space} = state, id, point) do
-      near = for %{id: other, group: :birds} <- :boids.near(space, point, @scatter), other != id, do: other
+    # A hit scatters the birds near the bird of the hit, away from the
+    # point where the ball touched it. They and the bird of the hit are
+    # loose: they get places again at the next regroup.
+    defp scatter(%{space: space} = state, id, pos, point) do
+      near = for %{id: other, group: :birds} <- :boids.near(space, pos, @scatter), other != id, do: other
 
       for other <- near, Map.has_key?(state.birds, other), do: :gen_boid.cast(state.birds[other].pid, {:scatter, point})
       regroup = state.regroup || Game.now() + @regroup
@@ -1044,9 +1051,9 @@ defmodule BoidsExamples.Games.FlockWall do
       # shapes of Boids.scene).
       %{name: "paddle", shape: "bough", color: "fur", size: 1.0},
       %{name: "ball", shape: "seed", color: "gold", size: 1.2},
-      %{name: "birds", shape: "starling", color: "cool", size: 2.4},
-      %{name: "hurt", shape: "starling", color: "warm", size: 2.4},
-      %{name: "away", shape: "starling", color: "rock", size: 2.4}
+      %{name: "birds", shape: "starling", color: "cool", size: 2.7},
+      %{name: "hurt", shape: "starling", color: "warm", size: 2.7},
+      %{name: "away", shape: "starling", color: "rock", size: 2.7}
     ]
   end
 
