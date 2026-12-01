@@ -133,7 +133,7 @@ defmodule BoidsExamples.Games.SkyGallery do
       %{
         name: "Gates open",
         length: 60_000,
-        goal: 1200,
+        goal: 1500,
         flocks: 2,
         size: 4,
         speed: 8.0,
@@ -146,7 +146,7 @@ defmodule BoidsExamples.Games.SkyGallery do
       %{
         name: "Lantern hour",
         length: 60_000,
-        goal: 1800,
+        goal: 2200,
         flocks: 3,
         size: 4,
         speed: 9.0,
@@ -159,7 +159,7 @@ defmodule BoidsExamples.Games.SkyGallery do
       %{
         name: "Night parade",
         length: 60_000,
-        goal: 2400,
+        goal: 3000,
         flocks: 3,
         size: 5,
         speed: 10.0,
@@ -172,7 +172,7 @@ defmodule BoidsExamples.Games.SkyGallery do
       %{
         name: "Last ride",
         length: 60_000,
-        goal: 3000,
+        goal: 3800,
         flocks: 4,
         size: 5,
         speed: 11.0,

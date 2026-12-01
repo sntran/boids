@@ -422,7 +422,7 @@
     var left = more ? Math.max(0, more.ammo - pending()) : 6;
     var p = sight();
     if (p) {
-      var sx = p[0] * scale, sy = (height - p[1]) * scale, r = reach * scale, empty = more && left === 0;
+      var sx = p[0] * scale, sy = (height - p[1]) * scale, r = reach * scale, empty = more && more.state === "play" && left === 0;
       ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(2, scale * 0.3);
       if (empty) { ctx.setLineDash([scale * 0.6, scale * 0.5]); }
       ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);

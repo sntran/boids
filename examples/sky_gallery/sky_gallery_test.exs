@@ -91,9 +91,9 @@ defmodule BoidsExamples.Games.SkyGalleryTest do
 
     moment = Scene.frame(scene, 1)
 
-    assert [["Round", "1 of 4"], ["Score", 0], ["Goal", "0 of 1200"], ["Time", _], ["Shots", "6 of 6"]] = moment.r
+    assert [["Round", "1 of 4"], ["Score", 0], ["Goal", "0 of 1500"], ["Time", _], ["Shots", "6 of 6"]] = moment.r
 
-    assert %{state: :play, round: 1, rounds: 4, name: "Gates open", goal: 1200, ammo: 6, shots: 6, events: []} =
+    assert %{state: :play, round: 1, rounds: 4, name: "Gates open", goal: 1500, ammo: 6, shots: 6, events: []} =
              moment.x
 
     # The sight is a boid, at the middle of the sky.
