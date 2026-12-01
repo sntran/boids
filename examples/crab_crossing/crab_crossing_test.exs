@@ -88,14 +88,14 @@ defmodule BoidsExamples.CrabCrossingTest do
     header = Scene.header(scene)
     assert header.box == [160, 90]
     assert Enum.map(header.kinds, & &1.name) == ["fish", "fast fish", "you", "crab", "rival"]
-    assert [[0, 0, 20, 90, "gold", "Beach"], [140, 0, 160, 90, "rock", "Rocks"]] = header.zones
+    assert [[0, 0, 20, 90, "gold"], [140, 0, 160, 90, "rock", "Rocks"]] = header.zones
     assert Enum.map(header.lanes, &Enum.at(&1, 2)) == [1, -1, 1, -1, 1, -1]
     assert Enum.map(header.lanes, &Enum.at(&1, 3)) == [0, 1, 0, 1, 0, 1]
     assert length(header.rocks) == 3
 
     # 60 fish, the crab of the visitor and 2 crabs of the computer.
     assert length(fish(scene)) == 60
-    assert %{data: %{number: 1}, pos: {9.0, _}} = crab(scene)
+    assert %{data: %{number: 1}, pos: {9.0, 6.0}} = crab(scene)
     assert length(crabs(scene)) == 3
     assert %{phase: :count, round: 1, you: 1, watch: nil, players: 1, computer: true} = x(scene)
 

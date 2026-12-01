@@ -194,8 +194,9 @@
 
   // The lanes under the boids: a line between two lanes, the line of the
   // rocks, and arrows that move in the direction of each stream (a warm
-  // color for a fast stream). The splashes of the hits too.
-  function beneath(ctx, scale, height, c, now) {
+  // color for a fast stream). The label of the beach, and the splashes of
+  // the hits too.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
     var top = 0, bottom = height * scale;
     ctx.lineWidth = 2;
     lanes.forEach(function (lane, n) {
@@ -222,6 +223,14 @@
       for (var k = 0; k * 20 < bottom; k++) { if (k % 2 === 0) { ctx.fillRect(finish - 3, k * 20, 6, 20); } }
     }
     ctx.globalAlpha = 1;
+    // The label of the beach: at its bottom on a computer, and at its side
+    // near the lanes on a phone (the keys cover the other half).
+    var label = view.turn ? [17, 45] : [10, 2.6];
+    view.upright(label[0] * scale, (height - label[1]) * scale, function () {
+      ctx.font = "600 " + Math.round(scale * (view.turn ? 3.6 : 2.9)) + "px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = c.gold; ctx.fillText("Beach", 0, 0);
+    });
     splashes = splashes.filter(function (p) { return now - p.at < 1100; });
     splashes.forEach(function (p) {
       var k = Math.max(0, now - p.at) / 1100;

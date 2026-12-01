@@ -522,7 +522,9 @@ defmodule BoidsExamples.Games.CrabCrossing do
     end
 
     # The crabs of a round on the beach: the first visitors are the players.
-    # A player who is alone races 2 crabs of the computer.
+    # A player who is alone races 2 crabs of the computer. The crabs start
+    # in the half of the beach from y 6 to 44: on a phone in portrait, the
+    # keys cover the other half.
     defp line_up(state) do
       state = Enum.reduce(Map.keys(state.crabs), state, &remove(&2, &1))
       players = Enum.take(state.visitors, Crossing.most())
@@ -532,7 +534,7 @@ defmodule BoidsExamples.Games.CrabCrossing do
 
       crabs =
         for {owner, number} <- Enum.with_index(owners, 1), into: %{} do
-          y = 90 * number / (count + 1)
+          y = if count == 1, do: 25.0, else: 6 + 38 * (number - 1) / (count - 1)
           start = Map.get(state.options, :start, Crossing.marks().start)
 
           options =
@@ -673,9 +675,9 @@ defmodule BoidsExamples.Games.CrabCrossing do
     [
       %{name: "fish", shape: "fish", color: "cool", size: 0.9},
       %{name: "fast fish", shape: "fish", color: "warm", size: 1.0},
-      %{name: "you", shape: "crab", color: "gold", size: 1.5},
-      %{name: "crab", shape: "crab", color: "plum", size: 1.5},
-      %{name: "rival", shape: "crab", color: "fur", size: 1.5}
+      %{name: "you", shape: "crab", color: "gold", size: 1.8},
+      %{name: "crab", shape: "crab", color: "plum", size: 1.8},
+      %{name: "rival", shape: "crab", color: "fur", size: 1.8}
     ]
   end
 
@@ -683,7 +685,9 @@ defmodule BoidsExamples.Games.CrabCrossing do
   def header(_scene) do
     %{
       ground: "water",
-      zones: [[0, 0, @beach, @height, "gold", "Beach"], [@finish, 0, @width, @height, "rock", "Rocks"]],
+      # The page draws the label of the beach: at the top of the field, the
+      # label of a zone is under the note of the connection.
+      zones: [[0, 0, @beach, @height, "gold"], [@finish, 0, @width, @height, "rock", "Rocks"]],
       lanes: for(lane <- @lanes, do: [lane.from, lane.to, lane.dir, if(fast?(lane), do: 1, else: 0)])
     }
   end
