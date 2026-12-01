@@ -472,7 +472,7 @@ there from then on (the functions of `on` and `send` run only then).
 
 | Value of `scene.sense` | What |
 |---|---|
-| `tilt` | `{x, y}`, each from -1 to 1. |
+| `tilt` | `{x, y, from}`: `x` and `y` from -1 to 1, and `from` the input that moved the tilt last: `"motion"`, `"mouse"`, `"keys"` or `"stick"`. A paddle takes a place from the motion and the mouse, and a speed from the keys and a stick. |
 | `heading` | An angle with no limit: the game uses the change between two moments (a spinner), or the angle modulo 2π (a dial). |
 | `aim` | The point of the world where the phone or the mouse points (a light gun). The middle of the world before the first aim, and null before the scene starts. |
 | `face` | `"up"` or `"down"`. |
@@ -490,7 +490,7 @@ there from then on (the functions of `on` and `send` run only then).
 
 | Input | Gives | On a phone | On a computer |
 |---|---|---|---|
-| `tilt` | `sense.tilt` | Tilt the phone. Across the screen, 0 is level (the gravity). Along the screen, 0 is the pose of the calibration: the first reading, or `calibrate()`. 25 degrees is a full tilt (1). | The arrows (1 while a key is down), or the place of the mouse on the field (0 at the middle, 1 at a side). |
+| `tilt` | `sense.tilt` | Tilt the phone. Across the screen, 0 is level (the gravity). Along the screen, 0 is the pose of the calibration: the first reading, or `calibrate()`. 25 degrees is a full tilt (1). | The arrows (1 while a key is down), or the place of the mouse on the field (0 at the middle, 1 at a side). A controller: the left stick, in a game with no `sticks`. |
 | `heading` | `sense.heading` | Turn the phone flat on a table, as a dial (the angle alpha of the event `deviceorientation`). | The wheel on the field (15 degrees for one step), Q and E (half a turn in a second). A controller: a full circle of the right stick is a full turn. |
 | `aim` | `sense.aim`, the event `calibrate` | Point the phone. First the field shows "Hold the phone at the middle, and tap": that tap is the middle, and the game gets no event `tap` for it. The long side of the field is 50 degrees. | The point under the mouse. A controller: the left stick moves the aim from where it is, 0.7 of the width of the world in a second at a full tilt. |
 | `shake` | the event `shake` `{strength}` | Shake the phone. An acceleration of 12 m/s² or more (with no gravity) starts a shake, and 150 ms later the event gives the peak / 30 m/s², at most 1. The next shake can start 350 ms later. | N gives 0.4, and more when you hold it longer: 1 at 0.6 seconds. |
@@ -573,6 +573,8 @@ zone of 0.15), for `sticks`. The right stick also turns `heading`: a full
 circle of the stick is a full turn. The left stick also moves `aim`, as
 a cursor (a light gun with a controller): a phone that points after its
 calibration keeps the aim. The buttons give the keys of the
+circle of the stick is a full turn. In a game with `tilt` and no
+`sticks`, the left stick gives the tilt. The buttons give the keys of the
 option `keys`, as for the other games (see [Controllers](#controllers)).
 
 ### Fake sensors for the checks
@@ -660,6 +662,13 @@ the permission there on an iPhone yet.
   angle, so the first reading (or `calibrate()`) is 0. The layer computes
   the tilt from the vector "up" of the phone in the frame of the screen,
   so it works at all angles and in landscape (`screen.orientation`).
+- **The source of the tilt** (`tilt.from`): the mouse and the motion
+  give a place (the mouse stays where it is), but a key and a stick go
+  back to 0 when the person lets go. A game that uses the tilt as a
+  place (a paddle) reads `from`, and moves with a speed for the keys and
+  a stick. A key or a stick takes the tilt at once; the motion takes it
+  back when the phone moves 0.1 of a full tilt (2.5 degrees), so a phone
+  that lies still on a table does not take it from a controller.
 - **The aim** is the rotation of the phone since the calibration: the
   back of the phone in the frame of the phone at the calibration, then
   two angles. The calibration is a tap, because the person must hold the

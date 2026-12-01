@@ -182,16 +182,22 @@ async function onComputer(browser) {
     help.includes("Hold F: check face") && help.includes("The wheel or Q and E: check heading") && help.includes("The mouse: check aim"), help);
   await p.page.mouse.move(cx, cy);
   await p.page.keyboard.down("ArrowRight");
-  await holds(t, "computer: the key right tilts to +x", "s.tilt.x > 0.95 && Math.abs(s.tilt.y) < 0.05");
+  await holds(t, "computer: the key right tilts to +x, from the keys", "s.tilt.x > 0.95 && Math.abs(s.tilt.y) < 0.05 && s.tilt.from === 'keys'");
   await p.page.keyboard.up("ArrowRight");
   await p.page.keyboard.down("ArrowUp");
   await holds(t, "computer: the key up tilts to +y", "s.tilt.y > 0.95 && Math.abs(s.tilt.x) < 0.05");
   await p.page.keyboard.up("ArrowUp");
   await holds(t, "computer: no key gives no tilt", "Math.abs(s.tilt.x) < 0.02 && Math.abs(s.tilt.y) < 0.02");
   await p.page.mouse.move(b.x + b.width * 0.9, cy, { steps: 4 });
-  await holds(t, "computer: the mouse at the side tilts to +x", "Math.abs(s.tilt.x - 0.8) < 0.03 && Math.abs(s.tilt.y) < 0.03");
+  await holds(t, "computer: the mouse at the side tilts to +x, from the mouse", "Math.abs(s.tilt.x - 0.8) < 0.03 && Math.abs(s.tilt.y) < 0.03 && s.tilt.from === 'mouse'");
   await p.page.mouse.move(cx, b.y + b.height * 0.05, { steps: 4 });
   await holds(t, "computer: the mouse at the top tilts to +y", "Math.abs(s.tilt.y - 0.9) < 0.03 && Math.abs(s.tilt.x) < 0.03");
+  // A game with the tilt and no sticks: the left stick of a controller
+  // gives the tilt, in place of the mouse.
+  await t.evaluate(() => { window.__pads = [{ index: 0, connected: true, axes: [1, 0, 0, 0], buttons: [] }]; });
+  await holds(t, "computer: the left stick of a controller tilts to +x, from the stick", "s.tilt.x > 0.97 && Math.abs(s.tilt.y) < 0.03 && s.tilt.from === 'stick'");
+  await t.evaluate(() => { window.__pads = []; });
+  await holds(t, "computer: the stick at rest gives no tilt", "Math.abs(s.tilt.x) < 0.02 && Math.abs(s.tilt.y) < 0.02 && s.tilt.from === 'stick'");
   // The aim: the point under the mouse.
   await p.page.mouse.move(b.x + b.width * 0.25, b.y + b.height * 0.25, { steps: 4 });
   await holds(t, "computer: the aim is the point under the mouse", "Math.abs(s.aim[0] - 40) < 1 && Math.abs(s.aim[1] - 67.5) < 1");
@@ -372,7 +378,7 @@ async function onPhone(browser) {
   await t.evaluate(() => window.__sense.pose(0, 65, 0));
   await holds(t, "phone: the top up tilts to the bottom of the screen: -x of the turned world", "Math.abs(s.tilt.x + 0.8) < 0.03 && Math.abs(s.tilt.y) < 0.03");
   await t.evaluate(() => window.__sense.tilt(1, 0));
-  await holds(t, "phone: __sense.tilt(1, 0) tilts to the right of the screen", "s.tilt.y < -0.97 && Math.abs(s.tilt.x) < 0.03");
+  await holds(t, "phone: __sense.tilt(1, 0) tilts to the right of the screen, from the motion", "s.tilt.y < -0.97 && Math.abs(s.tilt.x) < 0.03 && s.tilt.from === 'motion'");
   await t.evaluate(() => window.__sense.tilt(0, -1));
   await holds(t, "phone: __sense.tilt(0, -1) tilts to the top of the screen: +x of the turned world", "s.tilt.x > 0.97 && Math.abs(s.tilt.y) < 0.03");
   // The filter: a reading that shakes by 1 degree changes the tilt by little.

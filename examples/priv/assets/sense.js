@@ -24,7 +24,9 @@
 // - `sticks: {from}`: the point of the world from which the mouse aims
 //   the right stick (default: the middle of the world), or a function.
 //
-// The values (`scene.sense`): `tilt` {x, y} from -1 to 1, `heading` (in
+// The values (`scene.sense`): `tilt` {x, y} from -1 to 1 (and `from`,
+// the input that moved it last: "motion", "mouse", "keys" or "stick"),
+// `heading` (in
 // radians, counter-clockwise, with no limit), `aim` [x, y], `face` ("up"
 // or "down"), `spin` (in radians, with no limit), `sticks.left` and
 // `sticks.right` {x, y, down}, `pointer` [x, y], `motion` (the state of
@@ -285,6 +287,16 @@
     var noneTimer = null;
     var gravity = null;       // the gravity, for a device with no acceleration of its own
     var shakeWindow = null, quietUntil = 0;
+    // The input that moved the tilt last ("motion", "mouse", "keys" or
+    // "stick"), and the raw tilt of the motion when another input took
+    // the tilt: the motion takes it back when the phone moves 0.1 of a
+    // full tilt from there.
+    var tiltFrom = null, motionFrom = null;
+    function tiltBy(name) {
+      if (tiltFrom === name) { return; }
+      tiltFrom = name;
+      motionFrom = [raw.tx, raw.ty];
+    }
 
     function setMotion(value) {
       if (state.motion === value) { return; }
@@ -316,6 +328,7 @@
       if (neutral === null) { neutral = pitch; }
       raw.tx = clamp(roll / TILT, -1, 1);
       raw.ty = clamp((((pitch - neutral) % 360) + 540) % 360 - 180, -TILT, TILT) / TILT;
+      if (tiltFrom !== "motion" && (!motionFrom || Math.abs(raw.tx - motionFrom[0]) > 0.1 || Math.abs(raw.ty - motionFrom[1]) > 0.1)) { tiltFrom = "motion"; }
       if (lastAlpha !== null) { gyro += wrap((alpha - lastAlpha) * DEG); }
       lastAlpha = alpha;
       // Face down: the screen looks at the floor. The two limits keep the
@@ -473,7 +486,7 @@
     function keyDown(path, now) {
       var parts = path.split(".");
       held[path] = now;
-      if (parts[0] === "tilt") { mouseTilt = [0, 0]; }
+      if (parts[0] === "tilt") { mouseTilt = [0, 0]; tiltBy("keys"); }
       if (parts[0] === "pull") { emit("pull", { phase: "start", strength: 0, vector: [0, 0], point: null }); }
       if (parts[0] === "press") { emit("press", { down: true, side: parts[1], point: null, id: "key" }); }
       if (parts[0] === "face") { updateFace(); }
@@ -643,6 +656,7 @@
         clamp((event.clientX - rect.left - rect.width / 2) / (rect.width / 2), -1, 1),
         clamp((event.clientY - rect.top - rect.height / 2) / (rect.height / 2), -1, 1)
       ];
+      if (use.tilt) { tiltBy("mouse"); }
       if (use.aim) { mouseAim = point(event.clientX, event.clientY); aimSource = "mouse"; }
     }
 
@@ -814,6 +828,11 @@
       var dead = function (v) { var size = length(v[0], v[1]); return size < DEAD ? [0, 0] : (size > 1 ? [v[0] / size, v[1] / size] : v); };
       pad.left = dead(left || [0, 0]);
       pad.right = dead(right || [0, 0]);
+      // In a game with no sticks, the left stick gives the tilt.
+      if (use.tilt && !use.sticks && (pad.left[0] !== 0 || pad.left[1] !== 0)) {
+        if (tiltFrom !== "stick") { mouseTilt = [0, 0]; }
+        tiltBy("stick");
+      }
       // The right stick turns the heading: a full circle of the stick is a
       // full turn.
       if (use.heading) {
@@ -858,13 +877,16 @@
       last = now;
       var v = view();
       endShake(performance.now());
-      // The tilt: the motion (with the filter), the keys and the mouse.
+      // The tilt: the motion (with the filter), the keys, the mouse, and
+      // the left stick of a controller in a game with no sticks.
       var keys = keyVector("tilt");
-      var tx = clamp(smooth.tx(raw.tx, dt) + keys[0] + (use.tilt ? mouseTilt[0] : 0), -1, 1);
-      var ty = clamp(smooth.ty(raw.ty, dt) + keys[1] + (use.tilt ? mouseTilt[1] : 0), -1, 1);
+      var thumb = use.sticks ? [0, 0] : pad.left;
+      var tx = clamp(smooth.tx(raw.tx, dt) + keys[0] + (use.tilt ? mouseTilt[0] : 0) + thumb[0], -1, 1);
+      var ty = clamp(smooth.ty(raw.ty, dt) + keys[1] + (use.tilt ? mouseTilt[1] : 0) + thumb[1], -1, 1);
       var tilt = toWorldVector(tx, ty, v.turn);
       state.tilt.x = clamp(tilt[0], -1, 1) || 0;
       state.tilt.y = clamp(tilt[1], -1, 1) || 0;
+      state.tilt.from = tiltFrom || (state.device === "phone" ? "motion" : "mouse");
       // The heading: the gyroscope (with the filter), the wheel, Q and E
       // (half a turn in a second), and the right stick of a controller.
       manual += ((isDown("heading.left") ? 1 : 0) - (isDown("heading.right") ? 1 : 0)) * Math.PI * dt;
