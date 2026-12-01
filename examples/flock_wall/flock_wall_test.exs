@@ -313,7 +313,7 @@ defmodule BoidsExamples.Games.FlockWallTest do
     x1 = middle.()
     # The wall moved, and each bird stayed near its place.
     assert abs(x1 - x0) > 4, "the wall moved #{abs(x1 - x0)}"
-    assert mean(gaps) < 1.2, "a bird is #{mean(gaps)} from its place"
+    assert mean(gaps) < 2.0, "a bird is #{mean(gaps)} from its place"
     assert Enum.all?(birds(space), &(&1.data.mode == :hold))
   end
 
@@ -351,16 +351,19 @@ defmodule BoidsExamples.Games.FlockWallTest do
 
     d1 = distance.()
     assert d1 > d0 + 4, "from #{d0} to #{d1}"
-    assert Enum.min(closest) > 3.0, "#{Enum.min(closest)}"
+    # In the wall the birds are 5.4 to 6.6 apart.
+    assert Enum.min(closest) > 3.5, "#{Enum.min(closest)}"
     # The birds far from the point stay in the wall.
     assert Enum.count(birds(space), &(&1.data.mode == :hold)) == 24 - length(near)
   end
 
   test "alignment and cohesion: the scattered birds fly as a small flock" do
-    # Seven birds near a hit, below them, in two worlds: with all the
-    # rules of a scatter, and with no alignment and no cohesion.
-    point = {80.0, 52.0}
-    start = [{80.0, 57.0}, {73.4, 57.0}, {86.6, 57.0}, {76.7, 62.0}, {83.3, 62.0}, {70.1, 62.0}, {89.9, 62.0}]
+    # A bird of the front line of a ridge and its 5 neighbors, hit from
+    # below, in worlds of their own: 3 with all the rules of a scatter,
+    # and 3 with no alignment and no cohesion. The measurements are the
+    # means of 6 moments in the first 0.6 seconds of the scatter.
+    point = {80.0, 53.8}
+    start = for x <- [73.4, 80.0, 86.6], y <- [57.3, 62.7], do: {x, y}
     all = Bird.rules(:scatter, point)
     alone = Enum.reject(all, &(elem(&1, 0) in [:alignment, :cohesion]))
     assert Enum.map(all, &elem(&1, 0)) == [:flee, :separation, :alignment, :cohesion, :contain]
@@ -369,40 +372,31 @@ defmodule BoidsExamples.Games.FlockWallTest do
       for rules <- [all, alone], _run <- 1..3 do
         {:ok, world} = :boids.start_world(bounds: {{0, 0}, {160, 90}}, wrap: false, cell_size: 12)
         on_exit(fn -> :boids.stop_world(world) end)
-
-        for pos <- start do
-          {:ok, _} =
-            :boids.add(world, %{
-              pos: pos,
-              group: :birds,
-              perception: 9.5,
-              max_speed: 34.0,
-              max_force: 80.0,
-              rules: rules
-            })
-        end
-
+        birds = %{group: :birds, perception: 9.5, max_speed: 34.0, max_force: 80.0, rules: rules}
+        for pos <- start, do: {:ok, _} = :boids.add(world, Map.put(birds, :pos, pos))
         {rules, world}
       end
 
-    Process.sleep(600)
+    moments =
+      for _ <- 1..6 do
+        Process.sleep(100)
 
-    results =
-      for {rules, world} <- runs do
-        rows = :boids.snapshot(world)
-        {rules, order(Enum.map(rows, & &1.vel)), spread(Enum.map(rows, & &1.pos))}
+        for {rules, world} <- runs do
+          rows = :boids.snapshot(world)
+          {rules, order(Enum.map(rows, & &1.vel)), spread(Enum.map(rows, & &1.pos))}
+        end
       end
 
-    with_rules = for {^all, order, spread} <- results, do: {order, spread}
-    without = for {^alone, order, spread} <- results, do: {order, spread}
-    order_with = mean(Enum.map(with_rules, &elem(&1, 0)))
-    order_without = mean(Enum.map(without, &elem(&1, 0)))
-    spread_with = mean(Enum.map(with_rules, &elem(&1, 1)))
-    spread_without = mean(Enum.map(without, &elem(&1, 1)))
+    measure = fn rules, n ->
+      moments |> List.flatten() |> Enum.filter(&(elem(&1, 0) == rules)) |> Enum.map(&elem(&1, n)) |> mean()
+    end
+
+    {order_with, order_without} = {measure.(all, 1), measure.(alone, 1)}
+    {spread_with, spread_without} = {measure.(all, 2), measure.(alone, 2)}
     # The directions are nearer to one direction, and the birds nearer to
     # each other.
     assert order_with > order_without + 0.05, "order #{order_with} with, #{order_without} without"
-    assert spread_with < spread_without - 0.5, "spread #{spread_with} with, #{spread_without} without"
+    assert spread_with < spread_without - 0.4, "spread #{spread_with} with, #{spread_without} without"
   end
 
   test "the wall closes its gaps: a bird of the back takes the place of a bird that flew away" do

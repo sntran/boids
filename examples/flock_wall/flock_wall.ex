@@ -326,9 +326,9 @@ defmodule BoidsExamples.Games.FlockWall do
     def rules(:scatter, point) do
       [
         {:flee, 3.0, %{target: point, radius: 14.0}},
-        {:separation, 2.0, %{radius: 5.0, groups: [:birds]}},
+        {:separation, 2.5, %{radius: 6.0, groups: [:birds]}},
         {:alignment, 1.0, %{radius: 9.0}},
-        {:cohesion, 0.5, %{radius: 9.0}},
+        {:cohesion, 0.4, %{radius: 9.0}},
         {:contain, 2.0, %{margin: 6.0}}
       ]
     end
