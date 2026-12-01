@@ -332,6 +332,8 @@ loads as before.
   - Hedge Run: a mouse eats the seeds of a hedge maze, and four cats hunt it, each in its own
     way: fields of directions that follow the mouse, `wander` and `pursue`, `follow`, and
     `evade` after a berry.
+  - Caterpillar Drop: a chain shooter, where a hit splits a chain of segments, and
+    the segment behind the hit becomes a head.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of

@@ -2,7 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-15 games in `/examples`, and a playground. The site runs at
+16 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -42,6 +42,7 @@ a part of the library: the Hex package does not have them.
 | [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
 | [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
 | [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
+| [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -461,6 +462,20 @@ merge to `main` deploys the site.
     crossing for a key that the person pressed before it. On a phone, a
     swipe on the field gives it a direction (`scene.direction`), and the
     field does not scroll the page (`phone:[touch-action:none]`).
+- Caterpillar Drop is the example for a chain that splits:
+  [`caterpillar_drop.ex`](caterpillar_drop/caterpillar_drop.ex). Each
+  segment makes its relation `follows` to the segment before it at its
+  first step, and follows it with the rule `leader`. A drop that hits a
+  segment sends it `hit`, and the segment stops: the world removes it
+  and its relations. The segment behind it then has no leader, so it
+  becomes a head: it changes its rules, and crawls on alone. A head
+  turns at a side of the garden or at a stone or a leaf in its way, and
+  goes one row nearer to the bed. The rules `avoid` and `contain` keep
+  the segments out of the stones and in the garden. The options of the
+  rule `leader` (a slow radius of 0.15 of the speed, a weight of 10)
+  keep a chain tight with a step of 50 ms and of 100 ms: with a larger
+  ratio of the speed to the slow radius, a chain swings with a step of
+  100 ms.
 
 ## The limit of the scenes
 
