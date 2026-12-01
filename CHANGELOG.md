@@ -356,6 +356,10 @@ loads as before.
     hold their places (`arrive`). A hit scatters the birds near it (`flee` and `separation`,
     with `alignment` and `cohesion`), and the wall closes its gaps. A swipe as the ball meets
     the paddle curves the ball, with a rule of its own.
+  - Swarm Table: a pinball for the controls of a phone (a pull on the plunger, a touch on
+    each half of the field for the flippers, a shake to nudge the table). The ball has a
+    physics of its own and checks its way along each step; swarms of wasps flee it, and
+    build their nests again with `arrive` and `cohesion`.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
 - A game of the site can use the gestures and the motion of the person

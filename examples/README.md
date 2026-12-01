@@ -48,6 +48,7 @@ a part of the library: the Hex package does not have them.
 | [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways. | Fields of directions where a wall is a cost and not a block: a squad goes around a wall, or stops and breaks through it. A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
 | [Sky Gallery](sky_gallery/sky_gallery.ex) | A light gun at a fair: point your phone to move the sight, tap to fire, and turn the phone face down and up again to load the gun (on a computer, the mouse and a click). Flocks of balloon drones fly over the fair, and each drone dodges the sight. Make the points of each round in 60 seconds, and do not hit the decoys. | The rule dodge of a boid that the person moves (the sight), flee from a shot, a leader that holds its place with arrive while its flock comes back with the rule leader and the target {related, follows}, wander of a lost flock, decoys that arrive at the sight, and the inputs aim, tap and face of `sense.js`. |
 | [Flock Wall](flock_wall/flock_wall.ex) | Tilt your phone to move a paddle, and break a wall of birds with a ball. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. A swipe as the ball meets the paddle curves the ball. | The rule arrive at a place that moves (each bird of the wall, and the paddle), flee and separation in a scatter, alignment and cohesion that keep the scattered birds together, a rule of its own (the curve of the ball), and the tilt and a swipe of a phone (see [Gestures and motion](#gestures-and-motion)). |
+| [Swarm Table](swarm_table/swarm_table.ex) | A pinball. Pull back the plunger and let go, keep the ball up with the two flippers (a touch on each half of the field), and shake the phone to nudge the table. Swarms of wasps live on the table: a ball that crosses a swarm scores, and a nest that the ball hits three times opens. Open the three nests before the three balls drain. | A boid with a physics of its own: the slope is a rule that is a function, and the ball checks its way along each step, so that it does not go through a wall or a flipper with a step of 100 ms. Swarms that wander near their nests, flee the ball, and build their nests again with arrive and cohesion. The gestures and the motion of `sense.js`: a press, a pull and a shake. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -975,6 +976,90 @@ the permission there on an iPhone yet.
     boid. Rock is in the header with the map; the state of the walls of
     timber and of stone goes to the page as one digit for each wall (41
     characters).
+- Swarm Table is the example for a boid with a physics of its own, and
+  for the controls of a phone: [`swarm_table.ex`](swarm_table/swarm_table.ex).
+  Up the table is +x of the world, so on a phone in portrait the table is
+  upright; on a computer it lies on its side. The rules of each kind of
+  boid (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | The ball | `play` | `Ball.slope/3` 1, a rule of its own: 40 units in a second for each second, down the table. Top speed 120. Then `handle_act/1` puts the ball on its true way (`Table.travel/6`) |
+  | | `ready`, `gone` | No rule: the ball stays on the plunger, or it is not on the table |
+  | A flipper | | No rule: it stays at its pivot, and its angle comes from the times of the presses (`Flip`): up at 15 radians in a second, down at 9 |
+  | The plunger | | No rule: the pull moves it down the lane |
+  | A wasp | `home` | `wander` 1.2, `arrive` 0.8 at the nest (slow radius 7), `cohesion` 0.5 (its own swarm: the group `{wasps, N}`), `separation` 1.2 (radius 1.8), `flee` 5 of `{group, ball}` (radius 9). Speed 6 |
+  | | `scatter`: the ball struck it, or hit its nest | `flee` 3 of the point of the hit, `separation` 1 (radius 2.5), `wander` 0.6, `contain` 2 in the playfield. Speed 16, for 1.5 to 2.5 seconds |
+  | | `build`: after a scatter, or 9 or more from its nest | `arrive` 2.5 at the nest (slow radius 6), `cohesion` 1, `flee` 5 of the ball. Speed 10. At 3.5 or less from the nest, it is `home` again |
+
+  The decisions:
+
+  - **The library moves the ball with its rule, and the ball corrects the
+    way.** At each step the library gives the ball the velocity of the
+    slope, and moves it. Then `handle_act/1` moves the ball again from
+    the start of the step, along the walls, the bumpers and the flippers,
+    with that velocity. The way has parts: each part moves the ball, and
+    the face of a flipper that turns, by less than 0.45 of the radius of
+    the ball (0.72 units). So a fast ball (12 units in a step of 100 ms)
+    touches each wall on its way, as the shots of Swoop Wing do. At a
+    contact the ball goes back out of the wall to the side where it came
+    from, and bounces: 0.45 for a wall, 0.5 and a kick of 24 for a sling,
+    0.6 and a kick of 26 for a bumper, 0.3 for a flipper with the velocity
+    of its face. A test sends the ball from 400 random points of the
+    table in 4 random directions at the top speed, with a step of 100 ms:
+    it never goes through a wall, a bumper or a flipper. A gate lets the
+    ball out of the lane of the plunger, and not back.
+  - **A press has a time on the server.** The page sends each press of a
+    flipper at once, as a key (`scene.hold`), and not with the next moment
+    (`scene.sense.post`): the next moment can be 100 ms later. The director
+    gives the press the time of the server, and sends it to the flipper
+    and to the ball. The angle of a flipper is a function of the times,
+    so the ball finds the flipper at each part of its step, also for a
+    press in the middle of a step. The page draws a press at once too,
+    before the moment of the server shows it.
+  - **The controls of `sense.js`.** `press`: the half of the table with
+    the point of the press (a finger or the mouse) is its flipper, or the
+    key (Z and Left Shift, M and Right Shift). Each finger counts, so two
+    thumbs hold the two flippers, and one thumb that goes up lowers only
+    its flipper. `pull`: the strength of the part of the pull down the
+    table (to the drain); the down arrow pulls with no direction. A pull
+    is also a press, so a flipper goes up during the pull: that does
+    nothing while the ball is on the plunger. `shake`: a nudge of that
+    strength, a push of the ball up the table. A nudge of 0.9 or more, or
+    the third nudge in 4 seconds, is a tilt: the flippers stop until the
+    ball drains, and the ball scores nothing. The posts of the sense go at
+    most one for each moment. A controller: the d-pad for the flippers
+    (the actions with the codes of the left and right arrows), A to launch
+    (hold it and let go: the pull grows for one second), and B to nudge.
+    These actions have `phone: false`: on a phone the gestures do it.
+  - **The nests.** A nest is built when half of its wasps or more are at
+    home 5.5 or less from it; the page draws a cell for each one. The ball
+    hits a nest when its way goes 6 or less from the middle of a built
+    nest (the edge of the drawn nest): 250 points times the multiplier,
+    and the swarm scatters. The third hit opens the nest: 2,000 points, and
+    the multiplier goes up by one. A wasp on the way of the ball (2.5 or
+    less) that is not in a scatter: 10 points times the multiplier. A slow
+    ball finds no wasps, because they flee it. The three lanes at the top
+    also make the multiplier go up. The three open nests win, with 1,000
+    points for each ball that is left. A ball that drains in the 8 seconds
+    after its launch comes back, one time for each ball.
+  - **In the mode `build`, a wasp has no `separation`.** With it, two wasps
+    that came back side by side could stop far from the nest: separation
+    pushed each one back as much as arrive pulled it. The test measures it:
+    after a scatter, each wasp is nearer to its nest. After a hit, the nest
+    is built again in 5.5 to 6.2 seconds (6 runs with `BOIDS_TICK=100`): a
+    second hit needs that time.
+  - **The balance.** A bot that presses a flipper when the ball comes near
+    it, and that does not aim or nudge, won 2 games of 3 in about 2.5
+    minutes, and lost one with 2 nests open.
+  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
+    one scheduler, a moment for the page at each tick, a ball in play all
+    the time and a bot on the flippers) for 10 seconds: 3.83 to 3.91
+    million reductions in 5 runs (median 3.90 million), with 40 boids. The
+    wasps do 3.0 million of them (about 830 for a wasp in a step, as a
+    swift of Swoop Wing), and the ball 0.27 million. With 14 wasps in each
+    swarm in place of 12, the scene did 4.6 to 4.7 million. The moments
+    are 13.5 KB/s.
 
 - Sky Gallery is the example for a light gun with `sense.js`, and for
   `dodge` of a boid that the person moves: [`sky_gallery.ex`](sky_gallery/sky_gallery.ex).
