@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky Gallery</title>
+<meta name="description" content="A light gun game made with boids: point your phone, tap to fire, and shoot the balloon drones that fly in flocks over a fair.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Sky Gallery</h1>
+    <p class="max-w-[66ch] text-lg text-muted">A light gun at the fair. Flocks of balloon drones fly over the stalls. Point your phone: the sight follows it. Tap to fire. After 6 shots, turn the phone face down and up again to load the gun. Each drone sees your sight and moves out of its way, so aim and fire fast. Make the points of each round in 60 seconds.</p>
+  </div>
+
+  <div class="field">
+    <canvas class="cursor-none touch-none" id="field" width="1600" height="900" role="img" aria-label="Balloon drones that fly in flocks over a fair, and the sight of a light gun"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="center" type="button" hidden>Center</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="links" type="button" aria-pressed="true">Relations</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="border border-rock bg-cool"></i>Drones: 100 points</span>
+    <span><i class="border border-rock bg-gold"></i>Leaders: 300 points</span>
+    <span><i class="border border-rock bg-leaf"></i>Racers of a bonus flock: 250 points</span>
+    <span><i class="border border-rock bg-plum"></i>Decoys: a hit costs 300 points</span>
+    <span><i class="border-2 border-warm"></i>Your sight</span>
+  </div>
+
+  <div class="panel data-[state=clear]:border-gold data-[state=won]:border-gold data-[state=over]:border-warm" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">The flocks come. Aim and fire fast.</p>
+    <button class="main" id="go" type="button" hidden>Next round</button>
+  </div>
+
+  <div class="keys items-start" id="keys">
+    <p>On a phone: hold the phone at the middle of the field, and tap to set the sight. Then point the phone to move the sight, and tap anywhere to fire. Turn the phone face down and up again to load the gun, or tap with two fingers. Center puts the sight at the middle again. With no motion, tap a drone to fire at it. On a computer: the mouse moves the sight, and a click or the space bar fires. A right click or R loads the gun. A controller: the left stick moves the sight, A fires, and B loads the gun.</p>
+    <p class="text-sm" id="help"></p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>The sight is a boid</h3>
+      <p>The page sends the point where you aim, and a boid of the group <code>sight</code> goes there at each step. Its velocity is its move in that step. So the drones see the sight as a neighbor, with its place and its speed.</p>
+    </div>
+    <div>
+      <h3>A drone dodges the sight</h3>
+      <p>Each drone has the rule <code>dodge</code> with <code>groups => [sight]</code>: it moves out of the way of a sight that will come too near in the next second. A sight that waits in the way of a flock does not hit it: the drones pass at 4 to 9 units, out of the reach of a shot. With no <code>dodge</code>, they pass at 0 to 5.</p>
+    </div>
+    <div>
+      <h3>A shot scatters a flock</h3>
+      <p>A shot, a hit or a miss, scatters the drones near it with the rule <code>flee</code> from the point of the shot. Their leader then holds its place with <code>arrive</code> and calls them, and they come back to it with the rule <code>leader</code> and the target <code>{related, follows}</code>. While it calls, a leader is an easy target.</p>
+    </div>
+    <div>
+      <h3>A flock with no leader is lost</h3>
+      <p>Each drone has the relation <code>follows</code> to its leader. When the leader falls, the world removes its relations, and the drones of its flock drift with the rule <code>wander</code>. Some seconds later, they leave the sky.</p>
+    </div>
+    <div>
+      <h3>Decoys draw the aim</h3>
+      <p>A leader that sees your sight near it for 0.6 seconds lets a decoy go. A decoy goes to the sight with <code>arrive</code> and the target <code>{boid, sight}</code>, and it does not dodge. A hit on a decoy costs 300 points: move the sight away, or fire before the decoy comes.</p>
+    </div>
+    <div>
+      <h3>The light gun</h3>
+      <p>The page reads the phone with <code>sense.js</code>: the input <code>aim</code> (where the phone points, after a tap at the middle), <code>tap</code> to fire, and <code>face</code> to load the gun. A shot hits a drone that was under the sight in the last moments, because the page draws each drone a little after the server moves it.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/sky_gallery/sky_gallery.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The last data of the server (the round, the gun and the last events),
+  // the number of the last event that the page drew (-1 before the first
+  // moment of a scene), and the effects that the page draws now.
+  var more = null;
+  var seen = -1;
+  var effects = [];
+  // The shots of the page: the last 4, as [number, x, y], go with each
+  // message, and the server takes only the new numbers. A shot shows at
+  // once as a flash.
+  var shots = [];
+  var count = 0;
+  var flashes = [];
+  // The phone pointed at the middle, and the person tapped: the sight
+  // follows the phone.
+  var calibrated = false;
+  // The last tap on a phone with no motion: the sight is there.
+  var touched = null;
+  // The phone is face down: the gun loads when it is face up again.
+  var flipped = false;
+  // The reach of a shot at a drone, in units of the world: the ring of the sight.
+  var reach = 3;
+
+  function tenth(value) { return Math.round(value * 10) / 10; }
+
+  // The point of the sight: where the phone points (after the
+  // calibration), the mouse or the left stick of a controller, or the
+  // last tap on a phone with no motion.
+  function sight() {
+    var s = scene.sense;
+    if (!s || !s.aim) { return null; }
+    if (s.device === "phone" && !(s.motion === "on" && calibrated)) { return touched; }
+    return s.aim;
+  }
+
+  // The shots that the server did not take yet.
+  function pending() {
+    var taken = more ? more.seq : 0;
+    return shots.filter(function (shot) { return shot[0] > taken; }).length;
+  }
+
+  // A shot: at the point where the phone points, or at the point of the
+  // tap (the mouse, or a finger with no motion).
+  function fire(tap) {
+    var s = scene.sense;
+    var aimed = s.motion === "on" && calibrated;
+    var point = aimed ? s.aim : (tap.point || s.aim);
+    if (!point) { return; }
+    if (!aimed) { touched = point; }
+    if (!more || more.state !== "play") { return; }
+    count++;
+    shots.push([count, tenth(point[0]), tenth(point[1])]);
+    if (shots.length > 4) { shots.shift(); }
+    s.post({shots: shots.slice()});
+    if (more.ammo - pending() >= 0) { flashes.push({x: point[0], y: point[1], at: performance.now()}); }
+  }
+
+  function load() { scene.sense.post({reload: true}); }
+
+  function show(x) {
+    more = x;
+    var go = el("go"), text;
+    el("panel").setAttribute("data-state", x.state);
+    if (x.state === "play") {
+      text = "Round " + x.round + " of " + x.rounds + ", " + x.name + ": make " + x.goal + " points in 60 seconds. A drone sees your sight and moves out of its way, so aim and fire fast.";
+    } else if (x.state === "clear") {
+      text = "Round " + x.round + " is clear, with " + x.points + " points. The next round has more flocks, and they are faster.";
+    } else if (x.state === "won") {
+      text = "All " + x.rounds + " rounds are clear. Your score is " + x.score + ", with " + x.hits + " hits in " + x.fired + " shots. You win!";
+    } else {
+      text = "The round ended with " + x.points + " of " + x.goal + " points, and the game is over. Your score is " + x.score + ".";
+    }
+    if (el("message").textContent !== text) { el("message").textContent = text; }
+    go.hidden = x.state === "play";
+    go.textContent = x.state === "clear" ? "Next round" : "Play again";
+
+    // The new events. The events of the first moment are old: the page
+    // does not draw them.
+    var now = performance.now();
+    x.events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen) { return; }
+      if (seen >= 0) { effects.push({kind: e[1], x: e[2], y: e[3], points: e[4], extra: e[5], at: now, turn: Math.random() * 6.283}); }
+      seen = e[0];
+    });
+    if (seen < 0) { seen = 0; }
+  }
+
+  // --- The drawings ------------------------------------------------------
+
+  // The four rotors of a balloon drone, seen from above, with blades that
+  // turn. The canvas is turned to the way of the drone.
+  function rotors(ctx, s, c, now, spin) {
+    ctx.lineWidth = Math.max(1, s * 0.08);
+    for (var k = 0; k < 4; k++) {
+      var a = Math.PI / 4 + k * Math.PI / 2, x = Math.cos(a) * s * 1.05, y = Math.sin(a) * s * 1.05;
+      ctx.strokeStyle = c.edge;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * s * 0.5, Math.sin(a) * s * 0.5); ctx.lineTo(x, y); ctx.stroke();
+      ctx.globalAlpha = 0.35; ctx.fillStyle = c.wool;
+      ctx.beginPath(); ctx.arc(x, y, s * 0.36, 0, 2 * Math.PI); ctx.fill();
+      ctx.globalAlpha = 1;
+      var b = now * spin + k;
+      ctx.beginPath(); ctx.moveTo(x - Math.cos(b) * s * 0.34, y - Math.sin(b) * s * 0.34); ctx.lineTo(x + Math.cos(b) * s * 0.34, y + Math.sin(b) * s * 0.34); ctx.stroke();
+    }
+  }
+
+  // A balloon from above: a round body with a light spot.
+  function balloon(ctx, s, fill, c) {
+    ctx.fillStyle = fill;
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.72, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07); ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.beginPath(); ctx.ellipse(-s * 0.24, -s * 0.26, s * 0.24, s * 0.14, -0.6, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // A drone. Its size is its mode: 0 in its flock, 1 when it scatters (a
+  // ring), 2 when it goes back to its leader, 3 when it is lost (gray), 4
+  // when it leaves.
+  function drawDrone(ctx, boid, s, c, now) {
+    var lost = boid.size === 3;
+    if (lost) { ctx.globalAlpha = 0.75; }
+    ctx.save(); ctx.rotate(-boid.angle);
+    rotors(ctx, s, c, now, boid.size === 1 ? 0.09 : 0.05);
+    ctx.restore();
+    balloon(ctx, s, lost ? c.rock : c.cool, c);
+    ctx.save(); ctx.rotate(-boid.angle);
+    ctx.fillStyle = c.wool; ctx.beginPath(); ctx.arc(s * 0.52, 0, s * 0.11, 0, 2 * Math.PI); ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    if (boid.size === 1) {
+      ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(1.5, s * 0.08); ctx.setLineDash([s * 0.2, s * 0.2]);
+      ctx.beginPath(); ctx.arc(0, 0, s * 1.25, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+
+  // A leader: larger, gold, with a lamp. Its size is 1 while it calls its
+  // flock: rings go out from it, and its lamp blinks.
+  function drawLeader(ctx, boid, s, c, now) {
+    var calling = boid.size === 1;
+    if (calling) {
+      ctx.strokeStyle = c.gold; ctx.lineWidth = Math.max(1.5, s * 0.08);
+      for (var k = 0; k < 2; k++) {
+        var t = (now / 900 + k / 2) % 1;
+        ctx.globalAlpha = 1 - t;
+        ctx.beginPath(); ctx.arc(0, 0, s * (0.8 + 2.4 * t), 0, 2 * Math.PI); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.save(); ctx.rotate(-boid.angle);
+    rotors(ctx, s, c, now, 0.05);
+    ctx.restore();
+    balloon(ctx, s, c.gold, c);
+    var on = !calling || Math.floor(now / 200) % 2 === 0;
+    ctx.fillStyle = on ? c.warm : c.edge;
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.17, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // A racer of a bonus flock: small and long, with a trail.
+  function drawRacer(ctx, boid, s, c, now) {
+    ctx.rotate(-boid.angle);
+    var trail = ctx.createLinearGradient(-s * 3.2, 0, 0, 0);
+    trail.addColorStop(0, "rgba(255, 255, 255, 0)"); trail.addColorStop(1, c.leaf);
+    ctx.globalAlpha = 0.5; ctx.fillStyle = trail;
+    ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.lineTo(-s * 3.2, 0); ctx.lineTo(0, s * 0.4); ctx.fill();
+    ctx.globalAlpha = 1;
+    rotors(ctx, s * 0.85, c, now, 0.12);
+    ctx.fillStyle = c.leaf;
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.8, s * 0.45, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06); ctx.stroke();
+    ctx.fillStyle = c.gold;
+    ctx.beginPath();
+    for (var k = 0; k < 10; k++) {
+      var r = k % 2 ? s * 0.12 : s * 0.3, a = k * Math.PI / 5;
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+
+  // A decoy: a balloon with stripes and a ribbon, and no rotors. Its size
+  // is its life, from 10 to 0: it fades.
+  function drawDecoy(ctx, boid, s, c, now) {
+    ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, boid.size / 10));
+    ctx.save(); ctx.rotate(-boid.angle);
+    ctx.strokeStyle = c.plum; ctx.lineWidth = Math.max(1, s * 0.07);
+    ctx.beginPath(); ctx.moveTo(-s * 0.75, 0);
+    for (var k = 1; k <= 8; k++) { ctx.lineTo(-s * (0.75 + k * 0.22), Math.sin(now * 0.012 + k * 0.9) * s * 0.18); }
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.75, 0, 2 * Math.PI); ctx.fillStyle = c.plum; ctx.fill(); ctx.clip();
+    ctx.fillStyle = c.wool;
+    for (var i = -3; i <= 3; i += 2) { ctx.fillRect(i * s * 0.18 - s * 0.07, -s, s * 0.14, 2 * s); }
+    ctx.restore();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06);
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.75, 0, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // A text over the field, upright on a phone, that goes up and fades.
+  function label(ctx, view, x, y, text, color, alpha, size, rise) {
+    view.upright(x, y, function () {
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font = "600 " + Math.round(size) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.75)"; ctx.strokeText(text, 0, -rise);
+      ctx.fillStyle = color; ctx.fillText(text, 0, -rise);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function circle(ctx, x, y, r, color, alpha, width) {
+    ctx.globalAlpha = Math.max(0, alpha); ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // The fair, seen from above: paths, a big top, round tents, stalls and
+  // trees. It does not move, so the page draws it one time for each set
+  // of colors, in pixels of the world.
+  var fair = null, fairKey = "";
+  function tent(g, x, y, r, a, b, c, parts) {
+    for (var k = 0; k < parts; k++) {
+      g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, k * 2 * Math.PI / parts, (k + 1) * 2 * Math.PI / parts); g.closePath();
+      g.fillStyle = k % 2 ? a : b; g.fill();
+    }
+    g.strokeStyle = c.edge; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke();
+    g.fillStyle = c.gold; g.beginPath(); g.arc(x, y, r * 0.12, 0, 2 * Math.PI); g.fill();
+  }
+
+  function paintFair(c, scale, height) {
+    var g = document.createElement("canvas");
+    g.width = 160 * scale; g.height = height * scale;
+    var x = g.getContext("2d");
+    var P = function (u) { return u * scale; }, Y = function (v) { return (height - v) * scale; };
+    // The paths: one along the fair, one across it, and a ring around
+    // the carousel.
+    x.strokeStyle = c.sand; x.lineCap = "round"; x.lineWidth = P(6);
+    x.beginPath(); x.moveTo(P(-2), Y(45)); x.lineTo(P(162), Y(45)); x.moveTo(P(80), Y(-2)); x.lineTo(P(80), Y(92)); x.stroke();
+    x.lineWidth = P(4); x.beginPath(); x.arc(P(80), Y(45), P(14), 0, 2 * Math.PI); x.stroke();
+    // Trees at the edges.
+    [[6, 8], [14, 5], [150, 7], [156, 14], [5, 84], [12, 87], [152, 84], [158, 78], [58, 86], [104, 4]].forEach(function (t, n) {
+      x.fillStyle = c.shade; x.beginPath(); x.arc(P(t[0] + 0.6), Y(t[1] - 0.6), P(3.4), 0, 2 * Math.PI); x.fill();
+      x.fillStyle = c.leaf; x.globalAlpha = 0.85; x.beginPath(); x.arc(P(t[0]), Y(t[1]), P(3 + (n % 3) * 0.4), 0, 2 * Math.PI); x.fill();
+      x.globalAlpha = 1;
+    });
+    // The big top and the round tents.
+    tent(x, P(34), Y(68), P(11), c.warm, c.wool, c, 12);
+    tent(x, P(128), Y(70), P(8), c.gold, c.wool, c, 10);
+    tent(x, P(128), Y(20), P(7), c.cool, c.wool, c, 10);
+    tent(x, P(36), Y(21), P(7), c.plum, c.wool, c, 10);
+    // The stalls along the path: a roof with a ridge.
+    var colors = [c.warm, c.cool, c.gold, c.plum];
+    [12, 24, 52, 104, 136, 148].forEach(function (sx, n) {
+      [36, 54].forEach(function (sy, m) {
+        var color = colors[(n + m) % 4], w = P(9), h = P(5), left = P(sx) - w / 2, top = Y(sy) - h / 2;
+        x.fillStyle = c.shade; x.fillRect(left + P(0.5), top + P(0.5), w, h);
+        x.fillStyle = c.wool; x.fillRect(left, top, w, h);
+        x.fillStyle = color;
+        for (var k = 0; k < 9; k += 2) { x.fillRect(left + k * w / 9, top, w / 9, h); }
+        x.strokeStyle = c.edge; x.lineWidth = 1.5; x.strokeRect(left, top, w, h);
+        x.beginPath(); x.moveTo(left, top + h / 2); x.lineTo(left + w, top + h / 2); x.stroke();
+      });
+    });
+    return g;
+  }
+
+  // Under the boids: the fair, the carousel that turns, and the lights
+  // along the path. The fair is pale, so that the drones stand out.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    var key = [c.sand, c.leaf, c.wool, c.warm, scale, height].join("|");
+    if (key !== fairKey) { fair = paintFair(c, scale, height); fairKey = key; }
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(fair, 0, 0);
+    var cx = 80 * scale, cy = (height - 45) * scale, turn = now * 0.0004;
+    for (var k = 0; k < 12; k++) {
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, 9 * scale, turn + k * Math.PI / 6, turn + (k + 1) * Math.PI / 6); ctx.closePath();
+      ctx.fillStyle = k % 2 ? c.cool : c.wool; ctx.fill();
+    }
+    ctx.fillStyle = c.gold; ctx.beginPath(); ctx.arc(cx, cy, 2 * scale, 0, 2 * Math.PI); ctx.fill();
+    // The lights along the path: they glow one after the other.
+    for (var i = 0; i < 20; i++) {
+      var lx = (4 + i * 8) * scale, glow = Math.max(0, Math.sin(now * 0.004 - i * 0.9));
+      [41.5, 48.5].forEach(function (ly) {
+        ctx.globalAlpha = 0.3 * glow; ctx.fillStyle = c.gold;
+        ctx.beginPath(); ctx.arc(lx, (height - ly) * scale, scale * 1.2, 0, 2 * Math.PI); ctx.fill();
+        ctx.globalAlpha = 0.5 + 0.5 * glow;
+        ctx.beginPath(); ctx.arc(lx, (height - ly) * scale, scale * 0.35, 0, 2 * Math.PI); ctx.fill();
+      });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Over the boids: the effects of the events, the flashes of the shots,
+  // the sight, and the shots of the gun.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    effects = effects.filter(function (e) { return now - e.at < 1400; });
+    effects.forEach(function (e) {
+      var t = Math.max(0, now - e.at), k = Math.min(1, t / 800), x = e.x * scale, y = (height - e.y) * scale;
+      if (e.kind === "hit") {
+        var color = [c.warm, c.cool, c.gold, c.leaf, c.plum][e.extra] || c.wool;
+        if (k < 1) {
+          ctx.globalAlpha = 1 - k; ctx.fillStyle = color;
+          for (var i = 0; i < 8; i++) {
+            var a = e.turn + i * 0.785, d = scale * (1 + 6 * k);
+            ctx.save(); ctx.translate(x + Math.cos(a) * d, y + Math.sin(a) * d); ctx.rotate(a + t * 0.01);
+            ctx.beginPath(); ctx.ellipse(0, 0, scale * 0.7, scale * 0.25, 0, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+          }
+          ctx.globalAlpha = 1;
+        }
+        circle(ctx, x, y, scale * (1.5 + 6 * k), color, 1 - k, scale * 0.3);
+        label(ctx, view, x, y, (e.points > 0 ? "+" : "") + e.points, e.points > 0 ? color : c.warm, 1.4 - t / 1000, scale * 3, scale * 3 * t / 1400);
+      } else if (e.kind === "all") {
+        label(ctx, view, x, y, "All the flock +" + e.points, c.gold, 1.4 - t / 1000, scale * 2.8, -scale * 3);
+      } else if (e.kind === "miss") {
+        circle(ctx, x, y, scale * (1 + 3 * k), c.wool, 0.8 * (1 - k), scale * 0.25);
+      } else if (e.kind === "empty") {
+        label(ctx, view, x, y, "Load the gun", c.warm, 1.4 - t / 1000, scale * 2.6, scale * 4);
+      } else if (e.kind === "decoy") {
+        circle(ctx, x, y, scale * (1 + 5 * k), c.plum, 1 - k, scale * 0.35);
+      }
+    });
+
+    flashes = flashes.filter(function (f) { return now - f.at < 250; });
+    flashes.forEach(function (f) {
+      var k = (now - f.at) / 250, x = f.x * scale, y = (height - f.y) * scale, r = scale * (1 + 2.5 * k);
+      var glow = ctx.createRadialGradient(x, y, 0, x, y, r);
+      glow.addColorStop(0, "rgba(255, 246, 216, " + (1 - k) + ")"); glow.addColorStop(1, "rgba(255, 226, 120, 0)");
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+    });
+
+    var left = more ? Math.max(0, more.ammo - pending()) : 6;
+    var p = sight();
+    if (p) {
+      var sx = p[0] * scale, sy = (height - p[1]) * scale, r = reach * scale, empty = more && left === 0;
+      ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(2, scale * 0.3);
+      if (empty) { ctx.setLineDash([scale * 0.6, scale * 0.5]); }
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath();
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { ctx.moveTo(sx + d[0] * r * 0.45, sy + d[1] * r * 0.45); ctx.lineTo(sx + d[0] * r * 1.5, sy + d[1] * r * 1.5); });
+      ctx.stroke();
+      ctx.fillStyle = c.warm; ctx.beginPath(); ctx.arc(sx, sy, Math.max(2, scale * 0.25), 0, 2 * Math.PI); ctx.fill();
+      if (empty) { label(ctx, view, sx, sy, "Load", c.warm, 1, scale * 2.4, -r * 1.9); }
+    }
+
+    // The shots of the gun, upright at a corner of the field.
+    if (more) {
+      var at = view.turn ? [5.5, 45] : [15, 5.5];
+      view.upright(at[0] * scale, (height - at[1]) * scale, function () {
+        var w = scale * 1.1, h = scale * 2.8, gap = scale * 1.9;
+        ctx.globalAlpha = 0.7; ctx.fillStyle = c.panel;
+        ctx.fillRect(-gap * (more.shots / 2) - scale * 0.4, -h / 2 - scale * 0.6, gap * more.shots + scale * 0.8, h + scale * 1.2);
+        ctx.globalAlpha = 1;
+        for (var k = 0; k < more.shots; k++) {
+          var bx = (k - (more.shots - 1) / 2) * gap;
+          ctx.lineWidth = Math.max(1, scale * 0.15); ctx.strokeStyle = c.edge;
+          if (k < left) {
+            ctx.fillStyle = c.warm; ctx.fillRect(bx - w / 2, -h / 2 + h * 0.3, w, h * 0.7);
+            ctx.fillStyle = c.gold; ctx.fillRect(bx - w / 2, -h / 2, w, h * 0.3);
+          } else {
+            ctx.fillStyle = c.shade; ctx.fillRect(bx - w / 2, -h / 2, w, h);
+          }
+          ctx.strokeRect(bx - w / 2, -h / 2, w, h);
+        }
+      });
+    }
+  }
+
+  var scene = Boids.scene({
+    name: "sky-gallery", message: el("message"),
+    keys: {
+      into: el("keys"),
+      actions: [
+        {label: "Fire", send: {fire: true}, codes: ["Space"], phone: false},
+        {label: "Load", send: {reload: true}, phone: false}
+      ],
+      mirror: [el("go"), {button: el("center"), end: false}]
+    },
+    shapes: {sight: function () {}, drone: drawDrone, leader: drawLeader, racer: drawRacer, decoy: drawDecoy},
+    beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function () { more = null; seen = -1; effects = []; shots = []; flashes = []; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; },
+    sense: {
+      use: {aim: "move the sight", tap: ["fire", "load the gun"], face: "load the gun"},
+      codes: {face: ["KeyR"]},
+      // On a computer, the line of the controls is below the field. On a
+      // phone, it shows on the field for some seconds.
+      help: window.matchMedia && window.matchMedia("(pointer: fine)").matches ? el("help") : undefined,
+      on: {
+        tap: function (tap) { if (tap.count >= 2) { load(); } else { fire(tap); } },
+        face: function (face) { if (face.down) { flipped = true; } else if (flipped) { flipped = false; load(); } },
+        calibrate: function () { calibrated = true; },
+        motion: function (event) { el("center").hidden = event.state !== "on"; }
+      },
+      // At each moment, the point of the sight. Face down, the phone points
+      // at the floor: the sight stays where it was.
+      send: function (sense) {
+        var p = sight();
+        return p && sense.face !== "down" ? {aim: [tenth(p[0]), tenth(p[1])]} : null;
+      }
+    }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("links"), scene.links);
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+  el("center").addEventListener("click", function () { if (scene.sense.calibrate) { scene.sense.calibrate(); } });
+</script>
+</body>
+</html>
