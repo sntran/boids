@@ -381,7 +381,7 @@
   th { color: var(--color-muted); font-size: --step(-1); font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; }
   textarea {
     width: 100%; min-height: 420px; padding: 12px 14px; resize: vertical; color: var(--color-ink);
-    font-size: --step(-1); line-height: 1.5; font-family: var(--font-data); tab-size: 2;
+    font-size: --step(-1); line-height: 1.5; font-family: var(--font-data); tab-size: 2; font-variant-ligatures: none;
   }
 }
 

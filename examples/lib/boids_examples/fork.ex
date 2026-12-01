@@ -227,7 +227,9 @@ defmodule BoidsExamples.Fork do
   @impl true
   def more(%{session: %{table: table}, space: space}, number) do
     view = Warden.read(table)
-    more = %{r: view.readings, x: %{message: view.message, marks: view.marks, stops: view.stops, error: view.error}}
+    # JSON has null for nothing: the atom null of :json.
+    x = %{message: view.message || :null, marks: view.marks, stops: view.stops, error: view.error || :null}
+    more = %{r: view.readings, x: x}
     h = if view.zones, do: %{zones: view.zones}, else: %{}
 
     h =

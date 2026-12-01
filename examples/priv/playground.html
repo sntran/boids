@@ -238,6 +238,8 @@
     el("language").hidden = el("reset").hidden = el("share").hidden = !code;
     el("keys").hidden = !code;
     el("definition").setAttribute("aria-label", code ? "The code of the fork" : "The definition of the scene, in JSON");
+    // A line of the code is one line of the editor: the errors give lines.
+    el("definition").setAttribute("wrap", code ? "off" : "soft");
     scene.showKeys(code);
     if (!code) { say("message", ""); errors("stops", []); say("link", ""); }
   }
