@@ -65,7 +65,7 @@ defmodule BoidsExamples.Games.SwarmTableTest do
   end
 
   # A nest is built: half of its wasps or more are at home near it.
-  defp built(scene, nest), do: eventually(fn -> hd(Enum.at(status(scene).nests, nest)) >= 7 end, 300)
+  defp built(scene, nest), do: eventually(fn -> hd(Enum.at(status(scene).nests, nest)) >= 6 end, 300)
 
   # A point is in a polygon (a list of points): ray casting.
   defp inside?({x, y}, polygon) do
@@ -111,9 +111,9 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     assert [[_, 5.0, 5.0, _, 0, 1]] = kind(moment, 0)
     assert length(kind(moment, 1)) == 2
     assert length(kind(moment, 2)) == 1
-    assert length(kind(moment, 3)) == 42
-    # 46 boids in all: fewer than 60.
-    assert length(:boids.snapshot(space)) == 46
+    assert length(kind(moment, 3)) == 36
+    # 40 boids in all: fewer than 60.
+    assert length(:boids.snapshot(space)) == 40
     # On the plunger, the ball has no rule. In play, its rule is the slope.
     assert {:ok, %{rules: []}} = :boids.boid(space, :ball)
   end
@@ -383,7 +383,7 @@ defmodule BoidsExamples.Games.SwarmTableTest do
       place(scene, {x + 6.0, y}, {-60.0, 0.0})
       assert eventually(fn -> Enum.at(status(scene).nests, i) |> Enum.at(2) == 1 end, 20), "nest #{i}"
       # The swarm scatters from the hit.
-      assert eventually(fn -> Enum.count(wasps(space, i), &(&1.data.mode == :scatter)) >= 10 end, 20)
+      assert eventually(fn -> Enum.count(wasps(space, i), &(&1.data.mode == :scatter)) >= 8 end, 20)
     end
 
     assert eventually(fn -> status(scene).state == :won end, 10)
@@ -457,7 +457,7 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     far = for {_id, points} <- paths, {pos, nest} <- points, do: :boids_vec.dist(pos, nest)
     # Each wasp moves at 1 unit in a second or more (the speed at home is
     # 6 at most), and the swarms stay near their nests.
-    assert length(speeds) >= 40
+    assert length(speeds) >= 34
     assert Enum.min(speeds) > 1.0, "speeds #{inspect(Enum.min_max(speeds))}"
     assert mean(far) < 5.0
     assert Enum.max(far) < 9.0
@@ -513,7 +513,7 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     assert angles != [] and Enum.min(angles) > 0.99
 
     # In 8 seconds the nest is built again, and the swarm is near it.
-    assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) >= 10 end, 160)
+    assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) >= 9 end, 160)
     home = for w <- wasps(space, 2), do: w.pos
     assert mean(for p <- home, do: :boids_vec.dist(p, nest)) < 4.0
     assert spread(home) < spread(scattered) / 2

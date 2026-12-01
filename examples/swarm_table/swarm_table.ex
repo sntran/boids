@@ -812,7 +812,7 @@ defmodule BoidsExamples.Games.SwarmTable do
     @hits 3
     # A ball that drains in this time after its launch comes back, one time.
     @save 8000
-    @swarm 14
+    @swarm 12
     @window 4000
 
     def start_link(space, options), do: GenServer.start_link(__MODULE__, {space, options})
