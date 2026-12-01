@@ -442,7 +442,7 @@ defmodule BoidsExamples.Games.SwarmTable do
     # A wasp at this distance from the way of the ball is struck, and a
     # nest at this distance is hit.
     @strike 2.5
-    @nest 4.5
+    @nest 6.0
 
     @impl true
     def init(%{table: table, director: director}) do
@@ -810,6 +810,8 @@ defmodule BoidsExamples.Games.SwarmTable do
 
     @balls 3
     @hits 3
+    # A ball that drains in this time after its launch comes back, one time.
+    @save 8000
     @swarm 14
     @window 4000
 
@@ -818,7 +820,8 @@ defmodule BoidsExamples.Games.SwarmTable do
     def input(director, message), do: GenServer.cast(director, {:input, message})
 
     # The options are from a test: the balls (`balls`), the hits that open
-    # a nest (`hits`) and the wasps of a swarm (`swarm`).
+    # a nest (`hits`), the wasps of a swarm (`swarm`) and the time of the
+    # ball save in milliseconds (`save`).
     @impl true
     def init({space, options}) do
       table = Table.build()
@@ -864,6 +867,9 @@ defmodule BoidsExamples.Games.SwarmTable do
         launch_at: nil,
         pull: 0.0,
         until: nil,
+        save: nil,
+        saved: false,
+        kept: false,
         events: [],
         seq: 0
       }
@@ -951,7 +957,8 @@ defmodule BoidsExamples.Games.SwarmTable do
       strength = min(strength * 1.0, 1.0)
       :gen_boid.cast(state.ball, {:launch, strength})
       :gen_boid.cast(state.plunger, {:pull, 0.0})
-      %{state | state: :play, pull: 0.0, launch_at: nil}
+      save = if state.saved, do: nil, else: Game.now() + Map.get(state.options, :save, @save)
+      %{state | state: :play, pull: 0.0, launch_at: nil, save: save}
     end
 
     defp launch(%{state: :ready} = state, strength) when is_number(strength) do
@@ -993,7 +1000,10 @@ defmodule BoidsExamples.Games.SwarmTable do
           state: :ready,
           tilt: false,
           nudges: [],
-          warn: false
+          warn: false,
+          save: nil,
+          saved: false,
+          kept: false
       }
     end
 
@@ -1001,11 +1011,19 @@ defmodule BoidsExamples.Games.SwarmTable do
 
     # --- The ball -------------------------------------------------------
 
-    # What the ball hit in a step. A ball scores nothing after a tilt.
+    # What the ball hit in a step. A ball scores nothing after a tilt. A
+    # ball that drains in its first seconds comes back one time (the ball
+    # save), but not after a tilt.
     defp ball({:drained, point}, %{state: :play} = state) do
-      balls = state.balls - 1
-      state = event(%{state | balls: balls, state: :drain, until: Game.now() + 1500}, :drain, point, 0)
-      %{state | best: max(state.best, state.score)}
+      t = Game.now()
+
+      if state.save != nil and t < state.save and not state.tilt do
+        state = %{state | state: :drain, until: t + 1500, save: nil, saved: true, kept: true}
+        event(state, :saved, point, 0)
+      else
+        state = %{state | balls: state.balls - 1, state: :drain, until: t + 1500, save: nil, kept: false}
+        event(%{state | best: max(state.best, state.score)}, :drain, point, 0)
+      end
     end
 
     defp ball(:back, %{state: :play} = state), do: %{state | state: :ready}
@@ -1103,10 +1121,15 @@ defmodule BoidsExamples.Games.SwarmTable do
           :gen_boid.cast(state.ball, :stop)
           %{state | state: :over}
 
+        state.kept ->
+          :gen_boid.cast(state.ball, :ready)
+          %{state | state: :ready, kept: false}
+
         true ->
           :gen_boid.cast(state.ball, :ready)
           for {_side, pid} <- state.flippers, do: :gen_boid.cast(pid, :ready)
-          %{state | state: :ready, number: state.number + 1, tilt: false, mult: 1, lanes: [false, false, false]}
+          lanes = [false, false, false]
+          %{state | state: :ready, number: state.number + 1, tilt: false, mult: 1, lanes: lanes, saved: false}
       end
     end
 
@@ -1144,6 +1167,8 @@ defmodule BoidsExamples.Games.SwarmTable do
           mult: state.mult,
           tilt: state.tilt,
           warn: state.warn,
+          save: state.save != nil and Game.now() < state.save,
+          kept: state.kept,
           need: state.need,
           size: state.size,
           lanes: Enum.map(state.lanes, &if(&1, do: 1, else: 0)),
@@ -1158,8 +1183,8 @@ defmodule BoidsExamples.Games.SwarmTable do
   # --- The scene ---------------------------------------------------------
 
   # The argument is nil for a visitor. A test gives options of the
-  # director: the balls, the hits that open a nest, and the wasps of a
-  # swarm.
+  # director: the balls, the hits that open a nest, the wasps of a swarm,
+  # and the time of the ball save.
   @impl true
   def start(options) do
     {:ok, world} =
@@ -1183,7 +1208,7 @@ defmodule BoidsExamples.Games.SwarmTable do
       %{name: "ball", shape: "ball", color: "wool", size: @radius},
       %{name: "flippers", shape: "flipper", color: "warm", size: 1.3},
       %{name: "plunger", shape: "plunger", color: "rock", size: 1.0},
-      %{name: "wasps", shape: "wasp", color: "gold", size: 0.9}
+      %{name: "wasps", shape: "wasp", color: "gold", size: 1.1}
     ]
   end
 

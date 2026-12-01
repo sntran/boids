@@ -323,8 +323,30 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     assert status(scene).tilt
   end
 
+  test "a ball that drains in the 8 seconds after its launch comes back one time" do
+    scene = scene(nil)
+    launch(scene)
+    assert status(scene).save
+    place(scene, {6.0, 48.0}, {-40.0, 0.0})
+    assert eventually(fn -> status(scene).state == :drain end, 20)
+    assert %{kept: true, balls: 3, save: false} = status(scene)
+    assert eventually(fn -> status(scene).state == :ready end, 60)
+    assert %{balls: 3, number: 1} = status(scene)
+    # The second drain of the same ball loses it.
+    launch(scene)
+    refute status(scene).save
+    place(scene, {6.0, 48.0}, {-40.0, 0.0})
+    assert eventually(fn -> status(scene).state == :drain end, 20)
+    assert %{kept: false, balls: 2} = status(scene)
+    assert eventually(fn -> status(scene).state == :ready end, 60)
+    # The next ball has its ball save again.
+    assert %{balls: 2, number: 2} = status(scene)
+    launch(scene)
+    assert status(scene).save
+  end
+
   test "a loss: the last ball drains, and the game ends; Play again starts a new game" do
-    %{space: space} = scene = scene(%{balls: 2})
+    %{space: space} = scene = scene(%{balls: 2, save: 0})
 
     for n <- [2, 1] do
       assert %{state: :ready, balls: ^n} = status(scene)
@@ -382,7 +404,7 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     assert built(scene, 1)
     {x, y} = Enum.at(Table.build().nests, 1)
     # Fast, across the swarm: the wasps cannot fly away in time.
-    place(scene, {x + 8.0, y + 1.0}, {-110.0, 0.0})
+    place(scene, {x + 4.0, y + 0.5}, {-110.0, 0.0})
     assert eventually(fn -> status(scene).score > 0 end, 20)
     %{score: score, events: events} = status(scene)
     struck = for [_, :wasps, _, _, points, count] <- events, do: {points, count}
@@ -472,8 +494,9 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     # The wasps that build: arrive and cohesion.
     assert eventually(fn -> Enum.any?(wasps(space, 2), &(&1.data.mode == :build)) end, 60)
 
-    # The cohesion of a wasp points to the middle of the wasps of its own
-    # swarm that it sees.
+    # The cohesion of a wasp steers it to the middle of the wasps of its
+    # own swarm that it sees: its force and its velocity together (the
+    # velocity that it wants) point there.
     angles =
       for %{id: id} <- wasps(space, 2),
           {:ok, boid} = :boids.boid(space, id),
@@ -483,7 +506,8 @@ defmodule BoidsExamples.Games.SwarmTableTest do
         {forces, _} = :boids_boid.forces(boid, :boids.sense(space, boid), %{dt: 0.05})
         {_, force} = List.keyfind(forces, :cohesion, 0)
         to = :boids_vec.sub(center(mates), boid.pos)
-        :boids_vec.dot(force, to) / max(:boids_vec.norm(force) * :boids_vec.norm(to), 1.0e-9)
+        wants = :boids_vec.add(force, boid.vel)
+        :boids_vec.dot(wants, to) / max(:boids_vec.norm(wants) * :boids_vec.norm(to), 1.0e-9)
       end
 
     assert angles != [] and Enum.min(angles) > 0.99

@@ -152,9 +152,11 @@
     } else if (x.state === "play") {
       text = x.tilt ? "Tilt! The flippers stop until the ball drains, and the ball scores nothing." :
         (x.warn ? "Careful: one more nudge now is a tilt." :
-          "Hit a built nest " + x.need + " times to open it. Open the three nests to win. Multiplier ×" + x.mult + ".");
+          (x.save ? "Ball save: if the ball drains now, it comes back. " : "") +
+          "Hit a built nest " + x.need + " times to open it. Open the three nests to win.");
     } else if (x.state === "drain") {
-      text = x.balls > 0 ? "The ball drained. " + x.balls + (x.balls === 1 ? " ball is" : " balls are") + " left." : "The ball drained. That was your last ball.";
+      text = x.kept ? "Ball save: the ball comes back to the plunger." :
+        (x.balls > 0 ? "The ball drained. " + x.balls + (x.balls === 1 ? " ball is" : " balls are") + " left." : "The ball drained. That was your last ball.");
     } else if (x.state === "won") {
       text = "The three nests are open. You win, with " + x.score + " points!";
     } else {
@@ -232,17 +234,12 @@
     ctx.closePath();
     ctx.fillStyle = c.cool; ctx.globalAlpha = 0.12; ctx.fill(); ctx.globalAlpha = 1;
 
-    // The name of the table, and the arrows of the lane of the plunger.
+    // The name of the table.
     view.upright(X(52), Y(45), function () {
       ctx.globalAlpha = 0.13; ctx.fillStyle = c.wool; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.font = "600 " + Math.round(scale * 4.2) + "px sans-serif"; ctx.fillText("SWARM", 0, -scale * 2.4);
       ctx.fillText("TABLE", 0, scale * 2.4); ctx.globalAlpha = 1;
     });
-    ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, scale * 0.3); ctx.globalAlpha = 0.18;
-    [30, 50, 70, 90].forEach(function (x) {
-      ctx.beginPath(); ctx.moveTo(X(x - 2), Y(7.5)); ctx.lineTo(X(x + 1), Y(5)); ctx.lineTo(X(x - 2), Y(2.5)); ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
 
     // The lanes: a light in each one.
     table.lanes.forEach(function (lane, i) {
@@ -363,12 +360,36 @@
         ctx.strokeStyle = open ? c.gold : c.wool; ctx.lineWidth = scale * 0.5; ctx.globalAlpha = 1 - k;
         round(ctx, x, y, scale * (4 + (open ? 22 : 10) * k)); ctx.stroke(); ctx.globalAlpha = 1;
         label(ctx, view, x, y, (open ? "Nest open! +" : "+") + e.points, open ? c.gold : c.wool, 1.6 - t / 1000, scale * (open ? 3.6 : 3), scale * 5 * t / 1000);
+      } else if (e.kind === "saved") {
+        label(ctx, view, x + scale * 12, y, "Ball save", c.gold, 1.6 - t / 1000, scale * 3.2, scale * 3 * t / 1000);
       } else if (e.kind === "drain") {
         ctx.fillStyle = c.warm; ctx.globalAlpha = Math.max(0, 0.5 - t / 1600); round(ctx, x, y, scale * (3 + 10 * k)); ctx.fill(); ctx.globalAlpha = 1;
       } else if (e.kind === "won") {
         label(ctx, view, scale * 80, (height - 45) * scale, "You win!", c.gold, 1.6 - t / 1000, scale * 5, 0);
       }
     });
+    // On the plunger: the strength of the pull, along the lane.
+    if (more && more.state === "ready") {
+      var lane = (height - 5) * scale, pull = more.pull;
+      ctx.lineCap = "round"; ctx.lineWidth = scale * 0.9;
+      ctx.strokeStyle = c.wool; ctx.globalAlpha = 0.18;
+      ctx.beginPath(); ctx.moveTo(scale * 9, lane); ctx.lineTo(scale * 39, lane); ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (pull > 0) {
+        ctx.strokeStyle = pull > 0.7 ? c.gold : c.warm;
+        ctx.beginPath(); ctx.moveTo(scale * 9, lane); ctx.lineTo(scale * (9 + 30 * pull), lane); ctx.stroke();
+      } else {
+        // A sign to pull: arrows down the lane, to the plunger.
+        ctx.strokeStyle = c.gold; ctx.lineWidth = Math.max(1, scale * 0.4);
+        for (var a = 0; a < 3; a++) {
+          var ax = scale * (16 + a * 5 - ((now / 60) % 5)), glow = 0.35 + 0.3 * Math.sin(now * 0.006 + a);
+          ctx.globalAlpha = glow;
+          ctx.beginPath(); ctx.moveTo(ax + scale * 2, lane - scale * 2); ctx.lineTo(ax, lane); ctx.lineTo(ax + scale * 2, lane + scale * 2); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      ctx.lineCap = "butt";
+    }
     if (more && more.tilt) {
       label(ctx, view, scale * 70, (height - 45) * scale, "TILT", c.warm, 0.6 + 0.4 * Math.sin(now * 0.008), scale * 9, 0);
     }
