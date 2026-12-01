@@ -243,17 +243,14 @@ defmodule BoidsExamples.Games.SpinWell do
     ]
   end
 
-  @doc "The points for a creature: a bat 80, a beetle 50, a leader 150, and two times more at the rim."
-  def points(animal, leader, rim) do
-    base =
-      case {animal, leader} do
-        {:bat, _} -> 80
-        {:beetle, true} -> 150
-        _ -> 50
-      end
-
-    if rim, do: 2 * base, else: base
-  end
+  @doc """
+  The points for a creature: a bat 80, a beetle 50, and a leader 150. A
+  creature at the rim gives no more: a lantern that waits for the
+  creatures at the rim has no gain.
+  """
+  def points(:bat, _leader), do: 80
+  def points(:beetle, true), do: 150
+  def points(:beetle, false), do: 50
 
   defmodule Creature do
     @moduledoc """
@@ -448,7 +445,9 @@ defmodule BoidsExamples.Games.SpinWell do
     deep water. At each step it senses the creatures in its lane, and
     sends `hit` to the first one on its way in this step: the creature
     nearest to the rim. A spark is fast, so it checks all of its way, not
-    only its point.
+    only its point. At its first step it also hits a creature on the rim
+    of its lane: the rim of a star or of a square is not across the lane,
+    so a part of it is higher than the middle of the lane.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.SpinWell, as: Game
@@ -465,7 +464,7 @@ defmodule BoidsExamples.Games.SpinWell do
     def init(%{well: well, lane: lane}) do
       from = Game.top(well, lane)
       vel = :boids_vec.scale(:boids_vec.normalize(:boids_vec.sub(Game.bottom(well, lane), from)), @speed)
-      state = %{well: well, lane: lane, length: Game.lane_length(well, lane)}
+      state = %{well: well, lane: lane, length: Game.lane_length(well, lane), first: true}
 
       {:ok,
        %{
@@ -482,7 +481,7 @@ defmodule BoidsExamples.Games.SpinWell do
 
     @impl true
     def handle_decide(%{neighbors: neighbors, lookup: lookup, dt: dt}, %{pos: pos, state: state} = boid) do
-      %{well: well, lane: lane, length: length} = state
+      %{well: well, lane: lane, length: length, first: first} = state
       now = Game.depth(well, lane, pos)
       next = now - @speed * dt / length
       margin = @reach / length
@@ -492,7 +491,7 @@ defmodule BoidsExamples.Games.SpinWell do
             group in @hits,
             Game.lane_of(at) == lane,
             depth = Game.depth(well, lane, at),
-            depth >= next - margin and depth <= now + margin,
+            depth >= next - margin and (first or depth <= now + margin),
             do: {depth, target}
 
       case targets do
@@ -509,8 +508,10 @@ defmodule BoidsExamples.Games.SpinWell do
 
     # The spark stops in the deep water.
     @impl true
-    def handle_act(%{pos: pos, state: %{well: well, lane: lane}} = boid) do
-      if Game.depth(well, lane, pos) <= 0.0, do: {:stop, :normal, boid}, else: {:ok, boid}
+    def handle_act(%{pos: pos, state: %{well: well, lane: lane} = state} = boid) do
+      if Game.depth(well, lane, pos) <= 0.0,
+        do: {:stop, :normal, boid},
+        else: {:ok, %{boid | state: %{state | first: false}}}
     end
   end
 
@@ -737,8 +738,8 @@ defmodule BoidsExamples.Games.SpinWell do
     def handle_call(:status, _from, state), do: {:reply, show(state), state}
 
     @impl true
-    def handle_cast({:down, id, %{band: key, animal: animal, leader: leader, mode: mode, pos: pos}, cause}, state) do
-      points = if cause == :hit, do: Game.points(animal, leader, mode == :rim), else: 0
+    def handle_cast({:down, id, %{band: key, animal: animal, leader: leader, pos: pos}, cause}, state) do
+      points = if cause == :hit, do: Game.points(animal, leader), else: 0
       score = state.score + points
       state = %{state | score: score, best: max(state.best, score), pids: Map.delete(state.pids, id)}
       {:noreply, state |> event(:pop, pos, points, leader) |> lose(key, id)}

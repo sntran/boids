@@ -262,6 +262,24 @@ defmodule BoidsExamples.Games.SpinWellTest do
     assert status(scene).x.score == 100
   end
 
+  test "on a star, a spark hits a creature on the rim of its lane, also near the point of the star" do
+    %{space: space} = scene = scene(%{levels: [level(%{shape: :star})]})
+    well = well(scene)
+    # The rim of the lane 4 goes from the middle of the lane out to a
+    # point of the star: 0.6 of that way is higher than the middle of the
+    # lane (a depth of about 1.15), and 6 from the lantern.
+    id = creature(scene, :beetle, :trail, 4, 0.5, %{climb: 0.01, rim: 0.01})
+    at = :boids_vec.lerp(SpinWell.top(well, 4), elem(well.rim, 4), 0.6)
+    :ok = :boids.update(space, id, %{pos: at})
+    assert eventually(fn -> row(space, id).group == :rim end, 20)
+    assert SpinWell.lane_of(at) == 4 and SpinWell.depth(well, 4, at) > 1.1
+    assert :boids_vec.dist(at, lantern(space).pos) > 5
+
+    :ok = Scene.input(scene, %{"shot" => 1})
+    assert eventually(fn -> row(space, id) == nil end, 20)
+    assert status(scene).x.score == 50 and status(scene).x.flames == 3
+  end
+
   test "a win: a well is clear when its creatures are gone, the lantern dives to the next well, and after the last well the person wins" do
     levels = [level(%{groups: [flock: 2]}), level(%{shape: :star, groups: [swarm: 2]})]
     %{space: space} = scene = scene(%{levels: levels, first: 100})
@@ -445,23 +463,23 @@ defmodule BoidsExamples.Games.SpinWellTest do
     lit = swarm(true)
     dark = swarm(false)
 
-    # In the light, the bats go about 2 lanes away in 1.5 seconds (1.5 to
-    # 2.4 in 3 runs), and no bat stays in the lit lane. Far from the light,
-    # they climb their lanes: about 0.6 lanes away, and about half of them
-    # in the lane of the swarm.
-    assert lit.apart > 1.2 and dark.apart < 1.0
-    assert lit.apart > dark.apart + 0.6
+    # In the light, the bats go about 2 lanes away in 2 seconds (1.75 to
+    # 2.25 in 4 runs), and no bat stays in the lit lane. Far from the
+    # light, they climb near their lane: about 0.6 lanes away (0.4 to
+    # 0.75), with 2 to 5 of the 8 bats in it.
+    assert lit.apart > 1.4 and dark.apart < 1.0, inspect({lit, dark})
+    assert lit.apart > dark.apart + 0.8
     assert lit.inside <= 1 and dark.inside >= 2
   end
 
   # A swarm of 8 bats, and the lantern over its lane (`light`) or at the
-  # other side of the well. After 1.5 seconds: the mean number of lanes
+  # other side of the well. After 2 seconds: the mean number of lanes
   # between each bat and the lane of the swarm, and the bats in that lane.
   defp swarm(light) do
     %{space: space} = scene = scene(%{levels: [level(%{groups: [swarm: 8], bats: 6.0})], first: 100})
     assert eventually(fn -> length(rows(space, :bats)) == 8 end, 60)
-    Process.sleep(300)
-    lane = SpinWell.lane_of(hd(rows(space, :bats)).pos)
+    # The lane of the swarm: the bats start in it and next to it.
+    lane = elem(:boids.boid(space, hd(rows(space, :bats)).id), 1).state.lane
     aim(scene, if(light, do: lane, else: lane + 8))
 
     # Each bat makes its field again for the lane of the lantern.
@@ -477,7 +495,7 @@ defmodule BoidsExamples.Games.SpinWellTest do
            )
 
     assert Enum.all?(rows(space, :bats), &(:flow in :gen_boid.which_rules(&1.pid)))
-    Process.sleep(1500)
+    Process.sleep(1600)
     lanes = for %{pos: pos} <- rows(space, :bats), do: SpinWell.lane_of(pos)
     %{apart: mean(for l <- lanes, do: SpinWell.apart(l, lane)), inside: Enum.count(lanes, &(&1 == lane))}
   end
