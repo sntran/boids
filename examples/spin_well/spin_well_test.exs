@@ -134,7 +134,6 @@ defmodule BoidsExamples.Games.SpinWellTest do
     assert SpinWell.rim_path(well, 3, 5, 1) == [
              SpinWell.top(well, 3),
              elem(well.rim, 4),
-             SpinWell.top(well, 4),
              elem(well.rim, 5),
              SpinWell.top(well, 5)
            ]
@@ -142,10 +141,11 @@ defmodule BoidsExamples.Games.SpinWellTest do
     assert SpinWell.rim_path(well, 1, 15, -1) == [
              SpinWell.top(well, 1),
              elem(well.rim, 1),
-             SpinWell.top(well, 0),
              elem(well.rim, 0),
              SpinWell.top(well, 15)
            ]
+
+    assert SpinWell.rim_path(well, 6, 6, 1) == [SpinWell.top(well, 6)]
   end
 
   test "the game starts with the lantern on the rim, and the spinner and the keys turn it, a lane at a time" do

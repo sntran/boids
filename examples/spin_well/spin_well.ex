@@ -159,20 +159,24 @@ defmodule BoidsExamples.Games.SpinWell do
 
   @doc """
   The path along the rim from the lane `from` to the lane `to`, the way
-  `turn` (1 or -1): the middle of each lane at the rim, and the corners
-  between them.
+  `turn` (1 or -1): the middle of the first lane at the rim, the corners
+  between the lanes, and the middle of the last lane. The middle of a
+  lane is on the straight edge between two corners, so the path needs it
+  only at its ends: a path with fewer points costs less to the rule
+  `follow` at each step.
   """
+  def rim_path(well, from, to, _turn) when from == to, do: [top(well, from)]
+
   def rim_path(well, from, to, turn) when turn in [1, -1] do
     count = Integer.mod((to - from) * turn, @lanes)
 
-    steps =
+    corners =
       for i <- 1..count//1 do
-        lane = from + i * turn
-        corner = if turn > 0, do: lane, else: lane + 1
-        [elem(well.rim, Integer.mod(corner, @lanes)), top(well, lane)]
+        corner = if turn > 0, do: from + i, else: from - i + 1
+        elem(well.rim, Integer.mod(corner, @lanes))
       end
 
-    [top(well, from) | List.flatten(steps)]
+    [top(well, from) | corners] ++ [top(well, to)]
   end
 
   @doc """
@@ -424,7 +428,7 @@ defmodule BoidsExamples.Games.SpinWell do
         {:ok, %{data: %{lane: lane}}} when lane != state.goal ->
           from = Game.lane_of(pos)
           turn = Game.turn(from, lane, state.turn)
-          path = if turn == 0, do: [Game.top(state.well, lane)], else: Game.rim_path(state.well, from, lane, turn)
+          path = Game.rim_path(state.well, from, lane, turn)
           boid = %{boid | state: %{state | goal: lane, turn: if(turn == 0, do: state.turn, else: turn)}}
           :boids_boid.update(boid, %{rules: rules(:rim, path)})
 
