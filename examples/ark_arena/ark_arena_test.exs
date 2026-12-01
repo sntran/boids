@@ -25,7 +25,8 @@ defmodule BoidsExamples.Games.ArkArenaTest do
 
   # A scene with no wave (the first wave comes after a long time), and a
   # rover that no horde can hit: for a measurement of the boids of a test.
-  defp lab(options \\ %{}), do: scene(Map.merge(%{manual: true, first: 1.0e6, safe: 1.0e6}, options))
+  defp lab(options \\ %{}),
+    do: scene(Map.merge(%{manual: true, first: 1.0e6, safe: 1.0e6, waves: [%{packs: [], herd: 0}]}, options))
 
   defp advance(%{director: director}, seconds), do: Director.advance(director, seconds)
   defp state(%{director: director}), do: Director.state(director)
@@ -103,7 +104,7 @@ defmodule BoidsExamples.Games.ArkArenaTest do
     input(scene, %{"move" => move, "aim" => aim, "fire" => target != nil})
   end
 
-  test "the game starts with the rover, its sight and a wait; then the first wave and its herd come" do
+  test "the game starts with the rover, its sight, the first herd and a wait; then the first wave comes" do
     scene = scene(%{manual: true})
 
     assert Enum.map(Scene.header(scene).kinds, & &1.name) ==
@@ -116,11 +117,13 @@ defmodule BoidsExamples.Games.ArkArenaTest do
     assert [["Wave", "1 of 6"], ["Score", 0], ["Hull", 3], ["Shockwaves", 3], ["Goats saved", 0]] = moment.r
     assert %{phase: :between, wave: 0, waves: 6, hull: 3, blasts: 3, next: 100} = moment.x
     kinds = moment.b |> Enum.chunk_every(6) |> Enum.map(&Enum.at(&1, 4)) |> Enum.sort()
-    assert kinds == [0, 1]
+    assert kinds == [0, 1, 6, 6, 6, 6, 6]
 
-    # After 2.5 seconds, the first wave: its herd at once, then its packs
-    # from the sides of the arena.
-    assert %{x: %{phase: :play, wave: 1}} = advance(scene, 2.6)
+    # The goats graze while the person waits. After 2.5 seconds, the first
+    # wave: its packs come from the sides of the arena, and no other herd.
+    advance(scene, 1.0)
+    assert Enum.any?(rows(scene, :goats), &(:boids_vec.norm(&1.vel) > 0.5))
+    assert %{x: %{phase: :play, wave: 1}} = advance(scene, 1.6)
     assert length(rows(scene, :goats)) == 5
     advance(scene, 1.0)
     grunts = rows(scene, :grunts)

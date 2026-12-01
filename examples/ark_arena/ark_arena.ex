@@ -820,6 +820,9 @@ defmodule BoidsExamples.Games.ArkArena do
       :ok = :boids.set_time_scale(space, 1.0)
       {:ok, _} = :gen_boid.start(space, Game.Rover, %{director: self(), space: space, safe: state.safe})
       {:ok, _} = :gen_boid.start(space, Game.Sight, nil)
+      # The herd of the first wave comes at once: it grazes while the
+      # person waits for the wave.
+      herd(state, Enum.at(state.waves, state.wave_start - 1).herd)
 
       %{
         state
@@ -843,14 +846,15 @@ defmodule BoidsExamples.Games.ArkArena do
     end
 
     # A wave: its packs come one after the other, from the sides, and its
-    # herd comes at once. A later wave has less time between two packs,
-    # and faster hordes.
+    # herd comes at once (the herd of the first wave of a game came with
+    # the game). A later wave has less time between two packs, and faster
+    # hordes.
     defp start_wave(state, wave) do
       spec = Enum.at(state.waves, wave - 1)
       gap = max(3.7 - 0.2 * wave, 2.0)
       queue = spec.packs |> Enum.with_index() |> Enum.map(fn {pack, n} -> {state.clock + 0.5 + n * gap, pack} end)
       state = %{state | wave: wave, phase: :play, queue: queue, saved_wave: 0}
-      herd(state, spec.herd)
+      if wave != state.wave_start, do: herd(state, spec.herd)
       state
     end
 
