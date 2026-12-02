@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe House</title>
+<meta name="description" content="A rescue game made with boids: lead a scared herd of survivors through a dark town to the safe house.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Safe House</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Run through a dark town with a torch. Survivors hide in the houses. Go into a house, and the survivors follow you. Lead them back to the safe house before the dawn. Zombies walk the streets, and they pick the survivor that is most alone.</p>
+  </div>
+
+  <div class="field data-[phase=done]:border-cool" id="field-box" data-phase="night">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A runner with a torch, a herd of survivors, zombies and the walls of a town at night"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="dart bg-warm"></i>You, with the torch</span>
+    <span><i class="dart bg-wool"></i>Hiding</span>
+    <span><i class="dart bg-gold"></i>Follows you</span>
+    <span><i class="dart bg-plum"></i>In panic</span>
+    <span><i class="dart bg-rock"></i>Alone, waits for you</span>
+    <span><i class="dart bg-cool"></i>Saved</span>
+    <span><i class="dart bg-leaf"></i>Zombies</span>
+    <span><i class="box bg-cool opacity-40"></i>The safe house</span>
+  </div>
+
+  <div class="panel data-[phase=done]:border-cool" id="panel" data-phase="night" aria-live="polite">
+    <p class="message" id="message">Go into a house with survivors, then lead them to the safe house.</p>
+    <span class="rating" id="rating" hidden></span>
+    <button class="main" id="go" type="button" hidden>Play again</button>
+  </div>
+
+  <div class="keys" id="keys">
+    <p>Use the arrow keys or W, A, S and D to walk. Hold Shift to run: it is fast, but the survivors cannot keep up. Press Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>A herd that follows one boid</h3>
+      <p>Each survivor is a <code>gen_boid</code> process. A survivor that follows you has the rule <code>arrive</code> with the target <code>{boid, runner}</code>, and stays near the others with <code>separation</code> and <code>cohesion</code>. No code makes the herd: it comes from these rules.</p>
+    </div>
+    <div>
+      <h3>Panic goes from survivor to survivor</h3>
+      <p>A survivor panics when it sees a zombie near it, or two neighbors in panic. In panic it runs from the zombies and does not follow you. A panic in a narrow door jams the door.</p>
+    </div>
+    <div>
+      <h3>A zombie picks the one that is most alone</h3>
+      <p>A zombie looks at its neighbors, and picks the survivor with the fewest survivors near it. So a tight herd is safe, and a straggler is not. When a zombie bites a survivor, the survivor becomes a zombie.</p>
+    </div>
+    <div>
+      <h3>Other walls for each kind</h3>
+      <p>The walls of the town are a grid of the world. The people walk on the grid <code>town</code>, and the zombies on the grid <code>horde</code>, where the doors of the houses and of the safe house are closed.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/safe_house/safe_house.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+  var walls = [];
+  var last = null;
+  var calls = 0;
+  var callAt = -1e9;
+
+  function show(more) {
+    last = more;
+    if (more.calls > calls) { callAt = performance.now(); }
+    calls = more.calls;
+    el("panel").setAttribute("data-phase", more.phase);
+    el("field-box").setAttribute("data-phase", more.phase);
+    var rating = el("rating");
+    var go = el("go");
+
+    if (more.phase === "night") {
+      var text;
+      if (more.herd === 0 && more.saved === 0) {
+        text = "Go into a house with survivors. They follow you when you are near them.";
+      } else if (more.herd > 0) {
+        text = more.herd + " survivors follow you. Walk, do not run, and keep them together. The dawn comes in " + more.left + " seconds.";
+      } else {
+        text = more.saved + " of " + more.total + " are safe. " + (more.hiding > 0 ? more.hiding + " still hide in the houses." : "");
+      }
+      el("message").textContent = text;
+      rating.hidden = true;
+      go.hidden = true;
+    } else {
+      var all = more.saved === more.total;
+      var line = "<b>" + more.saved + " of " + more.total + " survivors are in the safe house.</b>";
+      if (more.lost > 0) { line += " The zombies took " + more.lost + "."; }
+      line += all ? " You saved all of them." : " Try again, and keep the herd tight.";
+      el("message").innerHTML = line;
+      rating.hidden = false;
+      rating.textContent = all ? "All safe" : (more.saved * 2 >= more.total ? "Good run" : "Too few");
+      go.hidden = false;
+    }
+  }
+
+  // The walls of the town, the light of the torch and the ring of a
+  // call, under the people (the option beneath of Boids.scene).
+  function beneath(ctx, scale, height, c, now) {
+    ctx.fillStyle = c.rock;
+    ctx.strokeStyle = c.edge;
+    ctx.lineWidth = 2;
+    walls.forEach(function (w) {
+      ctx.fillRect(w[0] * scale, (height - w[3]) * scale, (w[2] - w[0]) * scale, (w[3] - w[1]) * scale);
+    });
+    if (!last) { return; }
+    var rx = last.runner[0] * scale, ry = (height - last.runner[1]) * scale;
+    var glow = ctx.createRadialGradient(rx, ry, 0, rx, ry, 10 * scale);
+    glow.addColorStop(0, "rgba(255, 214, 120, 0.35)");
+    glow.addColorStop(1, "rgba(255, 214, 120, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(rx, ry, 10 * scale, 0, 2 * Math.PI); ctx.fill();
+    // The ring of a call grows to the distance that the call reaches.
+    var age = (now - callAt) / 1000;
+    if (last.call && age < 1) {
+      ctx.strokeStyle = c.gold;
+      ctx.globalAlpha = 0.7 * (1 - age);
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(last.call[0] * scale, (height - last.call[1]) * scale, 40 * scale * age, 0, 2 * Math.PI); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  var scene = Boids.scene({
+    name: "safe-house", message: el("message"),
+    keys: {into: el("keys"), pad: true, actions: [
+      {key: "run", label: "Run", codes: ["ShiftLeft", "ShiftRight"]},
+      {label: "Call", send: {call: true}, codes: ["Space"]}
+    ], mirror: [el("go")]},
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    beneath: beneath,
+    onStart: function (header) { walls = header.walls || []; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+</script>
+</body>
+</html>

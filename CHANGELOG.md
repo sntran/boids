@@ -329,6 +329,7 @@ loads as before.
   - Ant Trail: ants make a trail to food with a scent.
   - Tag Yard: children play tag, and the child that is "it" changes.
   - Firefly Field: fireflies that see each other come to flash together.
+  - Safe House: a runner leads a scared herd of survivors past zombies to a safe house.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
