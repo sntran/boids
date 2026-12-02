@@ -18,9 +18,13 @@ defmodule BoidsExamples.Games.SafeHouse do
     `arrive` with the target `{boid, runner}` slows it down.
   - Fear goes from survivor to survivor: a survivor that sees two near
     neighbors in panic panics too. A panic in a door jams the door.
-  - A zombie picks its target from its neighbors: the survivor with the
-    fewest survivors near it. So the shape of the herd is its defense,
-    and a straggler is in danger.
+  - A zombie picks its target from the neighbors that it sees (no wall
+    between them): the survivor with the fewest survivors near it. So
+    the shape of the herd is its defense, and a straggler is in danger.
+  - A zombie hears the steps of the runner, a call, a scream and a lure,
+    and goes to the noise. With no sight and no noise for some seconds,
+    it loses interest and walks away. A lure that the runner throws
+    pulls the zombies away from the herd.
   - The walls of the town are a grid of the world (`boids_grid`). The
     people have the grid `town`, and the zombies have the grid `horde`,
     with the same walls and closed doors: a zombie cannot go into a
@@ -43,7 +47,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       pitch:
         "Run through a dark town with a torch. Open the houses, and lead the survivors inside back to the safe house before the dawn. Zombies pick the survivor that is most alone, so keep your herd together.",
       shows:
-        "a runner that walks to a tapped place around the walls, a herd that follows one boid and panics together, a hunter that picks the most alone target from its neighbors, and walls of a grid with other doors for each kind of boid.",
+        "a runner that walks to a tapped place around the walls, a herd that follows one boid and panics together, a hunter that picks the most alone target from the neighbors that it sees, hears noises and loses interest, and walls of a grid with other doors for each kind of boid.",
       icon:
         ~S(<rect class="fill-rock" x="4" y="6" width="16" height="16" opacity="0.7"/><rect class="fill-rock" x="36" y="34" width="16" height="16" opacity="0.7"/><circle class="fill-warm" cx="30" cy="24" r="4"/><circle class="fill-boid" cx="24" cy="30" r="3"/><circle class="fill-boid" cx="20" cy="24" r="3"/><circle class="fill-boid" cx="18" cy="32" r="3"/><circle class="fill-cool" cx="10" cy="46" r="3"/>),
       order: 140
@@ -223,6 +227,64 @@ defmodule BoidsExamples.Games.SafeHouse do
       center = Enum.min_by(centers, &:boids_vec.dist(&1, point))
       {center, :boids_grid.cell(grid, center)}
     end
+  end
+
+  @doc """
+  The doors for the page: `[X0, Y0, X1, Y1, Dx, Dy, Kind]` for each door,
+  with the direction `{Dx, Dy}` from the house to the street, and the
+  kind `"safe"` (the safe house) or `"house"`.
+  """
+  def door_boxes do
+    for {kind, {{i0, j0}, {i1, _j1}, doors}} <- [{"safe", @haven} | Enum.map(Map.values(@houses), &{"house", &1})] do
+      {is, js} = Enum.unzip(doors)
+      {a, b} = {Enum.min(is), Enum.min(js)}
+      {c, d} = {Enum.max(is) + 1, Enum.max(js) + 1}
+
+      {dx, dy} =
+        cond do
+          a == i0 -> {-1, 0}
+          a == i1 -> {1, 0}
+          b == j0 -> {0, -1}
+          true -> {0, 1}
+        end
+
+      [a * @cell, b * @cell, c * @cell, d * @cell, dx, dy, kind]
+    end
+  end
+
+  @doc """
+  True when nothing blocks the sight from one point to another: no wall
+  of the town is on the line. A door does not block the sight.
+  """
+  def clear?(from, to) do
+    grid = sight()
+    steps = max(ceil(:boids_vec.dist(from, to) / 1.5), 1)
+
+    Enum.all?(1..steps, fn k ->
+      :boids_grid.walkable(grid, :boids_vec.add(from, :boids_vec.scale(:boids_vec.sub(to, from), k / steps)))
+    end)
+  end
+
+  # The grid of the town, made one time for the sight of the zombies.
+  defp sight do
+    case :persistent_term.get({__MODULE__, :sight}, nil) do
+      nil ->
+        grid = town()
+        :persistent_term.put({__MODULE__, :sight}, grid)
+        grid
+
+      grid ->
+        grid
+    end
+  end
+
+  @doc """
+  The distance that a noise goes from a point: the walls of a house or of
+  the safe house make a noise inside them half as loud.
+  """
+  def muffle(pos, distance) do
+    inside? = Enum.any?([@haven | Map.values(@houses)], &in_box?(pos, inside(&1)))
+    if inside?, do: distance / 2, else: distance
   end
 
   @doc "A random place inside a ring of walls, 2 units from its walls."
@@ -581,14 +643,38 @@ defmodule BoidsExamples.Games.SafeHouse do
   defmodule Zombie do
     @moduledoc """
     A zombie. It walks slowly in the streets, and flees from the torch of
-    the runner. When it sees survivors of the herd, it picks the one that
-    is most alone: the survivor with the fewest survivors near it. It
-    walks to that survivor, and runs at it when it is near. A zombie
-    that touches a survivor bites it, then rests for a moment. A call of
-    the runner is a noise: the zombies that hear it go to its place.
+    the runner. It finds the survivors with its eyes and its ears:
+
+    - It sees a survivor of the herd that is near, when no wall is on the
+      line between them (`SafeHouse.clear?/2`). A door does not block the
+      sight. From the survivors that it sees, it picks the one that is
+      most alone: the survivor with the fewest survivors near it. It
+      walks to that survivor, and runs at it when it is near. A zombie
+      that touches a survivor bites it, then rests for a moment.
+    - It hears a noise (`{noise, Point}` from the director): the steps of
+      the runner, a call, a scream of a survivor in panic, or a lure. It
+      goes to the place of the noise and searches there.
+    - Its interest ends after some seconds with no sight and no noise.
+      It does not wait at a wall for a survivor that it cannot reach:
+      after some seconds on one survivor with no bite, it gives up. Then
+      it leaves: it walks away from that place, and sees only the
+      survivors very near it for a time.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.SafeHouse, as: House
+
+    # A zombie sees a survivor this near, when no wall is between them.
+    @sight 20
+    # A zombie that leaves sees only the survivors this near.
+    @near 6
+    # The seconds of interest after a sight or a noise.
+    @interest 7000
+    # The longest hunt for one survivor, with no bite.
+    @hunt 9000
+    # The time that a zombie leaves, and how far it goes from the place
+    # where it lost interest.
+    @leave 12000
+    @away 40
 
     @impl true
     def init(pos) do
@@ -600,8 +686,8 @@ defmodule BoidsExamples.Games.SafeHouse do
          perception: 30,
          max_force: 40,
          walkable: {:named, :horde},
-         data: %{target: nil},
-         state: %{mode: :roam, target: nil, noise: nil, timer: 0, rest: 0}
+         data: %{target: nil, mode: :roam},
+         state: %{mode: :roam, target: nil, noise: nil, interest: 0, rest: 0, hunt: 0, prey: nil, bored: 0}
        }
        |> Map.merge(look(:roam, nil))}
     end
@@ -612,7 +698,8 @@ defmodule BoidsExamples.Games.SafeHouse do
         case {mode, target} do
           {:chase, id} -> {6.0, [{:pursue, 1.5, %{target: {:boid, id}}}]}
           {:stalk, id} -> {3.6, [{:seek, 1.0, %{target: {:boid, id}}}]}
-          {:noise, point} -> {4.2, [{:seek, 1.0, %{target: point}}]}
+          {:noise, point} -> {4.2, [{:arrive, 1.0, %{target: point, slow_radius: 6}}, {:wander, 0.4}]}
+          {:leave, point} -> {3.0, [{:flee, 1.0, %{target: point, radius: @away}}, {:wander, 0.6}]}
           {:rest, _} -> {1.5, [{:wander, 0.5}]}
           {:roam, _} -> {2.4, [{:wander, 1.0}]}
         end
@@ -645,10 +732,23 @@ defmodule BoidsExamples.Games.SafeHouse do
       end
     end
 
+    @doc "The survivors of the herd that a zombie at a place sees: near, and with no wall between."
+    def seen(neighbors, pos, sight) do
+      for n <- neighbors, n.group == :herd, n.dist <= sight, House.clear?(pos, n.pos), do: n
+    end
+
     @impl true
-    def handle_decide(%{neighbors: neighbors, lookup: lookup}, %{state: state} = boid) do
-      state = %{state | timer: max(state.timer - 1, 0), rest: max(state.rest - 1, 0)}
+    def handle_decide(%{neighbors: neighbors, lookup: lookup}, %{pos: pos, state: state} = boid) do
+      state = %{
+        state
+        | interest: max(state.interest - 1, 0),
+          rest: max(state.rest - 1, 0),
+          bored: max(state.bored - 1, 0)
+      }
+
       bite = Enum.find(neighbors, &(&1.group == :herd and &1.dist <= 1.4))
+      sight = if state.bored > 0, do: @near, else: @sight
+      target = pick(seen(neighbors, pos, sight))
 
       cond do
         state.rest > 0 ->
@@ -656,24 +756,50 @@ defmodule BoidsExamples.Games.SafeHouse do
 
         bite != nil ->
           with {:ok, %{pid: pid}} when is_pid(pid) <- lookup.(bite.id), do: :gen_boid.cast(pid, :bitten)
-          {:ok, mode(boid, :rest, nil, %{state | rest: House.steps(1200)})}
+          {:ok, mode(boid, :rest, nil, %{state | rest: House.steps(1200), hunt: 0, prey: nil})}
 
-        (target = pick(neighbors)) != nil ->
+        # A long hunt for one survivor with no bite: the zombie gives up.
+        target != nil and target.id == state.prey and state.hunt >= House.steps(@hunt) ->
+          {:ok, leave(boid, state)}
+
+        target != nil ->
+          hunt = if target.id == state.prey, do: state.hunt + 1, else: 0
           mode = if target.dist <= 12, do: :chase, else: :stalk
+          state = %{state | interest: House.steps(@interest), hunt: hunt, prey: target.id, noise: nil}
           {:ok, mode(boid, mode, target.id, state)}
 
-        state.noise != nil and state.timer > 0 ->
+        state.noise != nil and state.interest > 0 ->
           {:ok, mode(boid, :noise, state.noise, state)}
+
+        # The interest ends: a zombie that hunted or heard leaves.
+        state.mode in [:chase, :stalk, :noise] ->
+          {:ok, leave(boid, state)}
+
+        state.mode == :leave and state.bored > 0 and :boids_vec.dist(pos, state.target) < @away ->
+          {:ok, %{boid | state: state}}
 
         true ->
           {:ok, mode(boid, :roam, nil, %{state | noise: nil})}
       end
     end
 
-    # A call of the runner: the zombie goes to its place for 6 seconds.
+    defp leave(boid, state) do
+      state = %{state | noise: nil, interest: 0, hunt: 0, prey: nil, bored: House.steps(@leave)}
+      mode(boid, :leave, boid.pos, state)
+    end
+
+    # A noise: the zombie goes to its place, and searches there. A zombie
+    # that hunts a survivor near it does not turn to a noise.
     @impl true
     def handle_cast({:noise, point}, %{state: state} = boid) do
-      {:noreply, %{boid | state: %{state | noise: point, timer: House.steps(6000)}}}
+      state =
+        if state.mode == :chase do
+          state
+        else
+          %{state | noise: point, interest: House.steps(@interest), bored: 0}
+        end
+
+      {:noreply, %{boid | state: state}}
     end
 
     def handle_cast(_message, boid), do: {:noreply, boid}
@@ -682,7 +808,7 @@ defmodule BoidsExamples.Games.SafeHouse do
 
     defp mode(boid, mode, target, state) do
       boid = :boids_boid.update(boid, look(mode, target))
-      %{boid | state: %{state | mode: mode, target: target}, data: %{target: target}}
+      %{boid | state: %{state | mode: mode, target: target}, data: %{target: target, mode: mode}}
     end
   end
 
@@ -710,6 +836,19 @@ defmodule BoidsExamples.Games.SafeHouse do
     # A call reaches the survivors and the zombies this near.
     @call_survivors 40
     @call_zombies 50
+    # The distance of the noise of the runner: when it walks and when it
+    # runs. A survivor in panic screams this far.
+    @steps 7
+    @run 22
+    @scream 14
+    # The lures of a night, the farthest throw, and the noise of a lure:
+    # its distance and its time.
+    @lures 3
+    @throw 40
+    @lure 45
+    @rattle 5000
+    # The director sends the noises to the zombies each this many ticks.
+    @hear 4
 
     def start_link(world, options), do: GenServer.start_link(__MODULE__, {world, options})
     def status(director), do: GenServer.call(director, :status)
@@ -750,12 +889,23 @@ defmodule BoidsExamples.Games.SafeHouse do
     end
 
     # A tap or a click on a place: the runner walks there, around the walls.
+    def handle_cast({:input, %{"to" => [x, y]}}, %{phase: :night, aim: true} = state)
+        when is_number(x) and is_number(y) do
+      {:noreply, throw(state, {x * 1.0, y * 1.0})}
+    end
+
     def handle_cast({:input, %{"to" => [x, y]}}, %{phase: :night} = state) when is_number(x) and is_number(y) do
       {goal, cell} = House.open_place(state.grid, {x * 1.0, y * 1.0})
       field = :boids_field.new(state.grid, [cell], %{margin: [2]})
       path = :boids_field.path(field, state.runner_at) ++ [goal]
       :gen_boid.cast(state.runner, {:to, path, goal})
       {:noreply, state}
+    end
+
+    # The button Lure: the next tap throws a lure. A second press puts it
+    # back.
+    def handle_cast({:input, %{"aim" => true}}, %{phase: :night} = state) do
+      {:noreply, %{state | aim: not state.aim and state.lures > 0}}
     end
 
     def handle_cast({:input, %{"call" => true}}, %{phase: :night} = state) do
@@ -785,14 +935,62 @@ defmodule BoidsExamples.Games.SafeHouse do
         %{pos: at} ->
           for %{group: group, pos: pos, id: id} <- rows do
             cond do
-              group == :herd and :boids_vec.dist(pos, at) <= @call_survivors -> cast(space, id, {:call, at})
-              group == :horde and :boids_vec.dist(pos, at) <= @call_zombies -> cast(space, id, {:noise, at})
-              true -> :ok
+              group == :herd and :boids_vec.dist(pos, at) <= @call_survivors ->
+                cast(space, id, {:call, at})
+
+              group == :horde and :boids_vec.dist(pos, at) <= House.muffle(at, @call_zombies) ->
+                cast(space, id, {:noise, at})
+
+              true ->
+                :ok
             end
           end
 
           %{state | called: now(), call: at, calls: state.calls + 1}
       end
+    end
+
+    # A lure: a can of stones that rattles where it falls. The throw goes
+    # to the tap, at most `@throw` units from the runner, and falls in an
+    # open place. The zombies that hear it go there.
+    defp throw(%{runner_at: from} = state, to) do
+      far = :boids_vec.dist(from, to)
+      to = if far > @throw, do: :boids_vec.add(from, :boids_vec.scale(:boids_vec.sub(to, from), @throw / far)), else: to
+      {place, _cell} = House.open_place(state.grid, to)
+      %{state | aim: false, lures: state.lures - 1, lure: place, lured: now()}
+    end
+
+    # The noises of this tick, as `{Point, Distance}`: the steps of the
+    # runner, the screams of the survivors in panic, and a lure.
+    defp noises(state, rows, runner) do
+      steps =
+        case runner do
+          nil -> []
+          %{pos: pos, vel: vel} -> [{pos, House.muffle(pos, loudness(state.running, vel))}]
+        end
+
+      screams = for %{group: :herd, data: %{mode: :panic}, pos: pos} <- rows, do: {pos, House.muffle(pos, @scream)}
+      lure = if state.lure && now() - state.lured < @rattle, do: [{state.lure, @lure}], else: []
+      Enum.filter(steps ++ screams ++ lure, fn {_, distance} -> distance > 0 end)
+    end
+
+    # The noise of the steps of the runner: none when it stands.
+    defp loudness(running, vel) do
+      cond do
+        :boids_vec.norm(vel) < 1.0 -> 0
+        running -> @run
+        true -> @steps
+      end
+    end
+
+    # Each zombie hears the nearest noise that reaches it.
+    defp hear(%{space: space} = state, rows, noises) do
+      for %{group: :horde, id: id, pos: pos} <- rows do
+        heard = for {point, distance} <- noises, (d = :boids_vec.dist(point, pos)) <= distance, do: {d, point}
+        if heard != [], do: cast(space, id, {:noise, elem(Enum.min(heard), 1)})
+      end
+
+      state
     end
 
     defp cast(space, id, message) do
@@ -829,6 +1027,9 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
 
       state = way(state)
+      noises = noises(state, rows, runner)
+      state = %{state | noise: noise_of(noises, state.runner_at), ticks: state.ticks + 1}
+      state = if rem(state.ticks, @hear) == 0, do: hear(state, rows, noises), else: state
 
       state = if time >= state.next_zombie, do: zombie(state), else: state
 
@@ -837,6 +1038,11 @@ defmodule BoidsExamples.Games.SafeHouse do
         time > 1000 and state.herd == 0 and Enum.sum(Map.values(hiding)) == 0 -> finish(state)
         true -> state
       end
+    end
+
+    # The distance of the noise of the runner, for the page.
+    defp noise_of(noises, at) do
+      Enum.find_value(noises, 0, fn {point, distance} -> if point == at, do: distance end)
     end
 
     # The way to the runner, around the walls: a field with the cell of
@@ -904,6 +1110,12 @@ defmodule BoidsExamples.Games.SafeHouse do
         runner_at: Map.get(options, :runner, House.start_place()),
         to: nil,
         running: false,
+        aim: false,
+        lures: @lures,
+        lure: nil,
+        lured: nil,
+        noise: 0,
+        ticks: 0,
         start: now(),
         time: 0,
         next_zombie: setting.every * 1000,
@@ -916,6 +1128,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       left = max(state.setting.dawn - div(state.time, 1000), 0)
       hiding = Enum.sum(Map.values(state.hiding))
       call = if state.call && now() - state.called < 1200, do: Tuple.to_list(state.call), else: nil
+      lure = if state.lure && now() - state.lured < @rattle, do: Tuple.to_list(state.lure), else: nil
 
       %{
         r: [
@@ -923,6 +1136,7 @@ defmodule BoidsExamples.Games.SafeHouse do
           ["Herd", state.herd],
           ["Hiding", hiding],
           ["Lost", state.lost],
+          ["Lures", state.lures],
           ["Dawn", if(state.phase == :done, do: "Done", else: "#{left} s")]
         ],
         h: %{ground: "night", zones: zones(state)},
@@ -938,6 +1152,11 @@ defmodule BoidsExamples.Games.SafeHouse do
           call: call,
           runner: Tuple.to_list(state.runner_at),
           to: state.to,
+          noise: state.noise,
+          aim: state.aim,
+          lures: state.lures,
+          lure: lure,
+          throw: @throw,
           thrust: state.running,
           safe: false
         }
@@ -990,18 +1209,25 @@ defmodule BoidsExamples.Games.SafeHouse do
       %{name: "survivors alone", shape: "person", color: "rock", size: 1.5},
       %{name: "saved survivors", shape: "person", color: "cool", size: 1.5},
       %{name: "runner", shape: "person", color: "warm", size: 2.0},
-      %{name: "zombies", shape: "person", color: "leaf", size: 1.7}
+      %{name: "zombies", shape: "zombie", color: "leaf", size: 1.7},
+      %{name: "zombies that hunt", shape: "hunter", color: "leaf", size: 1.7},
+      %{name: "zombies that leave", shape: "leaver", color: "leaf", size: 1.7}
     ]
   end
 
   @impl true
   def header(%{director: director}) do
-    Map.put(Director.status(director).h, :walls, wall_boxes())
+    Director.status(director).h |> Map.put(:walls, wall_boxes()) |> Map.put(:doors, door_boxes())
   end
 
   @impl true
   def look(_scene, %{group: :runner, vel: vel}), do: {5, BoidsExamples.Scene.angle(vel), 0}
-  def look(_scene, %{group: :horde, vel: vel}), do: {6, BoidsExamples.Scene.angle(vel), 0}
+
+  def look(_scene, %{group: :horde, vel: vel, data: data}) do
+    kind = Map.get(%{chase: 7, stalk: 7, noise: 7, leave: 8}, Map.get(data, :mode), 6)
+    {kind, BoidsExamples.Scene.angle(vel), 0}
+  end
+
   def look(_scene, %{group: :saved, vel: vel}), do: {4, BoidsExamples.Scene.angle(vel), 0}
   def look(_scene, %{group: :hiding, vel: vel}), do: {0, BoidsExamples.Scene.angle(vel), 0}
 

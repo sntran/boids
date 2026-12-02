@@ -52,7 +52,7 @@
   </div>
 
   <div class="keys" id="keys">
-    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Press Call or Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too.</p>
+    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up, and the zombies hear you from far. The ring around you shows how far your noise goes. Press Call or Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 3 lures in a night.</p>
   </div>
   <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
@@ -70,6 +70,10 @@
       <p>A zombie looks at its neighbors, and picks the survivor with the fewest survivors near it. So a tight herd is safe, and a straggler is not. When a zombie bites a survivor, the survivor becomes a zombie.</p>
     </div>
     <div>
+      <h3>Eyes, ears and interest</h3>
+      <p>A zombie sees a survivor only when no wall is between them, and it hears your steps, your call, a scream and a lure. It goes to a noise and searches there. With no sight and no noise for some seconds, it loses interest and walks away. It also gives up a survivor that it cannot reach. So a quiet herd in a house is safe for a time.</p>
+    </div>
+    <div>
       <h3>Other walls for each kind</h3>
       <p>The walls of the town are a grid of the world. The people walk on the grid <code>town</code>, and the zombies on the grid <code>horde</code>, where the doors of the houses and of the safe house are closed.</p>
     </div>
@@ -85,6 +89,7 @@
 <script>
   var el = function (id) { return document.getElementById(id); };
   var walls = [];
+  var doors = [];
   var last = null;
   var calls = 0;
   var callAt = -1e9;
@@ -100,7 +105,9 @@
 
     if (more.phase === "night") {
       var text;
-      if (more.herd === 0 && more.saved === 0) {
+      if (more.aim) {
+        text = "Touch a place to throw the lure. The zombies that hear it go there.";
+      } else if (more.herd === 0 && more.saved === 0) {
         text = "Go into a house with survivors. They follow you when you are near them.";
       } else if (more.herd > 0) {
         text = more.herd + " survivors follow you. Walk, do not run, and keep them together. The dawn comes in " + more.left + " seconds.";
@@ -122,6 +129,87 @@
     }
   }
 
+  // A door: a light sill in the gap of the wall, a post at each side,
+  // and two open wings that turn into the house. The door of the safe
+  // house has the color of the safe house.
+  function door(ctx, d, scale, height, c) {
+    var x0 = d[0] * scale, y0 = (height - d[3]) * scale, x1 = d[2] * scale, y1 = (height - d[1]) * scale;
+    var color = d[6] === "safe" ? c.cool : c.fur;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.35;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.globalAlpha = 1;
+    // Along the door: x on the screen when the door is in a row of the grid.
+    var across = d[5] !== 0;
+    var post = 1.2 * scale;
+    ctx.fillStyle = c.wool;
+    if (across) {
+      ctx.fillRect(x0 - post / 2, y0, post, y1 - y0);
+      ctx.fillRect(x1 - post / 2, y0, post, y1 - y0);
+    } else {
+      ctx.fillRect(x0, y0 - post / 2, x1 - x0, post);
+      ctx.fillRect(x0, y1 - post / 2, x1 - x0, post);
+    }
+    // The wings: from each post, half of the door long, turned 60 degrees
+    // into the house (the house is at -dx, -dy; y of the screen is down).
+    var inX = -d[4], inY = d[5];
+    var half = (across ? x1 - x0 : y1 - y0) / 2;
+    var ends = across ? [[x0, (y0 + y1) / 2, 1], [x1, (y0 + y1) / 2, -1]] : [[(x0 + x1) / 2, y0, 1], [(x0 + x1) / 2, y1, -1]];
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.9 * scale;
+    ctx.lineCap = "round";
+    ends.forEach(function (e) {
+      var a = Math.cos(Math.PI / 3), b = Math.sin(Math.PI / 3);
+      var dx = across ? e[2] * a * half : inX * b * half;
+      var dy = across ? inY * b * half : e[2] * a * half;
+      ctx.beginPath(); ctx.moveTo(e[0], e[1]); ctx.lineTo(e[0] + dx, e[1] + dy); ctx.stroke();
+    });
+    ctx.lineCap = "butt";
+  }
+
+  // A zombie from above: a body, a head and two arms to the front. A
+  // zombie that hunts has red eyes and a mark "!". A zombie that leaves is
+  // pale, with a mark "?".
+  function zombie(mood) {
+    return function (ctx, boid, size, c, now, view) {
+      var r = size * 0.55;
+      if (mood === "leave") { ctx.globalAlpha = 0.55; }
+      ctx.save();
+      ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.leaf;
+      ctx.lineWidth = r * 0.5;
+      ctx.lineCap = "round";
+      var reach = r * (1.7 + 0.15 * Math.sin(now / 200 + boid.number));
+      ctx.beginPath(); ctx.moveTo(0, -r * 0.7); ctx.lineTo(reach, -r * 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, r * 0.7); ctx.lineTo(reach, r * 0.6); ctx.stroke();
+      ctx.lineCap = "butt";
+      ctx.fillStyle = c.leaf;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.8, r * 1.1, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = c.shade;
+      ctx.beginPath(); ctx.arc(r * 0.2, 0, r * 0.62, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = c.leaf;
+      ctx.beginPath(); ctx.arc(r * 0.25, 0, r * 0.55, 0, 2 * Math.PI); ctx.fill();
+      if (mood === "hunt") {
+        ctx.fillStyle = c.warm;
+        ctx.beginPath(); ctx.arc(r * 0.6, -r * 0.22, r * 0.16, 0, 2 * Math.PI); ctx.fill();
+        ctx.beginPath(); ctx.arc(r * 0.6, r * 0.22, r * 0.16, 0, 2 * Math.PI); ctx.fill();
+      }
+      ctx.restore();
+      if (mood !== "roam") {
+        view.upright(0, 0, function () {
+          ctx.font = "800 " + Math.round(r * 1.5) + "px sans-serif";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.lineWidth = 3; ctx.strokeStyle = c.night;
+          var mark = mood === "hunt" ? "!" : "?";
+          ctx.strokeText(mark, 0, -r * 2.2);
+          ctx.fillStyle = mood === "hunt" ? c.warm : c.wool;
+          ctx.fillText(mark, 0, -r * 2.2);
+        });
+      }
+      ctx.globalAlpha = 1;
+    };
+  }
+
   // The walls of the town, the light of the torch and the ring of a
   // call, under the people (the option beneath of Boids.scene).
   function beneath(ctx, scale, height, c, now) {
@@ -131,6 +219,7 @@
     walls.forEach(function (w) {
       ctx.fillRect(w[0] * scale, (height - w[3]) * scale, (w[2] - w[0]) * scale, (w[3] - w[1]) * scale);
     });
+    doors.forEach(function (d) { door(ctx, d, scale, height, c); });
     if (!last) { return; }
     var rx = last.runner[0] * scale, ry = (height - last.runner[1]) * scale;
     var glow = ctx.createRadialGradient(rx, ry, 0, rx, ry, 10 * scale);
@@ -138,6 +227,40 @@
     glow.addColorStop(1, "rgba(255, 214, 120, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(rx, ry, 10 * scale, 0, 2 * Math.PI); ctx.fill();
+    // The ring of the noise of the runner: how far the zombies hear it.
+    if (last.noise > 0) {
+      ctx.strokeStyle = last.thrust ? c.warm : c.wool;
+      ctx.globalAlpha = last.thrust ? 0.55 : 0.3;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.arc(rx, ry, last.noise * scale, 0, 2 * Math.PI); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    // The reach of a throw, while the runner aims a lure.
+    if (last.aim) {
+      ctx.strokeStyle = c.gold;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 7]);
+      ctx.beginPath(); ctx.arc(rx, ry, last.throw * scale, 0, 2 * Math.PI); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    // A lure that rattles: the can, and rings of its noise.
+    if (Array.isArray(last.lure)) {
+      var lx = last.lure[0] * scale, ly = (height - last.lure[1]) * scale;
+      ctx.fillStyle = c.gold;
+      ctx.beginPath(); ctx.arc(lx, ly, 1.2 * scale, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = c.gold;
+      ctx.lineWidth = 2;
+      for (var k = 0; k < 3; k++) {
+        var f = ((now / 1500) + k / 3) % 1;
+        ctx.globalAlpha = 0.6 * (1 - f);
+        ctx.beginPath(); ctx.arc(lx, ly, 45 * scale * f, 0, 2 * Math.PI); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
     // The place where the runner walks.
     if (Array.isArray(last.to)) {
       var tx = last.to[0] * scale, ty = (height - last.to[1]) * scale;
@@ -162,11 +285,13 @@
     name: "safe-house", message: el("message"),
     keys: {into: el("keys"), pad: "keys", actions: [
       {key: "run", label: "Run", codes: ["ShiftLeft", "ShiftRight"]},
-      {label: "Call", send: {call: true}, codes: ["Space"]}
+      {label: "Call", send: {call: true}, codes: ["Space"]},
+      {label: "Lure", send: {aim: true}, codes: ["KeyE"]}
     ], mirror: [el("go")]},
     canvas: el("field"), readings: el("readings"), source: el("source"),
     beneath: beneath,
-    onStart: function (header) { walls = header.walls || []; },
+    shapes: {zombie: zombie("roam"), hunter: zombie("hunt"), leaver: zombie("leave")},
+    onStart: function (header) { walls = header.walls || []; doors = header.doors || []; },
     onMore: show,
     onError: function (text) { el("error").textContent = text; }
   });
@@ -184,6 +309,8 @@
   }
   el("field").addEventListener("pointerdown", function (event) {
     event.preventDefault();
+    // While the runner aims a lure, a touch throws it: one place, and no walk.
+    if (last && last.aim) { goTo(event); return; }
     pressed = true;
     if (el("field").setPointerCapture) { el("field").setPointerCapture(event.pointerId); }
     goTo(event);

@@ -81,7 +81,9 @@ defmodule BoidsExamples.SafeHouseTest do
              "survivors alone",
              "saved survivors",
              "runner",
-             "zombies"
+             "zombies",
+             "zombies that hunt",
+             "zombies that leave"
            ]
 
     [haven | houses] = header.zones
@@ -93,7 +95,7 @@ defmodule BoidsExamples.SafeHouseTest do
     assert House.safe?(runner(scene).pos)
 
     status = status(scene)
-    assert [["Saved", "0 of 16"], ["Herd", 0], ["Hiding", 16], ["Lost", 0], ["Dawn", _]] = status.r
+    assert [["Saved", "0 of 16"], ["Herd", 0], ["Hiding", 16], ["Lost", 0], ["Lures", 3], ["Dawn", _]] = status.r
     assert status.x.phase == :night
 
     # A moment and the header are JSON for the page.
@@ -232,6 +234,91 @@ defmodule BoidsExamples.SafeHouseTest do
       wait(fn -> match?([%{data: %{target: {_, _}}}], group(scene, :horde)) && group(scene, :horde) end, "noise")
 
     assert :boids_vec.dist(zombie.data.target, {110.0, 62.0}) < 1
+  end
+
+  test "a zombie sees a survivor through a door, but not through a wall" do
+    survivor = %{id: :s, group: :herd, pos: {15.0, 47.0}, dist: 20.0}
+    # From the street in front of the door of the safe house: the door is open.
+    assert [%{id: :s}] = Zombie.seen([survivor], {35.0, 47.0}, 25)
+    # From the street above the safe house: its wall is on the line.
+    assert [] = Zombie.seen([%{survivor | pos: {15.0, 45.0}}], {15.0, 62.0}, 25)
+    # Too far.
+    assert [] = Zombie.seen([%{survivor | dist: 30.0}], {35.0, 47.0}, 25)
+  end
+
+  test "the page gets the doors: the safe house, and a door of each house to its street" do
+    doors = Scene.header(run(@quiet)).doors
+    assert length(doors) == 4
+    assert [25, 40, 30, 55, 1, 0, "safe"] in doors
+    assert Enum.count(doors, &(List.last(&1) == "house")) == 3
+  end
+
+  test "with no sight and no noise, a zombie loses interest and leaves" do
+    scene = run(%{survivors_at: [], zombies: [{100.0, 45.0}], every: 1000, runner: {110.0, 62.0}})
+    Director.input(scene.director, %{"call" => true})
+    wait(fn -> match?([%{data: %{mode: :noise}}], group(scene, :horde)) end, "noise")
+    # The runner stands still, so it makes no noise. The zombie searches,
+    # then leaves.
+    wait(fn -> match?([%{data: %{mode: :leave}}], group(scene, :horde)) end, "zombie that leaves", 400)
+  end
+
+  test "a zombie does not wait at a house for a survivor that it cannot reach" do
+    scene =
+      run(%{
+        survivors_at: [{:north, {72.0, 71.0}}],
+        zombies: [{72.0, 50.0}],
+        every: 1000,
+        runner: {72.0, 78.0}
+      })
+
+    # The survivor follows the runner in the house. The zombie sees it
+    # through the door, and the house is closed to it.
+    wait(fn -> match?([%{data: %{mode: mode}}] when mode in [:stalk, :chase], group(scene, :horde)) end, "hunt")
+    wait(fn -> match?([%{data: %{mode: :leave}}], group(scene, :horde)) end, "zombie that gives up", 400)
+    assert status(scene).x.lost == 0
+  end
+
+  test "a lure: the next tap throws it, and the zombies that hear it go there" do
+    scene = run(%{survivors_at: [{:north, {72.0, 78.0}}], zombies: [{100.0, 57.0}], every: 1000, runner: {50.0, 57.0}})
+    assert status(scene).x.lures == 3
+    Director.input(scene.director, %{"aim" => true})
+    wait(fn -> status(scene).x.aim end, "aim")
+    Director.input(scene.director, %{"to" => [80, 57]})
+    x = wait(fn -> status(scene).x.lure && status(scene).x end, "lure")
+    assert x.lures == 2 and x.aim == false and x.to == nil
+    assert :boids_vec.dist(List.to_tuple(x.lure), {80.0, 57.0}) < 1
+
+    [zombie] =
+      wait(
+        fn -> match?([%{data: %{mode: :noise}}], group(scene, :horde)) && group(scene, :horde) end,
+        "zombie at the lure"
+      )
+
+    assert :boids_vec.dist(zombie.data.target, {80.0, 57.0}) < 1
+
+    # A throw goes 40 units from the runner at most.
+    Director.input(scene.director, %{"aim" => true})
+    Director.input(scene.director, %{"to" => [150, 57]})
+    wait(fn -> status(scene).x.lures == 1 end, "second lure")
+    assert :boids_vec.dist(List.to_tuple(status(scene).x.lure), {90.0, 57.0}) < 3
+
+    # With no lure left, Lure does nothing.
+    Director.input(scene.director, %{"aim" => true})
+    Director.input(scene.director, %{"to" => [60, 57]})
+    wait(fn -> status(scene).x.lures == 0 end, "third lure")
+    Director.input(scene.director, %{"aim" => true})
+    Process.sleep(100)
+    assert status(scene).x.aim == false
+  end
+
+  test "the ring of noise: none when the runner stands, small when it walks, big when it runs" do
+    scene = run(Map.merge(@quiet, %{survivors_at: [{:north, {72.0, 78.0}}], runner: {50.0, 57.0}}))
+    wait(fn -> status(scene).x.noise == 0 end, "quiet")
+    Director.input(scene.director, %{"keys" => ["right"]})
+    wait(fn -> status(scene).x.noise == 7 end, "steps")
+    Director.input(scene.director, %{"keys" => ["right", "run"]})
+    wait(fn -> status(scene).x.noise == 22 end, "running")
+    Director.input(scene.director, %{"keys" => []})
   end
 
   test "a zombie picks the survivor of the herd with the fewest survivors near it" do
