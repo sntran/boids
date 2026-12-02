@@ -59,7 +59,7 @@
   <section class="notes">
     <div>
       <h3>A herd that follows one boid</h3>
-      <p>Each survivor is a <code>gen_boid</code> process. A survivor that follows you has the rule <code>arrive</code> with the target <code>{boid, runner}</code>, and stays near the others with <code>separation</code> and <code>cohesion</code>. No code makes the herd: it comes from these rules.</p>
+      <p>Each survivor is a <code>gen_boid</code> process. A survivor that follows you goes around the walls with the rule <code>flow</code>: the director keeps a field of ways to your place. Near you, the rule <code>arrive</code> with the target <code>{boid, runner}</code> slows it down. It stays near the others with <code>separation</code> and <code>cohesion</code>. No code makes the herd: it comes from these rules.</p>
     </div>
     <div>
       <h3>Panic goes from survivor to survivor</h3>

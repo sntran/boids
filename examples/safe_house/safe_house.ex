@@ -10,9 +10,12 @@ defmodule BoidsExamples.Games.SafeHouse do
   The person never moves a survivor. The herd is the game:
 
   - Each survivor is a `gen_boid` process with a state: it hides, it
-    follows the runner (the rule `arrive` with the target
-    `{boid, runner}`), it panics, or it waits alone. Each state has its
+    follows the runner, it panics, or it waits alone. Each state has its
     own rules.
+  - A survivor that follows goes around the walls: the director keeps a
+    field of ways (`boids_field`) to the cell of the runner, and the
+    survivor reads it with the rule `flow`. Near the runner, the rule
+    `arrive` with the target `{boid, runner}` slows it down.
   - Fear goes from survivor to survivor: a survivor that sees two near
     neighbors in panic panics too. A panic in a door jams the door.
   - A zombie picks its target from its neighbors: the survivor with the
@@ -241,13 +244,15 @@ defmodule BoidsExamples.Games.SafeHouse do
 
     - `hiding`: it stays in its house. It follows the runner that comes
       near it.
-    - `follow`: it follows the runner (the rule `arrive` with the target
+    - `follow`: it follows the runner around the walls (the rule `flow`
+      with the field `to_runner`, and the rule `arrive` with the target
       `{boid, runner}`), and stays near the other survivors of the herd.
     - `panic`: a zombie is near and the torch is not, or two near
-      neighbors panic. It runs
-      from the zombies, and does not follow the runner. After some
-      seconds with no zombie, it follows the runner again if it sees the
-      runner, or it waits alone.
+      neighbors panic. It runs from the zombies, and does not follow the
+      runner. After some seconds, it follows the runner again if it sees
+      the runner, or it waits alone. Then the fear of its neighbors does
+      not reach it for 1.5 seconds, so a herd does not panic again from
+      its own fear.
     - `alone`: it lost the runner, and waits. It follows the runner
       again when the runner comes near, or calls.
     - `saved`: it is in the safe house, and stays there.
@@ -259,7 +264,7 @@ defmodule BoidsExamples.Games.SafeHouse do
     alias BoidsExamples.Games.SafeHouse, as: House
 
     # The runner is this near: a hiding or an alone survivor follows it.
-    @join 10
+    @join 13
     # A survivor that does not see the runner this near for 2.5 seconds is alone.
     @lose 24
     # A zombie this near makes a survivor panic.
@@ -305,7 +310,8 @@ defmodule BoidsExamples.Games.SafeHouse do
           {:walls, 3.0, %{margin: 2.5}},
           {:flee, 3.0, %{target: {:group, :horde}, radius: 6}},
           {:separation, 1.6, %{radius: 2.6}},
-          {:arrive, 1.5, %{target: {:boid, :runner}, slow_radius: 6}},
+          {:flow, 1.2, %{field: {:named, :to_runner}}},
+          {:arrive, 0.8, %{target: {:boid, :runner}, slow_radius: 6}},
           {:cohesion, 0.5, %{radius: 10, groups: [:herd]}},
           {:alignment, 0.3, %{groups: [:herd]}}
         ]
@@ -372,17 +378,21 @@ defmodule BoidsExamples.Games.SafeHouse do
         # A zombie near, and no torch near: panic. Just after a call, the
         # survivor trusts the runner.
         zombie != nil and state.rest == 0 and not near.(@torch) ->
-          {:ok, mode(boid, :panic, %{state | timer: House.steps(2500)})}
+          {:ok, mode(boid, :panic, %{state | timer: House.steps(1800)})}
 
         # Fear from the neighbors, but not just after a call.
         state.mode != :panic and state.rest == 0 and panics >= 2 ->
-          {:ok, mode(boid, :panic, %{state | timer: House.steps(2000)})}
+          {:ok, mode(boid, :panic, %{state | timer: House.steps(1500)})}
 
         state.mode == :panic and state.timer > 0 ->
           {:ok, %{boid | state: state}}
 
+        # After a panic, the fear of the neighbors does not reach the
+        # survivor for 1.5 seconds. Thus a herd does not panic again and
+        # again from its own fear.
         state.mode == :panic ->
-          if near.(15), do: {:ok, mode(boid, :follow, %{state | far: 0})}, else: {:ok, mode(boid, :alone, state)}
+          state = %{state | rest: House.steps(1500), far: 0}
+          if near.(15), do: {:ok, mode(boid, :follow, state)}, else: {:ok, mode(boid, :alone, state)}
 
         state.mode == :alone ->
           if near.(@join), do: {:ok, mode(boid, :follow, %{state | far: 0})}, else: {:ok, %{boid | state: state}}
@@ -565,7 +575,7 @@ defmodule BoidsExamples.Games.SafeHouse do
     the start, a new zombie each `every` seconds up to `most` zombies,
     and the seconds to the dawn.
     """
-    def setting, do: %{survivors: %{north: 5, south: 5, east: 6}, zombies: 5, every: 7, most: 16, dawn: 150}
+    def setting, do: %{survivors: %{north: 5, south: 5, east: 6}, zombies: 5, every: 7, most: 16, dawn: 180}
 
     # The runner calls again after this time.
     @again 2500
@@ -585,7 +595,8 @@ defmodule BoidsExamples.Games.SafeHouse do
       :ok = :boids.set_grid(space, :town, House.town())
       :ok = :boids.set_grid(space, :horde, House.horde())
       send(self(), :check)
-      state = %{space: space, options: options, setting: Map.merge(setting(), Map.take(options, Map.keys(setting())))}
+      setting = Map.merge(setting(), Map.take(options, Map.keys(setting())))
+      state = %{space: space, options: options, setting: setting, grid: House.town(), way: nil}
       {:ok, night(state)}
     end
 
@@ -677,6 +688,8 @@ defmodule BoidsExamples.Games.SafeHouse do
           running: runner != nil and runner.data.running
       }
 
+      state = way(state)
+
       state = if time >= state.next_zombie, do: zombie(state), else: state
 
       cond do
@@ -684,6 +697,19 @@ defmodule BoidsExamples.Games.SafeHouse do
         time > 1000 and state.herd == 0 and Enum.sum(Map.values(hiding)) == 0 -> finish(state)
         true -> state
       end
+    end
+
+    # The way to the runner, around the walls: a field with the cell of
+    # the runner as its goal. The survivors that follow read it (the rule
+    # `flow`). A new field comes only when the runner goes to another cell.
+    defp way(%{space: space, runner_at: pos} = state) do
+      cell = :boids_grid.cell(state.grid, pos)
+
+      if cell != state.way do
+        :ok = :boids.set_field(space, :to_runner, :boids_field.new(state.grid, [cell], %{margin: [2]}))
+      end
+
+      %{state | way: cell}
     end
 
     # A new zombie at an edge of the town, up to the most zombies.
@@ -739,8 +765,10 @@ defmodule BoidsExamples.Games.SafeHouse do
         running: false,
         start: now(),
         time: 0,
-        next_zombie: setting.every * 1000
+        next_zombie: setting.every * 1000,
+        way: nil
       })
+      |> way()
     end
 
     defp report(state) do
