@@ -22,7 +22,7 @@
 // - an arrow of the keys does not move the animal the way of the arrow
 //   on the screen (Quiet Herd and Night Fold);
 // - a tap does not give the point of the world under the finger (Hive
-//   Guard and Firefly Field);
+//   Guard, Firefly Field and Safe House);
 // - on the home page, the words do not get the moments of their scene, a
 //   tap moves no word, the words do not come back to their places, a tap
 //   on a row of the table of the rules does not play the rule of the row,
@@ -251,7 +251,8 @@ const plays = {
   "/examples/quiet-herd": moves("fox"),
   "/examples/night-fold": moves("dog"),
   "/examples/hive-guard": taps("place", [160, 90], "scouts"),
-  "/examples/firefly-field": taps("lantern", [160, 90])
+  "/examples/firefly-field": taps("lantern", [160, 90]),
+  "/examples/safe-house": taps("to", [160, 90])
 };
 
 async function check(browser, route, name) {

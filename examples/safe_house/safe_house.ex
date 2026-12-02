@@ -39,11 +39,11 @@ defmodule BoidsExamples.Games.SafeHouse do
     %{
       slug: "safe-house",
       title: "Safe House",
-      tag: "Keys",
+      tag: "Tap or keys",
       pitch:
         "Run through a dark town with a torch. Open the houses, and lead the survivors inside back to the safe house before the dawn. Zombies pick the survivor that is most alone, so keep your herd together.",
       shows:
-        "a herd that follows one boid and panics together, a hunter that picks the most alone target from its neighbors, and walls of a grid with other doors for each kind of boid.",
+        "a runner that walks to a tapped place around the walls, a herd that follows one boid and panics together, a hunter that picks the most alone target from its neighbors, and walls of a grid with other doors for each kind of boid.",
       icon:
         ~S(<rect class="fill-rock" x="4" y="6" width="16" height="16" opacity="0.7"/><rect class="fill-rock" x="36" y="34" width="16" height="16" opacity="0.7"/><circle class="fill-warm" cx="30" cy="24" r="4"/><circle class="fill-boid" cx="24" cy="30" r="3"/><circle class="fill-boid" cx="20" cy="24" r="3"/><circle class="fill-boid" cx="18" cy="32" r="3"/><circle class="fill-cool" cx="10" cy="46" r="3"/>),
       order: 140
@@ -60,15 +60,16 @@ defmodule BoidsExamples.Games.SafeHouse do
   # --- The town ------------------------------------------------------------
   #
   # The town is a grid of 32 x 18 cells of 5 units. A house is a ring of
-  # walls with a door of 2 cells. A block is all walls. The cells are
+  # walls with a door of 3 cells: a herd goes through it with no jam. A
+  # block is all walls. The cells are
   # `{I, J}`: the column and the row, with the row 0 at the bottom.
 
-  @haven {{0, 6}, {5, 11}, [{5, 8}, {5, 9}]}
+  @haven {{0, 6}, {5, 11}, [{5, 8}, {5, 9}, {5, 10}]}
 
   @houses %{
-    north: {{11, 12}, {17, 17}, [{13, 12}, {14, 12}]},
-    south: {{12, 0}, {18, 5}, [{15, 5}, {16, 5}]},
-    east: {{25, 6}, {31, 12}, [{25, 8}, {25, 9}]}
+    north: {{11, 12}, {17, 17}, [{13, 12}, {14, 12}, {15, 12}]},
+    south: {{12, 0}, {18, 5}, [{14, 5}, {15, 5}, {16, 5}]},
+    east: {{25, 6}, {31, 12}, [{25, 8}, {25, 9}, {25, 10}]}
   }
 
   @blocks [
@@ -104,6 +105,25 @@ defmodule BoidsExamples.Games.SafeHouse do
 
   @doc "True when a point is inside the safe house."
   def safe?(pos), do: in_box?(pos, haven())
+
+  @doc """
+  True when a point is near the door of the safe house: a survivor there
+  goes in by itself.
+  """
+  def porch?(pos), do: :boids_vec.dist(pos, door()) <= 12
+
+  @doc "The middle of the door of the safe house."
+  def door do
+    {_, _, doors} = @haven
+    {is, js} = Enum.unzip(doors)
+    {(Enum.sum(is) / length(is) + 0.5) * @cell, (Enum.sum(js) / length(js) + 0.5) * @cell}
+  end
+
+  @doc "The cells inside the safe house: the goals of the field `to_haven`."
+  def haven_cells do
+    {{i0, j0}, {i1, j1}, _doors} = @haven
+    for i <- (i0 + 1)..(i1 - 1), j <- (j0 + 1)..(j1 - 1), do: {i, j}
+  end
 
   @doc """
   The grid of the people (`town`): the walls of the safe house, of the
@@ -180,6 +200,31 @@ defmodule BoidsExamples.Games.SafeHouse do
     )
   end
 
+  @doc """
+  The place of a tap for the runner, and its cell: the point in the town,
+  or the middle of the nearest open cell when the point is in a wall.
+  """
+  def open_place(grid, {x, y}) do
+    point = {min(max(x, 1.0), @width - 1.0), min(max(y, 1.0), @height - 1.0)}
+
+    if :boids_grid.walkable(grid, point) do
+      {point, :boids_grid.cell(grid, point)}
+    else
+      cols = div(@width, @cell)
+      rows = div(@height, @cell)
+
+      centers =
+        for i <- 0..(cols - 1),
+            j <- 0..(rows - 1),
+            center = {(i + 0.5) * @cell, (j + 0.5) * @cell},
+            :boids_grid.walkable(grid, center),
+            do: center
+
+      center = Enum.min_by(centers, &:boids_vec.dist(&1, point))
+      {center, :boids_grid.cell(grid, center)}
+    end
+  end
+
   @doc "A random place inside a ring of walls, 2 units from its walls."
   def place(ring) do
     {x0, y0, x1, y1} = inside(ring)
@@ -190,11 +235,19 @@ defmodule BoidsExamples.Games.SafeHouse do
 
   defmodule Runner do
     @moduledoc """
-    The runner, with a torch. The person moves it with the keys `left`,
-    `right`, `up`, `down`, and `run` (fast, but the herd cannot keep up).
-    Its force is a rule of its own: a function that reads the keys. The
-    zombies flee from its torch. Its id is `runner`: the survivors follow
-    the boid with this id.
+    The runner, with a torch. The person moves it in two ways:
+
+    - A tap or a click on a place: the runner walks there around the
+      walls. The director gives it the way (`boids_field:path/2`), and
+      the runner has the rules `follow` (the way) and `arrive` (the
+      place).
+    - The keys `left`, `right`, `up` and `down`: its force is then a rule
+      of its own, a function that reads the keys. A key stops a walk to a
+      place.
+
+    The key `run` makes it fast, but the herd cannot keep up. The zombies
+    flee from its torch. Its id is `runner`: the survivors follow the boid
+    with this id.
     """
     @behaviour :gen_boid
 
@@ -212,11 +265,25 @@ defmodule BoidsExamples.Games.SafeHouse do
          max_speed: @run,
          max_force: 80,
          walkable: {:named, :town},
-         rules: [{&Runner.legs/3, 1.0}, {:walls, 1.0, %{margin: 2}}],
-         data: %{running: false},
-         state: %{keys: %{}}
+         rules: keyed(),
+         data: %{running: false, to: nil},
+         state: %{keys: %{}, goal: nil}
        }}
     end
+
+    # The rules of the keys, and the rules of a walk to a place.
+    defp keyed, do: [{&Runner.legs/3, 1.0}, {:walls, 1.0, %{margin: 2}}]
+
+    defp walk(path, goal) do
+      [
+        {:follow, 1.0, %{path: path, ahead: 3, predict: 0.3}},
+        {:arrive, 1.0, %{target: goal, slow_radius: 4}},
+        {:walls, 1.0, %{margin: 1.5}}
+      ]
+    end
+
+    defp speed(keys), do: if(keys[:run], do: @run, else: @walk)
+    defp steer?(keys), do: Enum.any?([:left, :right, :up, :down], &keys[&1])
 
     @doc "The force of the runner: to the velocity that the keys ask for. With no key, it stops."
     def legs(%{vel: vel, state: %{keys: keys}}, _neighbors, _seen) do
@@ -227,13 +294,42 @@ defmodule BoidsExamples.Games.SafeHouse do
     end
 
     @impl true
-    def handle_act(%{pos: {x, y}, vel: vel} = boid) do
+    def handle_act(%{pos: {x, y}, vel: vel, state: state} = boid) do
       pos = {min(max(x, 1.0), 159.0), min(max(y, 1.0), 89.0)}
-      {:ok, %{boid | pos: pos, data: %{running: :boids_vec.norm(vel) > 8.0}}}
+
+      # At the place: the walk ends, and the runner stops.
+      boid =
+        if state.goal != nil and :boids_vec.dist(pos, state.goal) <= 1.0,
+          do: stop(boid),
+          else: boid
+
+      to = if boid.state.goal, do: Tuple.to_list(boid.state.goal)
+      {:ok, %{boid | pos: pos, data: %{running: :boids_vec.norm(vel) > 8.0, to: to}}}
     end
 
+    # A key for a direction stops a walk to a place. The key `run` changes
+    # only the speed of a walk.
     @impl true
-    def handle_cast({:keys, keys}, %{state: state} = boid), do: {:noreply, %{boid | state: %{state | keys: keys}}}
+    def handle_cast({:keys, keys}, %{state: state} = boid) do
+      boid = %{boid | state: %{state | keys: keys}}
+
+      cond do
+        state.goal == nil -> {:noreply, boid}
+        steer?(keys) -> {:noreply, stop(boid)}
+        true -> {:noreply, :boids_boid.update(boid, %{max_speed: speed(keys)})}
+      end
+    end
+
+    # A walk to a place: the way, and the place at its end.
+    def handle_cast({:to, path, goal}, %{state: state} = boid) do
+      boid = :boids_boid.update(boid, %{rules: walk(path, goal), max_speed: speed(state.keys)})
+      {:noreply, %{boid | state: %{state | goal: goal}}}
+    end
+
+    defp stop(%{state: state} = boid) do
+      boid = :boids_boid.update(boid, %{rules: keyed(), max_speed: @run})
+      %{boid | state: %{state | goal: nil}}
+    end
   end
 
   # --- A survivor ----------------------------------------------------------
@@ -307,7 +403,7 @@ defmodule BoidsExamples.Games.SafeHouse do
         group: :herd,
         max_speed: 8.0,
         rules: [
-          {:walls, 3.0, %{margin: 2.5}},
+          {:walls, 3.0, %{margin: 1.5}},
           {:flee, 3.0, %{target: {:group, :horde}, radius: 6}},
           {:separation, 1.6, %{radius: 2.6}},
           {:flow, 1.2, %{field: {:named, :to_runner}}},
@@ -328,6 +424,18 @@ defmodule BoidsExamples.Games.SafeHouse do
           {:separation, 1.6, %{radius: 2.6}},
           {:alignment, 0.8, %{groups: [:herd]}},
           {:wander, 1.0}
+        ]
+      }
+    end
+
+    def look(:enter, _house) do
+      %{
+        group: :herd,
+        max_speed: 7.0,
+        rules: [
+          {:walls, 2.0, %{margin: 1.5}},
+          {:flow, 2.0, %{field: {:named, :to_haven}}},
+          {:separation, 1.2, %{radius: 2.2}}
         ]
       }
     end
@@ -371,9 +479,19 @@ defmodule BoidsExamples.Games.SafeHouse do
       near = fn distance -> runner != nil and runner.dist <= distance end
 
       cond do
-        # A survivor in a house waits for the runner.
+        # A survivor in a house waits for the runner, or goes with the
+        # survivors of its house that follow the runner.
         state.mode == :hiding ->
-          if near.(@join), do: {:ok, mode(boid, :follow, %{state | far: 0})}, else: {:ok, %{boid | state: state}}
+          if near.(@join) or going?(neighbors, state.house),
+            do: {:ok, mode(boid, :follow, %{state | far: 0})},
+            else: {:ok, %{boid | state: state}}
+
+        # Near the door of the safe house, a survivor goes in by itself.
+        state.mode == :enter ->
+          {:ok, %{boid | state: state}}
+
+        House.porch?(boid.pos) ->
+          {:ok, mode(boid, :enter, state)}
 
         # A zombie near, and no torch near: panic. Just after a call, the
         # survivor trusts the runner.
@@ -409,9 +527,19 @@ defmodule BoidsExamples.Games.SafeHouse do
       end
     end
 
+    # A neighbor of the same house that follows the runner, near.
+    defp going?(neighbors, house) do
+      box = House.inside(House.houses()[house])
+
+      Enum.any?(
+        neighbors,
+        &(&1.group == :herd and &1.dist <= 8 and &1.data.mode == :follow and House.in_box?(&1.pos, box))
+      )
+    end
+
     # A survivor that comes into the safe house is saved.
     @impl true
-    def handle_act(%{pos: pos, state: %{mode: mode} = state} = boid) when mode in [:follow, :panic, :alone] do
+    def handle_act(%{pos: pos, state: %{mode: mode} = state} = boid) when mode in [:follow, :panic, :alone, :enter] do
       if House.safe?(pos), do: {:ok, mode(boid, :saved, state)}, else: {:ok, boid}
     end
 
@@ -594,6 +722,8 @@ defmodule BoidsExamples.Games.SafeHouse do
       space = :boids.space(world)
       :ok = :boids.set_grid(space, :town, House.town())
       :ok = :boids.set_grid(space, :horde, House.horde())
+      # The ways into the safe house, for the survivors near its door.
+      :ok = :boids.set_field(space, :to_haven, :boids_field.new(House.town(), House.haven_cells()))
       send(self(), :check)
       setting = Map.merge(setting(), Map.take(options, Map.keys(setting())))
       state = %{space: space, options: options, setting: setting, grid: House.town(), way: nil}
@@ -616,6 +746,15 @@ defmodule BoidsExamples.Games.SafeHouse do
         end
 
       :gen_boid.cast(runner, {:keys, keys})
+      {:noreply, state}
+    end
+
+    # A tap or a click on a place: the runner walks there, around the walls.
+    def handle_cast({:input, %{"to" => [x, y]}}, %{phase: :night} = state) when is_number(x) and is_number(y) do
+      {goal, cell} = House.open_place(state.grid, {x * 1.0, y * 1.0})
+      field = :boids_field.new(state.grid, [cell], %{margin: [2]})
+      path = :boids_field.path(field, state.runner_at) ++ [goal]
+      :gen_boid.cast(state.runner, {:to, path, goal})
       {:noreply, state}
     end
 
@@ -685,6 +824,7 @@ defmodule BoidsExamples.Games.SafeHouse do
           hiding: hiding,
           zombies: count.(:horde),
           runner_at: if(runner, do: runner.pos, else: state.runner_at),
+          to: runner && runner.data.to,
           running: runner != nil and runner.data.running
       }
 
@@ -762,6 +902,7 @@ defmodule BoidsExamples.Games.SafeHouse do
         call: nil,
         calls: 0,
         runner_at: Map.get(options, :runner, House.start_place()),
+        to: nil,
         running: false,
         start: now(),
         time: 0,
@@ -796,6 +937,7 @@ defmodule BoidsExamples.Games.SafeHouse do
           calls: state.calls,
           call: call,
           runner: Tuple.to_list(state.runner_at),
+          to: state.to,
           thrust: state.running,
           safe: false
         }

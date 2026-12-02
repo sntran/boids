@@ -316,19 +316,25 @@
 
     function makeKeys(spec) {
       var codes = {};
+      // `pad: true`: the keys of the arrows and their buttons. `pad: "keys"`:
+      // the keys of the arrows with no buttons (a game that moves with a
+      // touch on the field).
       if (spec.pad) {
         var pad = document.createElement("div");
         pad.className = "pad";
         [["up", "Up", ["ArrowUp", "KeyW"]], ["left", "Left", ["ArrowLeft", "KeyA"]],
          ["down", "Down", ["ArrowDown", "KeyS"]], ["right", "Right", ["ArrowRight", "KeyD"]]].forEach(function (one) {
+          one[2].forEach(function (code) { codes[code] = { hold: "pad-" + one[0] }; });
+          if (spec.pad === "keys") { return; }
           var element = pad.appendChild(button(one[1], ""));
           element.setAttribute("data-key", one[0]);
           element.setAttribute("aria-label", one[1]);
           hold(element, "pad-" + one[0]);
-          one[2].forEach(function (code) { codes[code] = { hold: "pad-" + one[0] }; });
         });
-        all.push(pad);
-        corners.left.push(pad);
+        if (spec.pad !== "keys") {
+          all.push(pad);
+          corners.left.push(pad);
+        }
       }
       (spec.actions || []).forEach(function (action) {
         var element = button(action.label, "key");

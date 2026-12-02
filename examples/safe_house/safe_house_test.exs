@@ -151,13 +151,47 @@ defmodule BoidsExamples.SafeHouseTest do
     assert length(group(scene, :saved)) == 2
   end
 
+  test "near the door of the safe house, the herd goes in by itself, and the runner can stay outside" do
+    survivors = for y <- [68.0, 72.0, 76.0], do: {:north, {72.0, y}}
+    scene = run(Map.merge(@quiet, %{survivors_at: survivors, runner: {72.0, 64.0}}))
+    wait(fn -> status(scene).x.herd == 3 end, "herd")
+
+    # The runner stops in the street, near the door, and does not go in.
+    walk(scene, [{70.0, 55.0}, {50.0, 52.0}, {38.0, 50.0}])
+    status = wait(fn -> (status(scene).x.phase == :done && status(scene)) || nil end, "end of the night")
+    assert status.x.saved == 3 and status.x.lost == 0
+    refute House.safe?(runner(scene).pos)
+  end
+
+  test "a tap sends the runner to a place around the walls, and a key stops the walk" do
+    # One survivor hides far away, so the night goes on.
+    scene = run(Map.merge(@quiet, %{survivors_at: [{:north, {72.0, 78.0}}], runner: {55.0, 37.0}}))
+
+    # A place in the south house: the way goes through its door.
+    Director.input(scene.director, %{"to" => [80, 15]})
+    wait(fn -> status(scene).x.to == [80.0, 15.0] end, "walk")
+    wait(fn -> :boids_vec.dist(runner(scene).pos, {80.0, 15.0}) <= 1.5 end, "runner at the place")
+    # At the place, the runner stops, and the page has no place to draw.
+    wait(fn -> status(scene).x.to == nil end, "end of the walk")
+
+    # A tap in a wall gives the nearest open place. A key stops the walk.
+    Director.input(scene.director, %{"to" => [62.5, 2.5]})
+    wait(fn -> status(scene).x.to != nil end, "walk")
+    assert :boids_grid.walkable(House.town(), List.to_tuple(status(scene).x.to))
+    Director.input(scene.director, %{"keys" => ["up"]})
+    wait(fn -> status(scene).x.to == nil end, "stop")
+  end
+
   test "a survivor in panic far from the runner waits alone, and follows again when the runner calls" do
-    scene = run(Map.merge(@quiet, %{survivors_at: [{:north, {72.0, 70.0}}], runner: {70.0, 66.0}}))
+    # The east house is far from the safe house: a survivor in panic does
+    # not run into it.
+    scene = run(Map.merge(@quiet, %{survivors_at: [{:east, {140.0, 47.0}}], runner: {136.0, 47.0}}))
     wait(fn -> status(scene).x.herd == 1 end, "herd")
     [survivor] = group(scene, :herd)
     pid = :boids.whereis(scene.space, survivor.id)
+    apart = fn -> :boids_vec.dist(hd(group(scene, :herd)).pos, runner(scene).pos) end
 
-    # The runner walks away while the survivor panics.
+    # The survivor panics again and again, and the runner runs away.
     scare =
       spawn_link(fn ->
         for _ <- Stream.cycle([:scare]) do
@@ -166,13 +200,22 @@ defmodule BoidsExamples.SafeHouseTest do
         end
       end)
 
-    walk(scene, [{70.0, 55.0}, {50.0, 55.0}])
+    Director.input(scene.director, %{"keys" => ["run"]})
+    Director.input(scene.director, %{"to" => [70, 52]})
+    wait(fn -> status(scene).x.to != nil end, "walk")
+    wait(fn -> status(scene).x.to == nil end, "runner in the street")
+    Director.input(scene.director, %{"keys" => []})
+    wait(fn -> apart.() > 30 end, "survivor far from the runner")
     Process.unlink(scare)
     Process.exit(scare, :kill)
     wait(fn -> match?([%{data: %{mode: :alone}}], group(scene, :herd)) end, "survivor alone")
 
-    # The runner comes back a little, and calls from the street.
-    walk(scene, [{62.0, 57.0}])
+    # The runner comes back, but not near, and calls from the street.
+    {x, y} = hd(group(scene, :herd)).pos
+    Director.input(scene.director, %{"to" => [x, y]})
+    wait(fn -> apart.() <= 28 end, "runner back")
+    {rx, ry} = runner(scene).pos
+    Director.input(scene.director, %{"to" => [rx, ry]})
     Director.input(scene.director, %{"call" => true})
     wait(fn -> match?([%{data: %{mode: :follow}}], group(scene, :herd)) end, "survivor that follows again")
     assert status(scene).x.calls == 1
@@ -209,7 +252,9 @@ defmodule BoidsExamples.SafeHouseTest do
   end
 
   test "a bitten survivor becomes a zombie" do
-    scene = run(Map.merge(@quiet, %{survivors_at: [{:north, {72.0, 70.0}}], runner: {70.0, 66.0}}))
+    # The east house is far from the safe house: a survivor in panic does
+    # not run into it.
+    scene = run(Map.merge(@quiet, %{survivors_at: [{:east, {140.0, 47.0}}], runner: {136.0, 47.0}}))
     wait(fn -> status(scene).x.herd == 1 end, "herd")
     [survivor] = group(scene, :herd)
     :gen_boid.cast(:boids.whereis(scene.space, survivor.id), :bitten)

@@ -24,7 +24,7 @@
   </div>
 
   <div class="field data-[phase=done]:border-cool" id="field-box" data-phase="night">
-    <canvas id="field" width="1600" height="900" role="img" aria-label="A runner with a torch, a herd of survivors, zombies and the walls of a town at night"></canvas>
+    <canvas class="touch-none" id="field" width="1600" height="900" role="img" aria-label="A runner with a torch, a herd of survivors, zombies and the walls of a town at night"></canvas>
     <span class="source" id="source">Connecting</span>
   </div>
   <div class="strip">
@@ -52,7 +52,7 @@
   </div>
 
   <div class="keys" id="keys">
-    <p>Use the arrow keys or W, A, S and D to walk. Hold Shift to run: it is fast, but the survivors cannot keep up. Press Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too.</p>
+    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Press Call or Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too.</p>
   </div>
   <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
@@ -138,9 +138,18 @@
     glow.addColorStop(1, "rgba(255, 214, 120, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(rx, ry, 10 * scale, 0, 2 * Math.PI); ctx.fill();
+    // The place where the runner walks.
+    if (Array.isArray(last.to)) {
+      var tx = last.to[0] * scale, ty = (height - last.to[1]) * scale;
+      ctx.strokeStyle = c.warm;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.6 + 0.3 * Math.sin(now / 150);
+      ctx.beginPath(); ctx.arc(tx, ty, 2 * scale, 0, 2 * Math.PI); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     // The ring of a call grows to the distance that the call reaches.
     var age = (now - callAt) / 1000;
-    if (last.call && age < 1) {
+    if (Array.isArray(last.call) && age < 1) {
       ctx.strokeStyle = c.gold;
       ctx.globalAlpha = 0.7 * (1 - age);
       ctx.lineWidth = 4;
@@ -151,7 +160,7 @@
 
   var scene = Boids.scene({
     name: "safe-house", message: el("message"),
-    keys: {into: el("keys"), pad: true, actions: [
+    keys: {into: el("keys"), pad: "keys", actions: [
       {key: "run", label: "Run", codes: ["ShiftLeft", "ShiftRight"]},
       {label: "Call", send: {call: true}, codes: ["Space"]}
     ], mirror: [el("go")]},
@@ -163,6 +172,32 @@
   });
   Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
   el("go").addEventListener("click", function () { scene.send({go: true}); });
+
+  // A touch or a click on the field: the runner walks to that place. A
+  // finger that stays down and moves changes the place, at most each
+  // 120 ms.
+  var pressed = false;
+  var sentAt = 0;
+  function goTo(event) {
+    var point = scene.toWorld(event);
+    if (point) { scene.send({to: point}); sentAt = performance.now(); }
+  }
+  el("field").addEventListener("pointerdown", function (event) {
+    event.preventDefault();
+    pressed = true;
+    if (el("field").setPointerCapture) { el("field").setPointerCapture(event.pointerId); }
+    goTo(event);
+  });
+  el("field").addEventListener("pointermove", function (event) {
+    if (pressed && performance.now() - sentAt >= 120) { goTo(event); }
+  });
+  // The last place of the finger. A cancel (the browser took the touch)
+  // has no place, so it only ends the touch.
+  el("field").addEventListener("pointerup", function (event) {
+    if (pressed) { goTo(event); }
+    pressed = false;
+  });
+  el("field").addEventListener("pointercancel", function () { pressed = false; });
 </script>
 </body>
 </html>
