@@ -23,11 +23,12 @@ defmodule BoidsExamples.SafeHouseTest do
     scene
   end
 
-  # Wait until the function gives a true value, for 10 seconds at most.
+  # Wait until the function gives a true value, for 10 seconds at most
+  # (200 tries).
   defp wait(fun, what, tries \\ 200) do
     case fun.() do
       value when value in [false, nil] ->
-        if tries == 0, do: flunk("No #{what} in 10 seconds.")
+        if tries == 0, do: flunk("No #{what} in time.")
         Process.sleep(50)
         wait(fun, what, tries - 1)
 
@@ -40,6 +41,13 @@ defmodule BoidsExamples.SafeHouseTest do
   defp rows(scene), do: :boids.snapshot(scene.space, :local)
   defp group(scene, group), do: for(%{group: ^group} = row <- rows(scene), do: row)
   defp runner(scene), do: Enum.find(rows(scene), &(&1.id == :runner))
+
+  # A tap on a place: the runner walks there around the walls.
+  defp to(scene, {x, y}) do
+    Director.input(scene.director, %{"to" => [x, y]})
+    Process.sleep(200)
+    wait(fn -> status(scene).x.to == nil end, "runner at #{x}, #{y}", 600)
+  end
 
   # Walk the runner to each point in turn, as a person with the keys.
   defp walk(scene, points) do
@@ -184,47 +192,56 @@ defmodule BoidsExamples.SafeHouseTest do
     wait(fn -> status(scene).x.to == nil end, "stop")
   end
 
+  # A try can take 20 seconds, and the test tries up to 4 times.
+  @tag timeout: 180_000
   test "a survivor in panic far from the runner waits alone, and follows again when the runner calls" do
     # The east house is far from the safe house: a survivor in panic does
     # not run into it. The runner leads the survivor out to the street
     # first: a survivor that is alone in a house hides there.
     scene = run(Map.merge(@quiet, %{survivors_at: [{:east, {140.0, 47.0}}], runner: {136.0, 47.0}}))
     wait(fn -> status(scene).x.herd == 1 end, "herd")
-    Director.input(scene.director, %{"to" => [110, 45]})
-    wait(fn -> status(scene).x.to != nil end, "walk")
-    wait(fn -> status(scene).x.to == nil end, "runner in the street")
-    wait(fn -> elem(hd(group(scene, :herd)).pos, 0) < 120 end, "survivor in the street")
-    [survivor] = group(scene, :herd)
-    pid = :boids.whereis(scene.space, survivor.id)
-    apart = fn -> :boids_vec.dist(hd(group(scene, :herd)).pos, runner(scene).pos) end
+    [%{id: id}] = group(scene, :herd)
+    pid = :boids.whereis(scene.space, id)
+    survivor = fn -> Enum.find(rows(scene), &(&1.id == id)) end
+    apart = fn -> :boids_vec.dist(survivor.().pos, runner(scene).pos) end
 
-    # The survivor panics again and again, and the runner runs away.
-    scare =
-      spawn_link(fn ->
-        for _ <- Stream.cycle([:scare]) do
-          :gen_boid.cast(pid, :scare)
-          Process.sleep(300)
-        end
+    # The survivor panics again and again, and the runner runs away. A
+    # survivor in panic runs at random: when it hides in a house at the
+    # end, the runner takes it to the street again, and tries again.
+    alone =
+      Enum.find_value(1..4, fn _ ->
+        to(scene, survivor.().pos)
+        wait(fn -> survivor.().data.mode == :follow end, "survivor that follows")
+        to(scene, {110, 45})
+        wait(fn -> elem(survivor.().pos, 0) < 120 end, "survivor in the street")
+
+        scare =
+          spawn_link(fn ->
+            for _ <- Stream.cycle([:scare]) do
+              :gen_boid.cast(pid, :scare)
+              Process.sleep(300)
+            end
+          end)
+
+        Director.input(scene.director, %{"keys" => ["run"]})
+        to(scene, {70, 52})
+        Director.input(scene.director, %{"keys" => []})
+        wait(fn -> apart.() > 30 end, "survivor far from the runner")
+        Process.unlink(scare)
+        Process.exit(scare, :kill)
+        wait(fn -> survivor.().data.mode in [:alone, :hiding] end, "survivor alone")
+        Process.sleep(300)
+        survivor.().data.mode == :alone
       end)
 
-    Director.input(scene.director, %{"keys" => ["run"]})
-    Director.input(scene.director, %{"to" => [70, 52]})
-    wait(fn -> status(scene).x.to != nil end, "walk")
-    wait(fn -> status(scene).x.to == nil end, "runner in the street")
-    Director.input(scene.director, %{"keys" => []})
-    wait(fn -> apart.() > 30 end, "survivor far from the runner")
-    Process.unlink(scare)
-    Process.exit(scare, :kill)
-    wait(fn -> match?([%{data: %{mode: :alone}}], group(scene, :herd)) end, "survivor alone")
+    assert alone
 
     # The runner comes back, but not near, and calls from the street.
-    {x, y} = hd(group(scene, :herd)).pos
-    Director.input(scene.director, %{"to" => [x, y]})
+    to(scene, survivor.().pos)
     wait(fn -> apart.() <= 28 end, "runner back")
-    {rx, ry} = runner(scene).pos
-    Director.input(scene.director, %{"to" => [rx, ry]})
+    to(scene, runner(scene).pos)
     Director.input(scene.director, %{"call" => true})
-    wait(fn -> match?([%{data: %{mode: :follow}}], group(scene, :herd)) end, "survivor that follows again")
+    wait(fn -> survivor.().data.mode == :follow end, "survivor that follows again")
     assert status(scene).x.calls == 1
     # The runner calls again only after some time.
     Director.input(scene.director, %{"call" => true})
