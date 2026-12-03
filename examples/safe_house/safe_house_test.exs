@@ -14,7 +14,7 @@ defmodule BoidsExamples.SafeHouseTest do
 
     pid =
       spawn(fn ->
-        send(test, {:scene, Scene.start(House, options)})
+        send(test, {:scene, Scene.start(House, Map.merge(%{town: :classic}, options))})
         Process.sleep(:infinity)
       end)
 
@@ -473,6 +473,58 @@ defmodule BoidsExamples.SafeHouseTest do
     wait(fn -> length(group(scene, :horde)) == 3 end, "zombies")
     Process.sleep(600)
     assert length(group(scene, :horde)) == 3
+  end
+
+  test "a random town: the same seed gives the same town, and the runner reaches each house and the safe house" do
+    for seed <- 1..20, number <- 1..2 do
+      plan = House.generate(seed, number)
+      assert plan == House.generate(seed, number)
+      assert plan.chain and map_size(plan.houses) == 3 and plan.back != []
+      town = House.town(plan)
+      horde = House.horde(plan)
+      field = :boids_field.new(town, [:boids_grid.cell(town, plan.start)])
+      {x0, y0, x1, y1} = House.haven(plan)
+
+      # The runner comes in at the west edge, and the safe house is at the east edge.
+      assert elem(plan.start, 0) < 5 and x0 > 120
+      assert :boids_field.path(field, {(x0 + x1) / 2, (y0 + y1) / 2}) != []
+
+      for {_name, ring} <- plan.houses do
+        {x0, y0, x1, y1} = House.inside(ring)
+        assert :boids_field.path(field, {(x0 + x1) / 2, (y0 + y1) / 2}) != []
+        refute :boids_grid.walkable(horde, {(x0 + x1) / 2, (y0 + y1) / 2})
+      end
+
+      # The zombies start and come in far from the runner.
+      for pos <- plan.streets ++ plan.edges do
+        assert :boids_grid.walkable(horde, pos)
+        assert :boids_vec.dist(pos, plan.start) >= 40
+      end
+    end
+  end
+
+  test "the back door of the safe house goes to the next town, and the saved survivors count for the run" do
+    plan = House.generate(5, 1)
+    {bx, by} = House.back_door(plan)
+    survivors = [{:west, {bx - 12, by}}]
+    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, survivors_at: survivors, runner: {bx - 14, by}}))
+    assert status(scene).x.town == 1 and status(scene).x.chain
+    wait(fn -> status(scene).x.saved == 1 end, "saved survivor")
+    Director.input(scene.director, %{"to" => [bx, by]})
+    status = wait(fn -> (status(scene).x.town == 2 && status(scene)) || nil end, "next town")
+    assert status.x.phase == :night and status.x.run_saved == 1 and status.x.saved == 0
+    assert status.x.walls == House.wall_boxes(House.generate(5, 2))
+    assert List.to_tuple(status.x.runner) == House.generate(5, 2).start
+    assert hd(status.r) == ["Town", 2]
+  end
+
+  test "at the dawn, a runner in the safe house goes to the next town, and a runner outside ends the run" do
+    {x0, y0, x1, y1} = House.haven(House.generate(5, 1))
+    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, dawn: 1, runner: {(x0 + x1) / 2, (y0 + y1) / 2}}))
+    wait(fn -> status(scene).x.town == 2 end, "next town at the dawn")
+    # In the next town, the runner is at the west edge when the dawn comes.
+    wait(fn -> status(scene).x.phase == :done end, "end of the run")
+    assert status(scene).x.town == 2
   end
 
   test "the dawn ends the night, and go starts a new night" do

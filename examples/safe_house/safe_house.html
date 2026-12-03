@@ -20,7 +20,7 @@
 
   <div class="flex flex-col gap-2.5">
     <h1>Safe House</h1>
-    <p class="max-w-[66ch] text-lg text-muted">Run through a dark town with a torch. Survivors hide in the houses. Go into a house, and the survivors follow you. Lead them back to the safe house before the dawn. Zombies walk the streets, and they pick the survivor that is most alone.</p>
+    <p class="max-w-[66ch] text-lg text-muted">Run through a dark town with a torch. You come in at the west edge, and the safe house is at the east edge. Survivors hide in the houses. Go into a house, and the survivors follow you. Lead them to the safe house, then go through its back door to the next town before the dawn. Each town is new, and has more zombies. Zombies walk the streets, and they pick the survivor that is most alone.</p>
   </div>
 
   <div class="field data-[phase=done]:border-cool" id="field-box" data-phase="night">
@@ -43,16 +43,17 @@
     <span><i class="dart bg-cool"></i>Saved</span>
     <span><i class="dart bg-leaf"></i>Zombies</span>
     <span><i class="box bg-cool opacity-40"></i>The safe house</span>
+    <span><i class="box bg-gold opacity-60"></i>The back door, to the next town</span>
   </div>
 
   <div class="panel data-[phase=done]:border-cool" id="panel" data-phase="night" aria-live="polite">
-    <p class="message" id="message">Go into a house with survivors, then lead them to the safe house.</p>
+    <p class="message" id="message">Go into a house with survivors, then lead them to the safe house at the east edge.</p>
     <span class="rating" id="rating" hidden></span>
     <button class="main" id="go" type="button" hidden>Play again</button>
   </div>
 
   <div class="keys" id="keys">
-    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: the survivors near you follow you again, but the zombies near you hear it too. A survivor in panic comes back only when no zombie is near it. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. On a phone, the first touch brings the game to the top of the screen, and two fingers scroll the page. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans. A can stays where it falls: walk over it to pick it up again.</p>
+    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: the survivors near you follow you again, but the zombies near you hear it too. A survivor in panic comes back only when no zombie is near it. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. On a phone, the first touch brings the game to the top of the screen, and two fingers scroll the page. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans in each town. A can stays where it falls: walk over it to pick it up again. When you are done with a town, walk through the gold back door of the safe house. The survivors in the safe house stay there and count for your run. At the dawn, you must be in the safe house, or the run ends.</p>
   </div>
   <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
@@ -77,6 +78,10 @@
       <h3>Other walls for each kind</h3>
       <p>The walls of the town are a grid of the world. The people walk on the grid <code>town</code>, and the zombies on the grid <code>horde</code>, where the doors of the houses and of the safe house are closed.</p>
     </div>
+    <div>
+      <h3>A new town each time</h3>
+      <p>Each town is random. The game puts the safe house at the east edge and three houses at random places, each with a door to a street, then some blocks. Then it checks the town: you can reach each house and the safe house, and no house is too near the safe house. A town that fails a check is made again. The same seed gives the same town.</p>
+    </div>
   </section>
   <p><a href="https://github.com/sntran/boids/blob/main/examples/safe_house/safe_house.ex">Read the code of the game.</a></p>
 
@@ -96,6 +101,9 @@
 
   function show(more) {
     last = more;
+    // A new town comes with its walls and doors.
+    if (Array.isArray(more.walls)) { walls = more.walls; }
+    if (Array.isArray(more.doors)) { doors = more.doors; }
     if (more.calls > calls) { callAt = performance.now(); }
     calls = more.calls;
     el("panel").setAttribute("data-phase", more.phase);
@@ -107,16 +115,29 @@
       var text;
       if (more.aim) {
         text = "Touch a place to throw the lure. The zombies that hear it go there.";
-      } else if (more.herd === 0 && more.saved === 0) {
-        text = "Go into a house with survivors. They follow you when you are near them.";
       } else if (more.herd > 0) {
         text = more.herd + " survivors follow you. Walk, do not run, and keep them together. The dawn comes in " + more.left + " seconds.";
+      } else if (more.chain && more.hiding === 0) {
+        text = more.saved + " of " + more.total + " are safe. Go through the gold back door of the safe house to the next town.";
+      } else if (more.herd === 0 && more.saved === 0) {
+        text = (more.chain ? "Town " + more.town + ". " : "") + "Go into a house with survivors. They follow you when you are near them.";
       } else {
-        text = more.saved + " of " + more.total + " are safe. " + (more.hiding > 0 ? more.hiding + " still hide in the houses." : "");
+        text = more.saved + " of " + more.total + " are safe. " + (more.hiding > 0 ? more.hiding + " still hide in the houses." : "") +
+          (more.chain ? " The gold back door of the safe house goes to the next town." : "");
       }
       el("message").textContent = text;
       rating.hidden = true;
       go.hidden = true;
+    } else if (more.chain) {
+      var towns = more.town - 1;
+      var end = "<b>The dawn came, and you were outside the safe house in town " + more.town + ".</b>";
+      end += " You saved " + more.run_saved + " of " + more.run_total + " survivors";
+      end += towns > 0 ? ", and you went through " + towns + (towns === 1 ? " town." : " towns.") : ".";
+      if (more.run_lost > 0) { end += " The zombies took " + more.run_lost + "."; }
+      el("message").innerHTML = end;
+      rating.hidden = false;
+      rating.textContent = towns >= 3 ? "Long run" : (towns >= 1 ? "Good run" : "Try again");
+      go.hidden = false;
     } else {
       var all = more.saved === more.total;
       var line = "<b>" + more.saved + " of " + more.total + " survivors are in the safe house.</b>";
@@ -134,7 +155,7 @@
   // house has the color of the safe house.
   function door(ctx, d, scale, height, c) {
     var x0 = d[0] * scale, y0 = (height - d[3]) * scale, x1 = d[2] * scale, y1 = (height - d[1]) * scale;
-    var color = d[6] === "safe" ? c.cool : c.fur;
+    var color = d[6] === "safe" ? c.cool : (d[6] === "back" ? c.gold : c.fur);
     ctx.fillStyle = color;
     ctx.globalAlpha = 0.35;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
@@ -221,6 +242,14 @@
     });
     doors.forEach(function (d) { door(ctx, d, scale, height, c); });
     if (!last) { return; }
+    // An arrow in the safe house to its back door: the way to the next town.
+    if (Array.isArray(last.back)) {
+      var bx = (last.back[0] - 6) * scale, by = (height - last.back[1]) * scale, s = 2.2 * scale;
+      ctx.fillStyle = c.gold;
+      ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now / 250);
+      ctx.beginPath(); ctx.moveTo(bx + s, by); ctx.lineTo(bx - s, by - s); ctx.lineTo(bx - s, by + s); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     var rx = last.runner[0] * scale, ry = (height - last.runner[1]) * scale;
     var glow = ctx.createRadialGradient(rx, ry, 0, rx, ry, 10 * scale);
     glow.addColorStop(0, "rgba(255, 214, 120, 0.35)");
