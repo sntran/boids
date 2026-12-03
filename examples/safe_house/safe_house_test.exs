@@ -95,7 +95,7 @@ defmodule BoidsExamples.SafeHouseTest do
     assert House.safe?(runner(scene).pos)
 
     status = status(scene)
-    assert [["Saved", "0 of 16"], ["Herd", 0], ["Hiding", 16], ["Lost", 0], ["Lures", 3], ["Dawn", _]] = status.r
+    assert [["Saved", "0 of 16"], ["Herd", 0], ["Hiding", 16], ["Lost", 0], ["Lures", 2], ["Dawn", _]] = status.r
     assert status.x.phase == :night
 
     # A moment and the header are JSON for the page.
@@ -186,9 +186,14 @@ defmodule BoidsExamples.SafeHouseTest do
 
   test "a survivor in panic far from the runner waits alone, and follows again when the runner calls" do
     # The east house is far from the safe house: a survivor in panic does
-    # not run into it.
+    # not run into it. The runner leads the survivor out to the street
+    # first: a survivor that is alone in a house hides there.
     scene = run(Map.merge(@quiet, %{survivors_at: [{:east, {140.0, 47.0}}], runner: {136.0, 47.0}}))
     wait(fn -> status(scene).x.herd == 1 end, "herd")
+    Director.input(scene.director, %{"to" => [110, 45]})
+    wait(fn -> status(scene).x.to != nil end, "walk")
+    wait(fn -> status(scene).x.to == nil end, "runner in the street")
+    wait(fn -> elem(hd(group(scene, :herd)).pos, 0) < 120 end, "survivor in the street")
     [survivor] = group(scene, :herd)
     pid = :boids.whereis(scene.space, survivor.id)
     apart = fn -> :boids_vec.dist(hd(group(scene, :herd)).pos, runner(scene).pos) end
@@ -278,15 +283,16 @@ defmodule BoidsExamples.SafeHouseTest do
     assert status(scene).x.lost == 0
   end
 
-  test "a lure: the next tap throws it, and the zombies that hear it go there" do
+  test "a lure: the next tap throws a can, and the zombies that hear it go there" do
     scene = run(%{survivors_at: [{:north, {72.0, 78.0}}], zombies: [{100.0, 57.0}], every: 1000, runner: {50.0, 57.0}})
-    assert status(scene).x.lures == 3
+    assert status(scene).x.lures == 2
     Director.input(scene.director, %{"aim" => true})
     wait(fn -> status(scene).x.aim end, "aim")
     Director.input(scene.director, %{"to" => [80, 57]})
-    x = wait(fn -> status(scene).x.lure && status(scene).x end, "lure")
-    assert x.lures == 2 and x.aim == false and x.to == nil
-    assert :boids_vec.dist(List.to_tuple(x.lure), {80.0, 57.0}) < 1
+    x = wait(fn -> status(scene).x.cans != [] && status(scene).x end, "lure")
+    assert x.lures == 1 and x.aim == false and x.to == nil
+    assert [[cx, cy, true]] = x.cans
+    assert :boids_vec.dist({cx, cy}, {80.0, 57.0}) < 1
 
     [zombie] =
       wait(
@@ -299,26 +305,120 @@ defmodule BoidsExamples.SafeHouseTest do
     # A throw goes 40 units from the runner at most.
     Director.input(scene.director, %{"aim" => true})
     Director.input(scene.director, %{"to" => [150, 57]})
-    wait(fn -> status(scene).x.lures == 1 end, "second lure")
-    assert :boids_vec.dist(List.to_tuple(status(scene).x.lure), {90.0, 57.0}) < 3
+    wait(fn -> status(scene).x.lures == 0 end, "second lure")
+    [_, [fx, fy, _]] = status(scene).x.cans
+    assert :boids_vec.dist({fx, fy}, {90.0, 57.0}) < 3
 
-    # With no lure left, Lure does nothing.
-    Director.input(scene.director, %{"aim" => true})
-    Director.input(scene.director, %{"to" => [60, 57]})
-    wait(fn -> status(scene).x.lures == 0 end, "third lure")
+    # With no can left, Lure does nothing.
     Director.input(scene.director, %{"aim" => true})
     Process.sleep(100)
     assert status(scene).x.aim == false
+
+    # The runner walks over the first can, and picks it up.
+    Director.input(scene.director, %{"to" => [cx, cy]})
+    wait(fn -> status(scene).x.lures == 1 end, "can picked up", 400)
+    assert [[^fx, ^fy, _]] = status(scene).x.cans
   end
 
   test "the ring of noise: none when the runner stands, small when it walks, big when it runs" do
     scene = run(Map.merge(@quiet, %{survivors_at: [{:north, {72.0, 78.0}}], runner: {50.0, 57.0}}))
     wait(fn -> status(scene).x.noise == 0 end, "quiet")
     Director.input(scene.director, %{"keys" => ["right"]})
-    wait(fn -> status(scene).x.noise == 7 end, "steps")
+    wait(fn -> (n = status(scene).x.noise) >= 7 and n <= 8 end, "steps")
     Director.input(scene.director, %{"keys" => ["right", "run"]})
-    wait(fn -> status(scene).x.noise == 22 end, "running")
+    wait(fn -> status(scene).x.noise >= 21 end, "running")
     Director.input(scene.director, %{"keys" => []})
+  end
+
+  test "a faster step makes a bigger noise" do
+    assert Director.loudness(0.5) == 0.0
+    assert Director.loudness(11.0) == 22.0
+    assert Director.loudness(3.0) < Director.loudness(6.5)
+    assert Director.loudness(6.5) < Director.loudness(8.0)
+  end
+
+  test "the survivors that follow make noise with their steps, and a survivor that waits makes almost none" do
+    scene = run(Map.merge(@quiet, %{survivors_at: for(_ <- 1..3, do: {:north, {72.0, 75.0}}), runner: {72.0, 71.0}}))
+    wait(fn -> status(scene).x.herd == 3 end, "herd")
+    Director.input(scene.director, %{"to" => [100, 55]})
+    wait(fn -> Enum.any?(status(scene).x.sounds, fn [_, _, r] -> r >= 5 end) end, "steps of the herd")
+    wait(fn -> status(scene).x.to == nil end, "runner in the street")
+
+    # Stay: the herd waits at its place, and is quiet.
+    Director.input(scene.director, %{"stay" => true})
+    wait(fn -> Enum.all?(group(scene, :herd), &(&1.data.mode == :wait)) end, "herd that waits")
+    assert status(scene).x.stays == 1
+    wait(fn -> Enum.all?(status(scene).x.sounds, fn [_, _, r] -> r < 3 end) end, "quiet herd")
+  end
+
+  test "Stay: the herd waits, and follows again when the runner goes away and comes back to touch it" do
+    scene = run(Map.merge(@quiet, %{survivors_at: for(_ <- 1..3, do: {:north, {72.0, 75.0}}), runner: {72.0, 71.0}}))
+    wait(fn -> status(scene).x.herd == 3 end, "herd")
+    Director.input(scene.director, %{"to" => [100, 55]})
+    wait(fn -> status(scene).x.to != nil end, "walk")
+    wait(fn -> status(scene).x.to == nil end, "runner in the street")
+    Director.input(scene.director, %{"stay" => true})
+    wait(fn -> Enum.all?(group(scene, :herd), &(&1.data.mode == :wait)) end, "herd that waits")
+    Process.sleep(1000)
+    {hx, hy} = hd(group(scene, :herd)).pos
+
+    # The runner goes away: the herd stays.
+    Director.input(scene.director, %{"to" => [100, 80]})
+    wait(fn -> status(scene).x.to != nil end, "walk away")
+    wait(fn -> status(scene).x.to == nil end, "runner away", 400)
+    assert Enum.all?(group(scene, :herd), &(&1.data.mode == :wait and :boids_vec.dist(&1.pos, {hx, hy}) < 8))
+
+    # The runner comes back and touches the herd.
+    Director.input(scene.director, %{"to" => [hx, hy]})
+    wait(fn -> Enum.all?(group(scene, :herd), &(&1.data.mode == :follow)) end, "herd that follows again", 400)
+  end
+
+  test "Stay in a house: the herd hides there, and no zombie sees it" do
+    scene = run(Map.merge(@quiet, %{survivors_at: for(_ <- 1..3, do: {:north, {72.0, 75.0}}), runner: {72.0, 71.0}}))
+    wait(fn -> status(scene).x.herd == 3 end, "herd")
+    Director.input(scene.director, %{"stay" => true})
+    wait(fn -> status(scene).x.hiding == 3 and status(scene).x.herd == 0 end, "herd that hides")
+  end
+
+  test "a zombie gives up a long hunt also when it changes its prey, and then does not come back to the noises and lures there" do
+    {:ok, start} = Zombie.init({50.0, 50.0})
+
+    boid = fn mode, hunt ->
+      %{
+        :boids_boid.new(start)
+        | state: %{
+            mode: mode,
+            target: nil,
+            noise: nil,
+            interest: 100,
+            rest: 0,
+            hunt: hunt,
+            bored: 0,
+            gave_up: nil,
+            forget: 0
+          }
+      }
+    end
+
+    near = fn id, pos -> %{id: id, group: :herd, pos: pos, dist: :boids_vec.dist(pos, {50.0, 50.0})} end
+    seen = %{neighbors: [near.(:a, {55.0, 50.0}), near.(:b, {50.0, 55.0})], lookup: fn _ -> :error end}
+    {:ok, hunts} = Zombie.handle_decide(seen, boid.(:stalk, 10))
+    assert hunts.state.mode == :chase and hunts.state.hunt == 11
+
+    {:ok, gives_up} = Zombie.handle_decide(seen, boid.(:stalk, House.steps(12000)))
+    assert gives_up.state.mode == :leave
+    assert gives_up.state.gave_up == {50.0, 50.0} and gives_up.state.forget > 0
+
+    # A noise or a lure near that place does not bring it back. One far
+    # from it does.
+    {:noreply, deaf} = Zombie.handle_cast({:noise, {56.0, 50.0}}, gives_up)
+    assert deaf.state.noise == nil
+    {:noreply, deaf} = Zombie.handle_cast({:lure, {56.0, 50.0}}, gives_up)
+    assert deaf.state.noise == nil
+    {:noreply, far} = Zombie.handle_cast({:noise, {90.0, 50.0}}, gives_up)
+    assert far.state.noise == {90.0, 50.0}
+    {:noreply, lured} = Zombie.handle_cast({:lure, {90.0, 50.0}}, gives_up)
+    assert lured.state.noise == {90.0, 50.0}
   end
 
   test "a zombie picks the survivor of the herd with the fewest survivors near it" do

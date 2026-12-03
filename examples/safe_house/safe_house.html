@@ -52,7 +52,7 @@
   </div>
 
   <div class="keys" id="keys">
-    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up, and the zombies hear you from far. The ring around you shows how far your noise goes. Press Call or Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 3 lures in a night.</p>
+    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans. A can stays where it falls: walk over it to pick it up again.</p>
   </div>
   <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
@@ -71,7 +71,7 @@
     </div>
     <div>
       <h3>Eyes, ears and interest</h3>
-      <p>A zombie sees a survivor only when no wall is between them, and it hears your steps, your call, a scream and a lure. It goes to a noise and searches there. With no sight and no noise for some seconds, it loses interest and walks away. It also gives up a survivor that it cannot reach. So a quiet herd in a house is safe for a time.</p>
+      <p>A zombie sees a survivor only when no wall is between them, and it hears your steps, your call, a scream and a lure. It goes to a noise and searches there. With no sight and no noise for some seconds, it loses interest and walks away. It also gives up a hunt with no bite after some seconds, and for a time it does not come back to the noises at that place, also a can. So throw a can to a new place each time. A survivor that waits or is alone in a house hides there again, so no zombie sees it through the door.</p>
     </div>
     <div>
       <h3>Other walls for each kind</h3>
@@ -247,20 +247,35 @@
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
-    // A lure that rattles: the can, and rings of its noise.
-    if (Array.isArray(last.lure)) {
-      var lx = last.lure[0] * scale, ly = (height - last.lure[1]) * scale;
+    // The steps of the survivors: faint rings.
+    (Array.isArray(last.sounds) ? last.sounds : []).forEach(function (n) {
+      ctx.strokeStyle = c.wool;
+      ctx.globalAlpha = 0.14;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(n[0] * scale, (height - n[1]) * scale, n[2] * scale, 0, 2 * Math.PI); ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+    // The cans: a can that rattles has rings of its noise. A quiet can
+    // waits for the runner to pick it up.
+    (Array.isArray(last.cans) ? last.cans : []).forEach(function (can) {
+      var lx = can[0] * scale, ly = (height - can[1]) * scale, loud = can[2] === true;
       ctx.fillStyle = c.gold;
+      ctx.globalAlpha = loud ? 1 : 0.75 + 0.25 * Math.sin(now / 300);
       ctx.beginPath(); ctx.arc(lx, ly, 1.2 * scale, 0, 2 * Math.PI); ctx.fill();
       ctx.strokeStyle = c.gold;
       ctx.lineWidth = 2;
-      for (var k = 0; k < 3; k++) {
-        var f = ((now / 1500) + k / 3) % 1;
-        ctx.globalAlpha = 0.6 * (1 - f);
-        ctx.beginPath(); ctx.arc(lx, ly, 45 * scale * f, 0, 2 * Math.PI); ctx.stroke();
+      if (loud) {
+        for (var k = 0; k < 3; k++) {
+          var f = ((now / 1500) + k / 3) % 1;
+          ctx.globalAlpha = 0.6 * (1 - f);
+          ctx.beginPath(); ctx.arc(lx, ly, 45 * scale * f, 0, 2 * Math.PI); ctx.stroke();
+        }
+      } else {
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.arc(lx, ly, 3 * scale, 0, 2 * Math.PI); ctx.stroke();
       }
       ctx.globalAlpha = 1;
-    }
+    });
     // The place where the runner walks.
     if (Array.isArray(last.to)) {
       var tx = last.to[0] * scale, ty = (height - last.to[1]) * scale;
@@ -286,6 +301,7 @@
     keys: {into: el("keys"), pad: "keys", actions: [
       {key: "run", label: "Run", codes: ["ShiftLeft", "ShiftRight"]},
       {label: "Call", send: {call: true}, codes: ["Space"]},
+      {label: "Stay", send: {stay: true}, codes: ["KeyQ"]},
       {label: "Lure", send: {aim: true}, codes: ["KeyE"]}
     ], mirror: [el("go")]},
     canvas: el("field"), readings: el("readings"), source: el("source"),
