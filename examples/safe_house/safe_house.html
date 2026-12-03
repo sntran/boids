@@ -52,7 +52,7 @@
   </div>
 
   <div class="keys" id="keys">
-    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: all the survivors near you follow you again, also the ones in panic, but the zombies near you hear it too. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans. A can stays where it falls: walk over it to pick it up again.</p>
+    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: the survivors near you follow you again, but the zombies near you hear it too. A survivor in panic comes back only when no zombie is near it. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. On a phone, the first touch brings the game to the top of the screen, and two fingers scroll the page. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans. A can stays where it falls: walk over it to pick it up again.</p>
   </div>
   <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
@@ -316,31 +316,77 @@
 
   // A touch or a click on the field: the runner walks to that place. A
   // finger that stays down and moves changes the place, at most each
-  // 120 ms.
+  // 120 ms. On a phone, two fingers scroll the page, and a touch on a
+  // field that is not all on the screen first brings the field there.
+  var field = el("field");
   var pressed = false;
   var sentAt = 0;
+  var fingers = {};
+  var scrollY = null;
+  var soon = null;
   function goTo(event) {
     var point = scene.toWorld(event);
     if (point) { scene.send({to: point}); sentAt = performance.now(); }
   }
-  el("field").addEventListener("pointerdown", function (event) {
+  function count() { return Object.keys(fingers).length; }
+  function middleY() {
+    var ys = Object.keys(fingers).map(function (id) { return fingers[id]; });
+    return ys.reduce(function (a, b) { return a + b; }, 0) / ys.length;
+  }
+  function onScreen() {
+    var box = field.getBoundingClientRect();
+    return box.top >= -2 && box.bottom <= window.innerHeight + 2;
+  }
+  field.addEventListener("pointerdown", function (event) {
     event.preventDefault();
-    // While the runner aims a lure, a touch throws it: one place, and no walk.
-    if (last && last.aim) { goTo(event); return; }
-    pressed = true;
-    if (el("field").setPointerCapture) { el("field").setPointerCapture(event.pointerId); }
-    goTo(event);
+    if (event.pointerType === "touch") { fingers[event.pointerId] = event.clientY; }
+    // A second finger: the touch scrolls the page, and moves nobody.
+    if (count() >= 2) {
+      pressed = false;
+      clearTimeout(soon);
+      scrollY = middleY();
+      return;
+    }
+    if (event.pointerType === "touch" && document.documentElement.classList.contains("boids-phone") && !onScreen()) {
+      field.scrollIntoView({block: "start", behavior: "smooth"});
+      return;
+    }
+    if (field.setPointerCapture) { field.setPointerCapture(event.pointerId); }
+    // A short wait: a second finger can come, and then the touch scrolls.
+    var start = {clientX: event.clientX, clientY: event.clientY};
+    var go = function () {
+      soon = null;
+      // While the runner aims a lure, a touch throws it: one place, and no walk.
+      if (last && last.aim) { goTo(start); return; }
+      pressed = true;
+      goTo(start);
+    };
+    if (event.pointerType === "touch") { soon = setTimeout(go, 80); } else { go(); }
   });
-  el("field").addEventListener("pointermove", function (event) {
+  field.addEventListener("pointermove", function (event) {
+    if (fingers[event.pointerId] !== undefined) { fingers[event.pointerId] = event.clientY; }
+    if (scrollY !== null) {
+      var y = middleY();
+      window.scrollBy(0, scrollY - y);
+      scrollY = y;
+      return;
+    }
     if (pressed && performance.now() - sentAt >= 120) { goTo(event); }
   });
   // The last place of the finger. A cancel (the browser took the touch)
   // has no place, so it only ends the touch.
-  el("field").addEventListener("pointerup", function (event) {
-    if (pressed) { goTo(event); }
+  function lift(event, place) {
+    delete fingers[event.pointerId];
+    if (scrollY !== null) {
+      if (count() === 0) { scrollY = null; } else { scrollY = middleY(); }
+      return;
+    }
+    if (soon !== null && place) { clearTimeout(soon); soon = null; goTo(event); return; }
+    if (pressed && place) { goTo(event); }
     pressed = false;
-  });
-  el("field").addEventListener("pointercancel", function () { pressed = false; });
+  }
+  field.addEventListener("pointerup", function (event) { lift(event, true); });
+  field.addEventListener("pointercancel", function (event) { lift(event, false); });
 </script>
 </body>
 </html>

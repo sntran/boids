@@ -419,6 +419,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       the runner, or it waits alone. Then the fear of its neighbors does
       not reach it for 1.5 seconds, so a herd does not panic again from
       its own fear.
+      A call does not stop a panic while a zombie is near the survivor.
     - `alone`: it lost the runner, and waits. It follows the runner
       again when the runner comes near, or calls.
     - `wait`: the runner told it to stay (`{stay, Point}`). It stays near
@@ -441,6 +442,8 @@ defmodule BoidsExamples.Games.SafeHouse do
     @lose 24
     # A zombie this near makes a survivor panic.
     @scare 7
+    # A survivor in panic does not hear a call while a zombie is this near.
+    @calm 14
     # A survivor this near to the torch of the runner does not panic.
     @torch 8
     # The runner touches a survivor that waits: it follows again.
@@ -455,7 +458,17 @@ defmodule BoidsExamples.Games.SafeHouse do
          perception: 26,
          walkable: {:named, :town},
          data: %{mode: :hiding, house: house},
-         state: %{mode: :hiding, house: house, director: director, timer: 0, rest: 0, far: 0, wait: nil, gone: false}
+         state: %{
+           mode: :hiding,
+           house: house,
+           director: director,
+           timer: 0,
+           rest: 0,
+           far: 0,
+           wait: nil,
+           gone: false,
+           heard: 0
+         }
        }
        |> Map.merge(look(:hiding, house))}
     end
@@ -567,7 +580,15 @@ defmodule BoidsExamples.Games.SafeHouse do
       runner = Enum.find(neighbors, &(&1.id == :runner))
       zombie = Enum.find(neighbors, &(&1.group == :horde and &1.dist <= @scare))
       panics = Enum.count(neighbors, &(&1.group == :herd and &1.dist <= 5 and &1.data.mode == :panic))
-      state = %{state | timer: max(state.timer - 1, 0), rest: max(state.rest - 1, 0)}
+      fear = Enum.find(neighbors, &(&1.group == :horde and &1.dist <= @calm))
+
+      state = %{
+        state
+        | timer: max(state.timer - 1, 0),
+          rest: max(state.rest - 1, 0),
+          heard: max(state.heard - 1, 0)
+      }
+
       near = fn distance -> runner != nil and runner.dist <= distance end
       home = if state.mode in [:alone, :wait], do: House.house_at(boid.pos)
 
@@ -586,14 +607,17 @@ defmodule BoidsExamples.Games.SafeHouse do
         House.porch?(boid.pos) ->
           {:ok, mode(boid, :enter, state)}
 
-        # A zombie near, and no torch near: panic. Just after a call, the
-        # survivor trusts the runner.
-        zombie != nil and state.rest == 0 and not near.(@torch) ->
+        # A zombie near, and no torch near: panic. A call does not help.
+        zombie != nil and not near.(@torch) ->
           {:ok, mode(boid, :panic, %{state | timer: House.steps(1800)})}
 
         # Fear from the neighbors, but not just after a call.
         state.mode != :panic and state.rest == 0 and panics >= 2 ->
           {:ok, mode(boid, :panic, %{state | timer: House.steps(1500)})}
+
+        # A survivor in panic hears a call only when no zombie is near it.
+        state.mode == :panic and state.heard > 0 and fear == nil ->
+          {:ok, mode(boid, :follow, %{state | timer: 0, heard: 0, rest: House.steps(2000), far: 0})}
 
         state.mode == :panic and state.timer > 0 ->
           {:ok, %{boid | state: state}}
@@ -653,11 +677,15 @@ defmodule BoidsExamples.Games.SafeHouse do
 
     def handle_act(boid), do: {:ok, boid}
 
-    # The call of the runner: the survivor follows again, also in panic,
-    # and the fear of its neighbors does not reach it for 2 seconds.
+    # The call of the runner: the survivor follows again, and the fear of
+    # its neighbors does not reach it for 2 seconds. A survivor in panic
+    # follows only when no zombie is near it (`handle_decide/2`).
     @impl true
-    def handle_cast({:call, _from}, %{state: %{mode: mode} = state} = boid)
-        when mode in [:follow, :panic, :alone, :wait] do
+    def handle_cast({:call, _from}, %{state: %{mode: :panic} = state} = boid) do
+      {:noreply, %{boid | state: %{state | heard: House.steps(1500)}}}
+    end
+
+    def handle_cast({:call, _from}, %{state: %{mode: mode} = state} = boid) when mode in [:follow, :alone, :wait] do
       {:noreply, mode(boid, :follow, %{state | timer: 0, rest: House.steps(2000), far: 0})}
     end
 

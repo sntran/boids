@@ -5,7 +5,7 @@ defmodule BoidsExamples.SafeHouseTest do
   use ExUnit.Case, async: false
   alias BoidsExamples.Scene
   alias BoidsExamples.Games.SafeHouse, as: House
-  alias BoidsExamples.Games.SafeHouse.{Director, Zombie}
+  alias BoidsExamples.Games.SafeHouse.{Director, Survivor, Zombie}
 
   # Start a night in a process of its own, as a visitor. The night stops
   # with that process.
@@ -419,6 +419,21 @@ defmodule BoidsExamples.SafeHouseTest do
     assert far.state.noise == {90.0, 50.0}
     {:noreply, lured} = Zombie.handle_cast({:lure, {90.0, 50.0}}, gives_up)
     assert lured.state.noise == {90.0, 50.0}
+  end
+
+  test "a call does not stop a panic while a zombie is near the survivor" do
+    {:ok, start} = Survivor.init(%{pos: {100.0, 55.0}, house: :north, director: self()})
+    boid = :boids_boid.new(start)
+    boid = %{boid | state: %{boid.state | mode: :panic, timer: 10}, data: %{mode: :panic, house: :north}}
+    runner = %{id: :runner, group: :runner, pos: {104.0, 55.0}, dist: 4.0, data: %{}}
+    zombie = %{id: :z, group: :horde, pos: {100.0, 65.0}, dist: 10.0, data: %{}}
+    {:noreply, called} = Survivor.handle_cast({:call, {104.0, 55.0}}, boid)
+    assert called.state.mode == :panic
+
+    {:ok, still} = Survivor.handle_decide(%{neighbors: [runner, zombie]}, called)
+    assert still.state.mode == :panic
+    {:ok, calm} = Survivor.handle_decide(%{neighbors: [runner]}, called)
+    assert calm.state.mode == :follow
   end
 
   test "a zombie picks the survivor of the herd with the fewest survivors near it" do
