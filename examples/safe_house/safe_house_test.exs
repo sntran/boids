@@ -475,18 +475,58 @@ defmodule BoidsExamples.SafeHouseTest do
     assert length(group(scene, :horde)) == 3
   end
 
-  test "a random town: the same seed gives the same town, and the runner reaches each house and the safe house" do
-    for seed <- 1..20, number <- 1..2 do
+  # The way from the back door into the block.
+  defp inward(%{exit: exit}), do: %{e: {-1, 0}, w: {1, 0}, n: {0, -1}, s: {0, 1}}[exit]
+
+  defp from_back(plan, steps) do
+    {bx, by} = House.back_door(plan)
+    {dx, dy} = inward(plan)
+    {bx + steps * dx, by + steps * dy}
+  end
+
+  test "the route goes through the big town from one side to the other, and it can turn" do
+    for seed <- 1..40 do
+      route = House.route(seed)
+      assert route == House.route(seed)
+      assert length(route) in 4..7
+      blocks = Enum.map(route, & &1.block)
+      assert length(Enum.uniq(blocks)) == length(blocks)
+      assert Enum.all?(blocks, fn {c, r} -> c in 0..3 and r in 0..3 end)
+
+      for [a, b] <- Enum.chunk_every(route, 2, 1, :discard) do
+        {c, r} = a.block
+        assert b.block == %{n: {c, r + 1}, s: {c, r - 1}, e: {c + 1, r}, w: {c - 1, r}}[a.exit]
+        assert b.entry == %{n: :s, s: :n, e: :w, w: :e}[a.exit]
+      end
+
+      # The route comes in and goes out at the edges of the big town.
+      first = hd(route)
+      last = List.last(route)
+      assert first.exit != first.entry and last.exit == %{n: :s, s: :n, e: :w, w: :e}[first.entry]
+    end
+
+    # Some routes turn, thus the safe house is not always at one edge.
+    exits = for seed <- 1..40, leg <- House.route(seed), into: MapSet.new(), do: leg.exit
+    assert exits == MapSet.new([:n, :s, :e, :w])
+  end
+
+  test "a block: the same seed gives the same block, and the runner reaches each house and the safe house" do
+    for seed <- 1..12, route = House.route(seed), number <- 1..length(route) do
       plan = House.generate(seed, number)
       assert plan == House.generate(seed, number)
       assert plan.chain and map_size(plan.houses) == 3 and plan.back != []
+      assert plan.last == (number == length(route))
       town = House.town(plan)
       horde = House.horde(plan)
       field = :boids_field.new(town, [:boids_grid.cell(town, plan.start)])
       {x0, y0, x1, y1} = House.haven(plan)
+      {sx, sy} = plan.start
 
-      # The runner comes in at the west edge, and the safe house is at the east edge.
-      assert elem(plan.start, 0) < 5 and x0 > 120
+      # The runner comes in at the edge of the entry, and the back door of
+      # the safe house is in the edge of the exit.
+      assert %{w: sx < 5, e: sx > 155, s: sy < 5, n: sy > 85}[plan.entry]
+      {bx, by} = House.back_door(plan)
+      assert %{w: bx < 5, e: bx > 155, s: by < 5, n: by > 85}[plan.exit]
       assert :boids_field.path(field, {(x0 + x1) / 2, (y0 + y1) / 2}) != []
 
       for {_name, ring} <- plan.houses do
@@ -500,31 +540,49 @@ defmodule BoidsExamples.SafeHouseTest do
         assert :boids_grid.walkable(horde, pos)
         assert :boids_vec.dist(pos, plan.start) >= 40
       end
+
+      # The runner comes in across from the back door of the last block.
+      if number > 1 do
+        {bx, by} = House.back_door(House.generate(seed, number - 1))
+        if plan.entry in [:e, :w], do: assert(abs(sy - by) <= 5), else: assert(abs(sx - bx) <= 5)
+      end
     end
   end
 
-  test "the back door of the safe house goes to the next town, and the saved survivors count for the run" do
+  test "the back door of the safe house goes to the next block, and the saved survivors count for the run" do
     plan = House.generate(5, 1)
     {bx, by} = House.back_door(plan)
-    survivors = [{:west, {bx - 12, by}}]
-    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, survivors_at: survivors, runner: {bx - 14, by}}))
+    survivors = [{:west, from_back(plan, 12)}]
+    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, survivors_at: survivors, runner: from_back(plan, 14)}))
     assert status(scene).x.town == 1 and status(scene).x.chain
     wait(fn -> status(scene).x.saved == 1 end, "saved survivor")
     Director.input(scene.director, %{"to" => [bx, by]})
-    status = wait(fn -> (status(scene).x.town == 2 && status(scene)) || nil end, "next town")
+    status = wait(fn -> (status(scene).x.town == 2 && status(scene)) || nil end, "next block")
     assert status.x.phase == :night and status.x.run_saved == 1 and status.x.saved == 0
     assert status.x.walls == House.wall_boxes(House.generate(5, 2))
     assert List.to_tuple(status.x.runner) == House.generate(5, 2).start
-    assert hd(status.r) == ["Town", 2]
+    assert hd(status.r) == ["Block", "2 of #{length(House.route(5))}"]
+    assert status.x.map.at == 1 and length(status.x.map.path) == length(House.route(5))
   end
 
-  test "at the dawn, a runner in the safe house goes to the next town, and a runner outside ends the run" do
+  test "the back door of the last block goes out of the big town, and the run is won" do
+    last = length(House.route(5))
+    plan = House.generate(5, last)
+    {bx, by} = House.back_door(plan)
+    assert List.last(House.door_boxes(plan)) |> List.last() == "out"
+    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, block: last, runner: from_back(plan, 14)}))
+    Director.input(scene.director, %{"to" => [bx, by]})
+    status = wait(fn -> (status(scene).x.phase == :done && status(scene)) || nil end, "out of the big town")
+    assert status.x.out and status.x.town == last
+  end
+
+  test "at the dawn, a runner in the safe house goes to the next block, and a runner outside ends the run" do
     {x0, y0, x1, y1} = House.haven(House.generate(5, 1))
     scene = run(Map.merge(@quiet, %{town: :random, seed: 5, dawn: 1, runner: {(x0 + x1) / 2, (y0 + y1) / 2}}))
-    wait(fn -> status(scene).x.town == 2 end, "next town at the dawn")
-    # In the next town, the runner is at the west edge when the dawn comes.
+    wait(fn -> status(scene).x.town == 2 end, "next block at the dawn")
+    # In the next block, the runner is at the entry when the dawn comes.
     wait(fn -> status(scene).x.phase == :done end, "end of the run")
-    assert status(scene).x.town == 2
+    assert status(scene).x.town == 2 and not status(scene).x.out
   end
 
   test "the dawn ends the night, and go starts a new night" do
