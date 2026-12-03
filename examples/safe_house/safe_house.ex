@@ -292,6 +292,23 @@ defmodule BoidsExamples.Games.SafeHouse do
   end
 
   @doc """
+  The places of the survivors that come with the runner into a block:
+  rows near the entry, a little into the block.
+  """
+  def entry_places(plan, count) do
+    {sx, sy} = plan.start
+    {ix, iy} = %{w: {1, 0}, e: {-1, 0}, s: {0, 1}, n: {0, -1}}[plan.entry] || {1, 0}
+    {ax, ay} = {abs(iy), abs(ix)}
+    spots = for depth <- [4, 7, 10], side <- [0, -3, 3, -6, 6], do: {depth, side}
+
+    for k <- 0..(count - 1)//1 do
+      {depth, side} = Enum.at(spots, rem(k, length(spots)))
+      depth = depth + div(k, length(spots)) * 0.8
+      {sx + depth * ix + side * ax, sy + depth * iy + side * ay}
+    end
+  end
+
+  @doc """
   The doors for the page: `[X0, Y0, X1, Y1, Dx, Dy, Kind]` for each door,
   with the direction `{Dx, Dy}` from the house to the street, and the
   kind `"safe"` (the safe house), `"house"`, `"back"` (the back door of
@@ -889,7 +906,10 @@ defmodule BoidsExamples.Games.SafeHouse do
       goes away and comes back to touch it.
     - A survivor that waits or is alone inside a house hides there again
       (`hiding`): no zombie sees it through the door.
-    - `saved`: it is in the safe house, and stays there.
+    - `saved`: it is in the safe house, and stays there. A call of the
+      runner at the back door makes a saved survivor near the runner
+      follow it again (`leave`), to go with it to the next block. It is
+      not saved again before it is out of that safe house.
 
     The group of a survivor is `hiding`, `herd` or `saved`: the zombies
     hunt only the group `herd`. Its data shows its mode to its neighbors.
@@ -913,6 +933,8 @@ defmodule BoidsExamples.Games.SafeHouse do
     @impl true
     def init(%{pos: pos, house: house, director: director} = start) do
       plan = Map.get(start, :plan, House.classic())
+      # A survivor that comes with the runner from the last block follows it.
+      mode = Map.get(start, :mode, :hiding)
 
       {:ok,
        %{
@@ -920,9 +942,9 @@ defmodule BoidsExamples.Games.SafeHouse do
          vel: :boids_vec.scale(:boids_vec.random_unit(2), 0.3),
          perception: 26,
          walkable: {:named, :town},
-         data: %{mode: :hiding, house: house},
+         data: %{mode: mode, house: house},
          state: %{
-           mode: :hiding,
+           mode: mode,
            house: house,
            plan: plan,
            director: director,
@@ -931,10 +953,11 @@ defmodule BoidsExamples.Games.SafeHouse do
            far: 0,
            wait: nil,
            gone: false,
-           heard: 0
+           heard: 0,
+           leaving: false
          }
        }
-       |> Map.merge(look(:hiding, {plan, house}))}
+       |> Map.merge(look(mode, {plan, house}))}
     end
 
     @doc """
@@ -1071,7 +1094,9 @@ defmodule BoidsExamples.Games.SafeHouse do
         state.mode == :enter ->
           {:ok, %{boid | state: state}}
 
-        House.porch?(state.plan, boid.pos) ->
+        # A survivor that leaves the safe house with the runner does not go
+        # in again.
+        not state.leaving and House.porch?(state.plan, boid.pos) ->
           {:ok, mode(boid, :enter, state)}
 
         # A zombie near, and no torch near: panic. A call does not help.
@@ -1135,8 +1160,14 @@ defmodule BoidsExamples.Games.SafeHouse do
       )
     end
 
-    # A survivor that comes into the safe house is saved.
+    # A survivor that comes into the safe house is saved. A survivor that
+    # leaves the safe house with the runner (`leave`) is not saved again
+    # before it is out of the safe house.
     @impl true
+    def handle_act(%{pos: pos, state: %{leaving: true} = state} = boid) do
+      if House.safe?(state.plan, pos), do: {:ok, boid}, else: {:ok, %{boid | state: %{state | leaving: false}}}
+    end
+
     def handle_act(%{pos: pos, state: %{mode: mode} = state} = boid)
         when mode in [:follow, :panic, :alone, :enter, :wait] do
       if House.safe?(state.plan, pos), do: {:ok, mode(boid, :saved, state)}, else: {:ok, boid}
@@ -1154,6 +1185,12 @@ defmodule BoidsExamples.Games.SafeHouse do
 
     def handle_cast({:call, _from}, %{state: %{mode: mode} = state} = boid) when mode in [:follow, :alone, :wait] do
       {:noreply, mode(boid, :follow, %{state | timer: 0, rest: House.steps(2000), far: 0})}
+    end
+
+    # A call at the back door of the safe house: a saved survivor near the
+    # runner follows it again, to go with it to the next block.
+    def handle_cast({:leave, _from}, %{state: %{mode: :saved} = state} = boid) do
+      {:noreply, mode(boid, :follow, %{state | leaving: true, timer: 0, rest: House.steps(2000), far: 0})}
     end
 
     # The order Stay: a survivor that follows waits at the place.
@@ -1410,6 +1447,11 @@ defmodule BoidsExamples.Games.SafeHouse do
     outside ends the run. Each block has more zombies. The back door of
     the last block goes out of the big town, and the run is won.
 
+    The survivors in a safe house count for the run. The survivors that
+    follow the runner near it go with it through the back door. They
+    count only in a safe house of a later block, or when they go out of
+    the big town with the runner.
+
     The option `town: :classic` gives the first town of the game, with no
     back door: the night ends at the dawn, or when no survivor is outside
     the safe house.
@@ -1444,6 +1486,12 @@ defmodule BoidsExamples.Games.SafeHouse do
     @pick 3
     # The order Stay reaches the survivors this near.
     @stay 20
+    # The survivors that follow the runner this near go with it to the
+    # next block. A call this near to the back door of the safe house
+    # takes the saved survivors this near to the runner with it.
+    @with_runner 24
+    @leave_near 12
+    @leave_with 12
     # The director sends the noises to the zombies each this many ticks.
     @hear 4
 
@@ -1573,10 +1621,16 @@ defmodule BoidsExamples.Games.SafeHouse do
           state
 
         %{pos: at} ->
+          back = House.back_door(state.plan)
+          leave = back != nil and :boids_vec.dist(at, back) <= @leave_near
+
           for %{group: group, pos: pos, id: id} <- rows do
             cond do
               group == :herd and :boids_vec.dist(pos, at) <= @call_survivors ->
                 cast(space, id, {:call, at})
+
+              leave and group == :saved and :boids_vec.dist(pos, at) <= @leave_with ->
+                cast(space, id, {:leave, at})
 
               group == :horde and :boids_vec.dist(pos, at) <= House.muffle(state.plan, at, @call_zombies) ->
                 cast(space, id, {:noise, at})
@@ -1763,15 +1817,41 @@ defmodule BoidsExamples.Games.SafeHouse do
       %{state | next_zombie: state.next_zombie + setting.every * 1000}
     end
 
-    # The next block: the survivors of this block count for the run. From
-    # the last block, the runner goes out of the big town, and the run is
-    # won.
+    # The next block: the survivors of this block count for the run. The
+    # survivors that follow the runner near it come with it, and count only
+    # in a safe house of a later block. From the last block, the runner
+    # goes out of the big town with them: they are saved, and the run is
+    # won. A survivor that came from the last block counts in the total of
+    # that block, not again here.
     defp next(%{run: run} = state) do
-      run = %{saved: run.saved + state.saved, lost: run.lost + state.lost, total: run.total + state.total}
+      with_runner = following(state)
+
+      run = %{
+        saved: run.saved + state.saved,
+        lost: run.lost + state.lost,
+        total: run.total + state.total - state.carried
+      }
 
       if state.plan.last,
-        do: finish(%{state | run: run, saved: 0, lost: 0, total: 0, out: true}),
-        else: night(%{state | run: run, number: state.number + 1})
+        do:
+          finish(%{
+            state
+            | run: %{run | saved: run.saved + with_runner},
+              saved: 0,
+              lost: 0,
+              total: 0,
+              carried: 0,
+              out: true
+          }),
+        else: night(%{state | run: run, number: state.number + 1, carry: with_runner})
+    end
+
+    # The survivors that follow the runner, near it or in the safe house.
+    defp following(%{space: space, runner_at: at, plan: plan}) do
+      Enum.count(:boids.snapshot(space, :local), fn row ->
+        row.group == :herd and row.data.mode == :follow and
+          (:boids_vec.dist(row.pos, at) <= @with_runner or House.safe?(plan, row.pos))
+      end)
     end
 
     defp finish(state) do
@@ -1800,6 +1880,14 @@ defmodule BoidsExamples.Games.SafeHouse do
         {:ok, _} = :gen_boid.start(space, House.Survivor, %{pos: pos, house: house, director: self(), plan: plan})
       end
 
+      # The survivors that came with the runner from the last block.
+      carry = Map.get(state, :carry, 0)
+
+      for pos <- House.entry_places(plan, carry) do
+        {:ok, _} =
+          :gen_boid.start(space, House.Survivor, %{pos: pos, house: :west, director: self(), plan: plan, mode: :follow})
+      end
+
       zombies =
         if is_list(setting.zombies), do: setting.zombies, else: Enum.take(House.streets(plan), setting.zombies)
 
@@ -1816,8 +1904,10 @@ defmodule BoidsExamples.Games.SafeHouse do
       Map.merge(state, %{
         phase: :night,
         runner: runner,
-        total: length(survivors),
-        herd: 0,
+        total: length(survivors) + carry,
+        carried: carry,
+        carry: 0,
+        herd: carry,
         saved: 0,
         lost: 0,
         hiding: %{},
@@ -1897,7 +1987,8 @@ defmodule BoidsExamples.Games.SafeHouse do
           back: back && Tuple.to_list(back),
           run_saved: run.saved + state.saved,
           run_lost: run.lost + state.lost,
-          run_total: run.total + state.total,
+          run_total: run.total + state.total - state.carried,
+          carried: state.carried,
           walls: state.walls,
           doors: state.doors
         }

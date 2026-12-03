@@ -576,6 +576,52 @@ defmodule BoidsExamples.SafeHouseTest do
     assert status.x.out and status.x.town == last
   end
 
+  test "a call at the back door takes the saved survivors near it to the next block, and they count only when saved again" do
+    plan = House.generate(5, 1)
+    {bx, by} = House.back_door(plan)
+    {dx, dy} = inward(plan)
+    {sx, sy} = {abs(dy) * 3, abs(dx) * 3}
+    # Near the door to the street: a survivor that leaves does not go into
+    # the safe house again.
+    {ax, ay} = from_back(plan, 17)
+    survivors = [{:west, {ax + sx, ay + sy}}, {:west, {ax - sx, ay - sy}}]
+    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, survivors_at: survivors, runner: from_back(plan, 8)}))
+    wait(fn -> status(scene).x.saved == 2 end, "saved survivors")
+
+    # The call at the back door: the saved survivors follow the runner,
+    # and are not saved again in the safe house.
+    Director.input(scene.director, %{"call" => true})
+    wait(fn -> status(scene).x.herd == 2 end, "survivors that leave")
+    Process.sleep(500)
+    assert status(scene).x.saved == 0
+
+    Director.input(scene.director, %{"to" => [bx, by]})
+    status = wait(fn -> (status(scene).x.town == 2 && status(scene)) || nil end, "next block")
+    # Two survivors of the next block, and the two that came along.
+    assert status.x.total == 4 and status.x.carried == 2 and status.x.herd == 2
+    assert status.x.run_saved == 0 and status.x.run_total == 4
+    assert Enum.all?(group(scene, :herd), &(&1.data.mode == :follow))
+  end
+
+  test "the survivors that go out of the big town with the runner are saved" do
+    last = length(House.route(5))
+    plan = House.generate(5, last)
+    {bx, by} = House.back_door(plan)
+    survivors = [{:west, from_back(plan, 12)}]
+
+    scene =
+      run(
+        Map.merge(@quiet, %{town: :random, seed: 5, block: last, survivors_at: survivors, runner: from_back(plan, 8)})
+      )
+
+    wait(fn -> status(scene).x.saved == 1 end, "saved survivor")
+    Director.input(scene.director, %{"call" => true})
+    wait(fn -> status(scene).x.herd == 1 end, "survivor that leaves")
+    Director.input(scene.director, %{"to" => [bx, by]})
+    status = wait(fn -> (status(scene).x.phase == :done && status(scene)) || nil end, "out of the big town")
+    assert status.x.out and status.x.run_saved == 1 and status.x.run_total == 1
+  end
+
   test "at the dawn, a runner in the safe house goes to the next block, and a runner outside ends the run" do
     {x0, y0, x1, y1} = House.haven(House.generate(5, 1))
     scene = run(Map.merge(@quiet, %{town: :random, seed: 5, dawn: 1, runner: {(x0 + x1) / 2, (y0 + y1) / 2}}))

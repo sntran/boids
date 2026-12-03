@@ -54,7 +54,7 @@
   </div>
 
   <div class="keys" id="keys">
-    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: the survivors near you follow you again, but the zombies near you hear it too. A survivor in panic comes back only when no zombie is near it. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. On a phone, the first touch brings the game to the top of the screen, and two fingers scroll the page. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans in each block. A can stays where it falls: walk over it to pick it up again. When you are done with a block, walk through the gold back door of the safe house. The survivors in the safe house stay there and count for your run. The small map shows the route through the town, and the block where you are. At the dawn, you must be in the safe house, or the run ends.</p>
+    <p>Touch or click a place to walk there: you go around the walls. Keep your finger down and move it to change the place. You can also walk with the arrow keys or W, A, S and D. Hold Run or Shift to run: it is fast, but the survivors cannot keep up. Each step makes a noise, and a faster step makes a bigger noise: the ring around you shows how far the zombies hear you, and the faint rings show the steps of the survivors. Press Call or Space to call: the survivors near you follow you again, but the zombies near you hear it too. A survivor in panic comes back only when no zombie is near it. Press Stay or Q: the survivors near you wait at their place and make almost no noise. Call them, or go away and come back to touch them, and they follow you again. On a phone, the first touch brings the game to the top of the screen, and two fingers scroll the page. Press Lure or E, then touch a place: you throw a can of stones there, and the zombies that hear it go there. You have 2 cans in each block. A can stays where it falls: walk over it to pick it up again. When you are done with a block, walk through the gold back door of the safe house. The survivors in the safe house stay there and count for your run. To take survivors with you, stand by the gold back door and press Call: the saved survivors near you follow you again. They count only when you bring them into a safe house of a later block, or out of the town. The small map shows the route through the town, and the block where you are. At the dawn, you must be in the safe house, or the run ends.</p>
   </div>
   <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
 
@@ -117,10 +117,13 @@
       var text;
       if (more.aim) {
         text = "Touch a place to throw the lure. The zombies that hear it go there.";
+      } else if (more.chain && more.carried > 0 && more.saved === 0 && more.left >= 200) {
+        text = "Block " + more.town + " of " + more.blocks + ". " + more.carried + " survivors came with you. Bring them to the safe house to save them.";
       } else if (more.herd > 0) {
         text = more.herd + " survivors follow you. Walk, do not run, and keep them together. The dawn comes in " + more.left + " seconds.";
       } else if (more.chain && more.hiding === 0) {
-        text = more.saved + " of " + more.total + " are safe. Go through the gold back door of the safe house " + onward(more) + ".";
+        text = more.saved + " of " + more.total + " are safe. Go through the gold back door of the safe house " + onward(more) + "." +
+          (more.saved > 0 ? " To take survivors with you, stand by the back door and press Call." : "");
       } else if (more.herd === 0 && more.saved === 0) {
         text = (more.chain ? "Block " + more.town + " of " + more.blocks + ". " : "") + "Go into a house with survivors. They follow you when you are near them.";
       } else {
