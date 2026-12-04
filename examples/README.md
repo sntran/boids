@@ -2,7 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-20 games in `/examples`, and a playground. The site runs at
+21 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -573,10 +573,9 @@ keys do (Crab Crossing closes a socket that sends too many messages: see
 zone of 0.15), for `sticks`. The right stick also turns `heading`: a full
 circle of the stick is a full turn. The left stick also moves `aim`, as
 a cursor (a light gun with a controller): a phone that points after its
-calibration keeps the aim. The buttons give the keys of the
-circle of the stick is a full turn. In a game with `tilt` and no
-`sticks`, the left stick gives the tilt. The buttons give the keys of the
-option `keys`, as for the other games (see [Controllers](#controllers)).
+calibration keeps the aim. In a game with `tilt` and no `sticks`, the
+left stick gives the tilt. The buttons give the keys of the option
+`keys`, as for the other games (see [Controllers](#controllers)).
 
 ### Fake sensors for the checks
 
