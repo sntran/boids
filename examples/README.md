@@ -2,7 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-24 games in `/examples`, and a playground. The site runs at
+25 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -49,6 +49,7 @@ a part of the library: the Hex package does not have them.
 | [Ark Arena](ark_arena/ark_arena.ex) | Drive a rover in an arena with two thumbs: one moves it, and one aims and fires. Waves of grunts, runners and splitters come in from the sides. Save the goats of the herds before a horde takes them, and shake the phone for a shockwave. | Two sticks and a shake of `sense.js`. Packs with pursue, separation and cohesion; evade of a boid that moves (the sight of the rover); herds that flee and keep together with cohesion and alignment; a boid that starts boids (a hit splits a splitter), with a relation to the boid that made it and the rule leader. |
 | [Spin Well](spin_well/spin_well.ex) | Ride the rim of a deep well with a lantern, and shoot sparks down the lanes. Turn the lantern with a finger that circles the well, or with the phone flat on a table as a dial (on a computer, the wheel or the arrows). Flocks of beetles climb behind their leaders, bats fly up the dark lanes, and a creature at the rim walks to you. | The rule follow along a lane and along the rim, the rule leader with a relation to the leader of a flock (a leader that jumps to the next lane takes its flock with it), relations that change while the game runs (a new leader), the rule flow with a field that is a function, and separation. The control is the spinner of `sense.js`: the spin of a finger and the heading of the phone. |
 | [Sky Gallery](sky_gallery/sky_gallery.ex) | A light gun at a fair: point your phone to move the sight, tap to fire, and turn the phone face down and up again to load the gun (on a computer, the mouse and a click). Flocks of balloon drones fly over the fair, and each drone dodges the sight. Make the points of each round in 60 seconds, and do not hit the decoys. | The rule dodge of a boid that the person moves (the sight), flee from a shot, a leader that holds its place with arrive while its flock comes back with the rule leader and the target {related, follows}, wander of a lost flock, decoys that arrive at the sight, and the inputs aim, tap and face of `sense.js`. |
+| [Bloom Guard](bloom_guard/bloom_guard.ex) | Guard the flower beds of a garden from swarms of locusts with a rain cloud. The field is a trackball: flick it, and the cloud glides on and slows down. Tap for a shower under the cloud, tap with two fingers for a large shower, and pinch to set the size of the next shower. A shower makes a swarm fly away, and the locusts that it covers leave the garden for good. | The rule arrive at a bed, cohesion and separation in a swarm (its group), wander, flee from a shower, a swarm that gathers again with cohesion and arrive, a shower that reads its neighbors, and a rule of its own (the trackball of the cloud, with inertia). The drag, the flick, the taps and the pinch of `sense.js`, with no motion of the phone (`motion: false`). |
 | [Flock Wall](flock_wall/flock_wall.ex) | Tilt your phone to move a paddle, and break a wall of birds with a ball. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. A swipe as the ball meets the paddle curves the ball. | The rule arrive at a place that moves (each bird of the wall, and the paddle), flee and separation in a scatter, alignment and cohesion that keep the scattered birds together, a rule of its own (the curve of the ball), and the tilt and a swipe of a phone (see [Gestures and motion](#gestures-and-motion)). |
 | [Swarm Table](swarm_table/swarm_table.ex) | A pinball. Pull back the plunger and let go, keep the ball up with the two flippers (a touch on each half of the field), and shake the phone to nudge the table. Swarms of wasps live on the table: a ball that crosses a swarm scores, and a nest that the ball hits three times opens. Open the three nests before the three balls drain. | A boid with a physics of its own: the slope is a rule that is a function, and the ball checks its way along each step, so that it does not go through a wall or a flipper with a step of 100 ms. Swarms that wander near their nests, flee the ball, and build their nests again with arrive and cohesion. The gestures and the motion of `sense.js`: a press, a pull and a shake. |
 
@@ -1221,6 +1222,107 @@ the permission there on an iPhone yet.
     3 runs; in the first round (12 to 13 boids), 1.03 to 1.10 million.
     Rock Patrol, measured in the same way, does 1.39 to 1.49 million. A
     round has 56 boids at most.
+- Bloom Guard is the example for a trackball, a control of an arcade
+  machine, with the gestures of `sense.js`, and for swarms that are
+  groups: [`bloom_guard.ex`](bloom_guard/bloom_guard.ex). Swarms of
+  locusts come over the hedge of a garden to its six flower beds, and
+  the person drops showers on them from a rain cloud. The page sends the
+  way of a finger since the start of its drag (`{"roll": [x, y, n]}`, for
+  the drag number n), a flick (`{"fling": [vx, vy]}`), the point of the
+  mouse (`{"to": [x, y]}`), the push of the arrows or of a stick
+  (`{"push": [x, y]}`), the size of the next shower (`{"size": r}`), and
+  a tap (`{"rain": r}`, or `{"storm": true}` for two fingers). A director
+  has the waves, the swarms, the flowers of each bed, the rain of the
+  cloud (100, and 9 more in a second) and the 3 large showers of a game.
+  The rules of each kind of boid (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | The cloud | | `Cloud.steer/3` 1, a rule of its own: the velocity that the trackball wants, in one step. A drag: to the place of the cloud at the start of the drag, plus 1.5 times the drag. A flick: 0.35 times the velocity of the flick (100 at most), then a friction: the speed becomes 1/e of its value in 0.9 second. The arrows and a stick: 110 units in a second each second, 45 at most. The mouse: a mass on a spring (10, with a damping of 4.4). It bounces on the hedge with 0.6 of its speed |
+  | A locust | `drift` (`eat` on its bed) | `arrive` 2.5 at the middle of its bed (slow radius 6), `cohesion` 0.8 with its swarm (radius 10), `separation` 1.6 from all the locusts (radius 2.6), `wander` 1.2 (radius 2, jitter 3). Speed 9, and 0.5 more for each wave. It sees 10 units, and searches its neighbors at one step of 2 |
+  | | `flee`: a shower scared it, for 1.3 seconds | `flee` 4 from the middle of the shower (in its radius and 14 more), `separation` 1.5, `cohesion` 0.5 (radius 10). Speed 10, with a force of 18: it takes off slowly |
+  | | `gather`: for 1.8 seconds | `cohesion` 1.2 (radius 20: it sees 20 units in this mode), `arrive` 0.6 at its bed, `separation` 2.5, `wander` 0.4. Speed 8 |
+  | | `fed`: it ate a flower | `flee` 2 from its bed, `separation` 1, `wander` 0.5. Speed 9. Its group is `fed`, so no shower scares it, and it stops out of the garden |
+  | A shower | | No rule: it stays at its place, and grows to its radius in 0.08 second for each unit (a large shower: 20 in 1 second). At its first step it sends `scare` to each locust in its radius and 6 more. From its full size, and for 1.4 seconds, it sends `wash` to each locust that it covers fully (the distance and 0.9 is its radius or less) |
+
+  The decisions:
+
+  - **The trackball is on the server.** The cloud is a boid, and its
+    inertia is its rule, not a drawing of the page: on Workers (a moment
+    each 100 ms) the page draws the cloud between two moments. A drag
+    sends its way since its start, not the change of each moment: the
+    layer sends the values of the page again when one of them changes
+    (the size), and the same way gives the same place.
+  - **A finger on the field catches the ball.** A drag starts from the
+    place where the cloud is, and the cloud stops when the finger stops:
+    only a flick lets it glide. A tap does not stop the cloud, so the
+    person can drop showers while it glides. In the check of the page on
+    a phone, a flick of the finger gave the cloud 39 units in a second,
+    and it went 42 units and stopped in 3 seconds.
+  - **On a computer, the mouse is a place:** the cloud is a mass on a
+    spring to the point of the mouse, so it comes with inertia and goes
+    a little past the point (a test measures it). A fast drag and a
+    release throws the cloud, and it does not go back to the mouse until
+    the mouse moves. The arrows and the left stick of a controller push
+    it. The keys of the scene, Shower (the space bar) and Large shower
+    (B), are for a controller: A and B.
+  - **No motion of the phone.** The arrows and the stick come from the
+    input `tilt` of `sense.js`, which also reads the motion of a phone.
+    For this game, `sense.js` got three small changes: the option
+    `motion: false` (the tilt with no motion, and no button for the
+    permission on iOS), Shift and a click as a tap of two fingers, and the
+    wheel alone as a pinch in a game with no heading.
+  - **A swarm is a group** (`{swarm, N}`), so `cohesion` sees only the
+    locusts of its swarm: two swarms on one bed stay two swarms, and
+    `separation` sees all the locusts. A shower scares the locusts, and
+    does not scare a swarm: the locusts that it reaches fly away, and
+    the others stay.
+  - **A larger shower grows slower,** so the locusts near its edge have
+    time to fly out. A swarm that drifts is tight, and a swarm on a bed
+    is spread over the bed. A shower on the middle of a swarm of 9 (3
+    runs): on a swarm that drifts, a shower of 5 washed 2, of 8 4 or 5,
+    of 11 5 to 8, and of 14 8 or 9; on a bed, 1, 1 to 3, 4 or 5, and 4 to
+    7; a large shower washed 9 of 9. A shower takes rain about its area
+    (4 and r² / 8: 7 for 5, 12 for 8, 28.5 for 14). So a small shower on
+    a swarm that comes is cheap, and a swarm on a bed needs a large one.
+  - **A locust takes off slowly** (a force of 18). With a force of 28 and
+    a flight at 15, the locusts on a bed flew out of each shower of 14 or
+    less.
+  - **The rules, measured** (`bloom_guard_test.exs` checks each one):
+    a swarm comes 42 units to its bed in about 6 seconds (`arrive`, with
+    the speed 9: `cohesion`, `separation` and `wander` steer too). Swarms
+    of 9 that start 6 units apart (3 worlds, 10 moments): their spread is
+    3.7 with `cohesion` and 6.1 without; the nearest two are 2.3 apart
+    (1.9 to 2.6) with `separation`, and 1.1 (0.5 to 1.9) without; a
+    locust turns 0.083 radians in 0.1 second with `wander`, and 0.044
+    without. A scare 3 units from a swarm of 7: the locusts go from 3.4
+    to 9.8 from its middle in a second (`flee`), their spread goes from 4
+    to 5.5 to 2.4 to 2.8 while they gather, and they are back at their
+    bed 3.8 to 4.5 seconds after the scare (4 runs).
+  - **A chain.** A locust keeps the showers that scared it since it last
+    drifted. A shower that washes it while another shower scared it is
+    a chain: 20 points, and not 10.
+  - **The beds.** A locust eats one flower after 2 seconds on a bed, and
+    then leaves the garden: a swarm of 9 that nobody scares eats 9 of the
+    12 flowers of a bed. A bed with no flower is lost, and its swarms go
+    to the nearest bed in bloom. After a wave, each bed in bloom gives
+    100 points and grows 3 flowers again. With no player, the game was
+    lost in wave 5 after 194 seconds. A bot that sends the mouse to the
+    swarm nearest to a bed and drops a shower of the spread of the swarm
+    won the 6 waves in 275 seconds, with 5 beds in bloom.
+  - **The limit of the boids.** A swarm comes only when the garden has
+    room for it: 50 locusts at most. With the cloud and the showers, a
+    scene has about 56 boids at most.
+  - **The work of the scene** on the settings of Workers
+    (`BOIDS_TICK=100`, one scheduler, a moment for the page at each
+    tick) for 10 seconds: the last wave with no player, after 14 seconds
+    (45 to 51 boids), 3.5 to 3.9 million reductions and 16 KB/s of
+    moments in 3 runs, about 75,000 for each boid, as Ark Arena. With
+    the bot, which washes the swarms early: the first wave 0.50 to 0.73
+    million (11 to 13 boids), and the last wave 1.96 to 2.67 million (33
+    to 42 boids). Rock Patrol, measured in the same way, does 1.13
+    million. A search of the neighbors at one step of 3 in place of 2
+    gave 3.1 to 3.6 million: no clear gain.
 - Flock Wall is the example for the tilt and the gestures of a phone
   (see [Gestures and motion](#gestures-and-motion)), and for a formation
   that keeps its shape when it loses boids:

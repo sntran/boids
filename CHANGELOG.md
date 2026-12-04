@@ -362,6 +362,11 @@ loads as before.
     (`dodge`), a shot scatters them (`flee`), and their leader holds its place (`arrive`)
     while they come back to it (`leader`). A flock with no leader wanders, and decoys come
     to the sight.
+  - Bloom Guard: a garden game with a trackball. A flick spins the ball and the rain cloud
+    glides on, a tap drops a shower, and a pinch sets its size. Swarms of locusts drift to
+    the flower beds (`arrive`, `cohesion` in their swarm, `separation`, `wander`), fly away
+    from a shower (`flee`), gather again and come back; a shower washes the locusts that it
+    covers.
   - Flock Wall: a brick breaker for the tilt of a phone. The wall is a flock of birds that
     hold their places (`arrive`). A hit scatters the birds near it (`flee` and `separation`,
     with `alignment` and `cohesion`), and the wall closes its gaps. A swipe as the ball meets
