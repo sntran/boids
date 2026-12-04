@@ -1,8 +1,9 @@
 defmodule BoidsExamples.Games.BloomGuard do
   @moduledoc """
-  Bloom Guard: a calm garden game with a trackball. Swarms of locusts
-  drift in from the hedge to eat the flower beds of a garden. The person
-  moves a rain cloud over the garden, and drops showers on the swarms.
+  Bloom Guard: an arcade game with a trackball, in a garden. Swarms of
+  locusts dive from the sky at the flower beds and the rain barrels on
+  the ground. The person moves a rain cloud over the garden, and drops
+  showers in the way of the swarms.
 
   The control is a trackball (`sense.js`): a flick of the field spins a
   virtual ball, so the cloud moves with the speed of the flick and slows
@@ -17,18 +18,18 @@ defmodule BoidsExamples.Games.BloomGuard do
 
   - `Cloud`: the rain cloud of the person. Its rule is a function of its
     own (`Cloud.steer/3`): the velocity of the trackball, with inertia.
-  - `Locust`: a locust of a swarm. Its mode gives its rules: it drifts to
-    a bed (`arrive`, `cohesion` with its swarm, `separation`, `wander`),
-    flies away from a shower (`flee`), gathers again (`cohesion` and
-    `arrive`) and comes back. A locust on a bed eats a flower, and then
-    leaves the garden.
+  - `Locust`: a locust of a swarm. Its mode gives its rules: it dives at
+    a bed or a barrel (`seek`, `cohesion` with its swarm, `separation`),
+    flies away from a shower (`flee`), forms the swarm again (`cohesion`
+    and `arrive`) and dives again. A swarm that reaches its bed or its
+    barrel eats there, and flies away.
   - `Shower`: a shower of rain. It stays at its place and grows. At its
     start it scares the locusts near it (`{scare, Point}`); from its full
     size it washes each locust that it covers fully, and that locust
     leaves the garden for good.
 
   The `Director` is the process of the game: the waves, the swarms, the
-  beds and their flowers, the water of the cloud, the large showers and
+  beds and the barrels, the water of the cloud, the large showers and
   the score.
   """
   @behaviour BoidsExamples.Scene
@@ -41,11 +42,11 @@ defmodule BoidsExamples.Games.BloomGuard do
       title: "Bloom Guard",
       tag: "Trackball",
       pitch:
-        "Guard a garden from swarms of locusts with a rain cloud. Flick the field as a trackball: the cloud glides on and slows down. Tap for a shower under the cloud, and pinch to set its size. A shower makes a swarm fly away, and the locusts that it covers leave the garden for good.",
+        "Swarms of locusts dive from the sky at the flower beds of a garden. Flick the field as a trackball: the rain cloud glides on and slows down. Tap for a shower under the cloud, and pinch to set its size. A shower scatters a swarm, and the locusts that it covers leave for good. Guard the rain barrels too: they fill the cloud.",
       shows:
-        "arrive at a flower bed, cohesion and separation that keep a swarm together, wander, flee from a shower, and a swarm that gathers again with cohesion and arrive and comes back. The rain cloud has a rule of its own: a trackball with inertia.",
+        "seek a bed or a barrel, cohesion and separation that keep a swarm together in a dive, flee from a shower, and a swarm that forms again with cohesion and arrive and dives again. The rain cloud has a rule of its own: a trackball with inertia.",
       icon:
-        ~S(<circle class="fill-warm" cx="12" cy="44" r="3.4"/><circle class="fill-warm" cx="20" cy="47" r="3.4"/><circle class="fill-warm" cx="15" cy="51" r="3"/><circle class="fill-rock" cx="16" cy="47" r="1.6"/><path d="M17 33 L19 25 M24 35 L28 27 M31 37 L35 29" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/><path class="fill-cool" d="M10 20 Q10 12 18 12 Q20 5 29 6 Q37 4 40 12 Q48 12 47 20 Z"/><path class="fill-ink" d="M40 40 L48 36 L46 41 L50 44 L44 44 Z"/><path class="fill-ink" d="M44 52 L51 48 L49 53 L53 55 L47 56 Z"/>),
+        ~S(<rect class="fill-fur" x="6" y="50" width="16" height="6" rx="1"/><circle class="fill-warm" cx="10" cy="46" r="2.6"/><circle class="fill-gold" cx="17" cy="45" r="2.6"/><rect class="fill-fur" x="42" y="42" width="10" height="14" rx="3"/><path d="M42 47 H52 M42 52 H52" stroke="currentColor" stroke-width="1.2" opacity="0.5"/><path d="M17 33 L19 25 M24 35 L28 27 M31 37 L35 29" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/><path class="fill-cool" d="M10 20 Q10 12 18 12 Q20 5 29 6 Q37 4 40 12 Q48 12 47 20 Z"/><path class="fill-ink" d="M40 26 L48 22 L46 27 L50 30 L44 30 Z"/><path class="fill-ink" d="M50 34 L57 30 L55 35 L59 37 L53 38 Z"/>),
       order: 220
     }
   end
@@ -53,10 +54,16 @@ defmodule BoidsExamples.Games.BloomGuard do
   @width 160
   @height 90
 
-  # The flower beds: their middles, their radius and their flowers.
-  @beds [{36.0, 25.0}, {80.0, 17.0}, {124.0, 25.0}, {36.0, 65.0}, {80.0, 73.0}, {124.0, 65.0}]
-  @bed_radius 7.0
-  @flowers 12
+  # The ground: 5 flower beds and 2 rain barrels in one row, at the
+  # bottom of the field, with the barrels between the beds. Each one is a
+  # box on the ground: the middle of its width, and its half width and its
+  # height (`bounds/1`).
+  @beds [12.0, 34.0, 80.0, 126.0, 148.0]
+  @barrels [57.0, 103.0]
+  @bed {8.0, 6.0}
+  @barrel {4.0, 8.0}
+  # The flowers of a bed, for the page.
+  @flowers 7
 
   # The size of a shower (its radius) from a pinch, and a large shower.
   @smallest 5.0
@@ -64,9 +71,10 @@ defmodule BoidsExamples.Games.BloomGuard do
   @storm 20.0
 
   # The water of the cloud: the most, the water that comes back in a
-  # second, and the large showers of a game.
+  # second from the 2 barrels (each barrel that stands gives half), and
+  # the large showers of a game.
   @water 100.0
-  @refill 9.0
+  @refill 12.0
   @storms 3
 
   # The most locusts in the garden at one time: a swarm comes only when
@@ -79,20 +87,15 @@ defmodule BoidsExamples.Games.BloomGuard do
   @washed 10
   @chain 20
   @bloom 100
-  # The flowers that a bed in bloom grows again after a wave.
-  @regrow 3
 
   @doc "The box of the world."
   def box, do: {@width, @height}
 
-  @doc "The middles of the flower beds."
+  @doc "The middles of the flower beds, on the ground."
   def beds, do: @beds
 
-  @doc "The radius of a flower bed."
-  def bed_radius, do: @bed_radius
-
-  @doc "The flowers of a bed at the start."
-  def flowers, do: @flowers
+  @doc "The middles of the rain barrels, on the ground."
+  def barrels, do: @barrels
 
   @doc "The smallest and the largest radius of a shower, and the radius of a large shower."
   def sizes, do: {@smallest, @largest, @storm}
@@ -106,17 +109,46 @@ defmodule BoidsExamples.Games.BloomGuard do
   @doc """
   The waves of the game: the swarms of a wave (`swarms`), the locusts of
   a swarm (`size`), the milliseconds between two swarms (`every`), and
-  the speed of a locust that drifts (`speed`).
+  the speed of a locust that dives (`speed`). Each wave is faster: a
+  swarm of the first wave comes down from the top of the field in about
+  7 seconds, and a swarm of the last wave in about 3 seconds.
   """
   def waves do
     [
-      %{swarms: 2, size: 7, every: 7000, speed: 9.0},
-      %{swarms: 3, size: 7, every: 6500, speed: 9.5},
-      %{swarms: 3, size: 9, every: 6000, speed: 10.0},
-      %{swarms: 4, size: 9, every: 5500, speed: 10.5},
-      %{swarms: 4, size: 11, every: 5000, speed: 11.0},
-      %{swarms: 5, size: 12, every: 4500, speed: 11.5}
+      %{swarms: 4, size: 6, every: 5000, speed: 17.0},
+      %{swarms: 5, size: 6, every: 4200, speed: 20.5},
+      %{swarms: 6, size: 7, every: 3600, speed: 24.5},
+      %{swarms: 7, size: 7, every: 3100, speed: 29.5},
+      %{swarms: 8, size: 8, every: 2700, speed: 35.5},
+      %{swarms: 9, size: 8, every: 2400, speed: 43.0}
     ]
+  end
+
+  @doc """
+  The beds and the barrels: `{bed, I}` and `{barrel, I}`, from the left
+  of the ground to the right.
+  """
+  def targets do
+    row =
+      for({x, i} <- Enum.with_index(@beds), do: {x, {:bed, i}}) ++
+        for({x, i} <- Enum.with_index(@barrels), do: {x, {:barrel, i}})
+
+    row |> Enum.sort() |> Enum.map(&elem(&1, 1))
+  end
+
+  @doc "The point that a swarm dives at: the middle of a bed or a barrel, on the ground."
+  def point({:bed, i}), do: {Enum.at(@beds, i), 2.0}
+  def point({:barrel, i}), do: {Enum.at(@barrels, i), 2.0}
+
+  @doc "The half width and the height of a bed or a barrel."
+  def bounds({:bed, _i}), do: @bed
+  def bounds({:barrel, _i}), do: @barrel
+
+  @doc "True for a point in the box of a bed or a barrel (or 0.5 from it): a locust there reaches it."
+  def reach?({x, y}, target) do
+    {middle, _} = point(target)
+    {half, high} = bounds(target)
+    abs(x - middle) <= half + 0.5 and y <= high + 0.5
   end
 
   @doc """
@@ -172,7 +204,7 @@ defmodule BoidsExamples.Games.BloomGuard do
       on a spring: it comes with inertia, and goes past the point a
       little.
 
-    The cloud bounces on the hedge at the sides of the garden.
+    The cloud bounces on the sides of the field.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.BloomGuard, as: Game
@@ -254,7 +286,7 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     def handle_decide(_seen, boid), do: {:ok, boid}
 
-    # Act: the cloud bounces on the hedge.
+    # Act: the cloud bounces on the sides of the field.
     @impl true
     def handle_act(%{pos: {x, y}, vel: {vx, vy}} = boid) do
       {width, height} = Game.box()
@@ -295,55 +327,53 @@ defmodule BoidsExamples.Games.BloomGuard do
   defmodule Locust do
     @moduledoc """
     A locust of a swarm. Its group is its swarm (`{swarm, N}`), so
-    `cohesion` sees only the locusts of its swarm. Its mode gives its
-    rules (see `rules/2`):
+    `cohesion` sees only the locusts of its swarm. Its target is a bed or
+    a barrel (`{bed, I}` or `{barrel, I}`). Its mode gives its rules (see
+    `rules/2`):
 
-    - `drift`: to its bed, with its swarm. On the bed its mode is `eat`
-      (the same rules): after 2 seconds there it eats a flower (it tells
-      the director `bite`), and then it is `fed`.
+    - `dive`: to its target, fast, with its swarm.
     - `flee`: a shower scared it (`{scare, Point, Radius, Shower}`). It
-      flies away from the middle of the shower, for 1.3 seconds.
-    - `gather`: the swarm gathers again (`cohesion`, and it sees
-      farther), and comes back to its bed. After 1.8 seconds it drifts
-      again.
-    - `fed`: it ate. It flies away from its bed, out of the garden, and
-      stops (its group is `fed`: no shower scares it).
+      flies away from the middle of the shower, for 1 second.
+    - `gather`: the swarm forms again (`cohesion`, and it sees farther),
+      and comes to its target slowly. After 1.5 seconds it dives again.
+    - `fed`: its swarm reached its target and ate there. It flies away
+      from the target, out of the garden, and stops (its group is `fed`:
+      no shower scares it).
 
-    `{wash, Shower}`: a shower covers the locust fully. It tells the
-    director, and stops: it left the garden for good. `{bed, Index,
-    Point}` gives it a new bed.
+    A locust that reaches its target tells the director (`{reach, Id,
+    Target}`), and is `fed`. `{wash, Shower}`: a shower covers the locust
+    fully. It tells the director, and stops: it left the garden for good.
+    `{target, Target, Point}` gives it a new target, and `fed` tells it
+    that its swarm ate.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.BloomGuard, as: Game
 
-    @flee_speed 10.0
-    # The largest force of a locust that drifts, and of a locust that
-    # flies away from a shower.
-    @force 40.0
-    @flee_force 18.0
-    @gather_speed 8.0
-    # A locust sees 10 units, and 20 while its swarm gathers again.
+    # A locust sees 10 units, and 20 while its swarm forms again.
     @sight 10.0
     @gather_sight 20.0
-    @fed_speed 9.0
-    # The seconds of a flight from a shower, of a gathering, and on a bed
-    # for one flower.
-    @flight 1.3
-    @gathering 1.8
-    @bite 2.0
+    # The largest force of a locust, for each unit of its speed: in a
+    # flight from a shower, the force is smaller, so a locust near the
+    # middle of a shower does not fly out of it in time.
+    @force 4.0
+    @flee_force 1.8
+    # The seconds of a flight from a shower, and of a gathering.
+    @flight 1.0
+    @gathering 1.5
+    # The ground: a locust does not go lower.
+    @floor 0.5
 
     @doc """
     The rules of a locust in a mode, with their weights (`combine =>
-    sum`). The argument is the middle of its bed (`drift`, `eat`,
-    `gather`, `fed`), or the middle and the radius of the shower that
-    scared it (`flee`).
+    sum`). The argument is the point of its target (`dive`, `gather`,
+    `fed`), or the middle and the radius of the shower that scared it
+    (`flee`).
     """
-    def rules(mode, bed) when mode in [:drift, :eat] do
+    def rules(:dive, point) do
       [
-        {:arrive, 2.5, %{target: bed, slow_radius: 6.0}},
+        {:seek, 3.0, %{target: point}},
         {:cohesion, 0.8, %{radius: 10.0}},
-        {:separation, 1.6, %{radius: 2.6}},
-        {:wander, 1.2, %{radius: 2.0, jitter: 3.0}}
+        {:separation, 1.6, %{radius: 2.6}}
       ]
     end
 
@@ -355,28 +385,34 @@ defmodule BoidsExamples.Games.BloomGuard do
       ]
     end
 
-    def rules(:gather, bed) do
+    def rules(:gather, point) do
       [
         {:cohesion, 1.2, %{radius: 20.0}},
-        {:arrive, 0.6, %{target: bed, slow_radius: 6.0}},
-        {:separation, 2.5, %{radius: 2.6}},
-        {:wander, 0.4}
+        {:arrive, 0.6, %{target: point, slow_radius: 6.0}},
+        {:separation, 2.5, %{radius: 2.6}}
       ]
     end
 
-    def rules(:fed, bed), do: [{:flee, 2.0, %{target: bed}}, {:separation, 1.0, %{radius: 2.6}}, {:wander, 0.5}]
+    def rules(:fed, point), do: [{:flee, 2.0, %{target: point}}, {:separation, 1.0, %{radius: 2.6}}]
+
+    @doc """
+    The speed of a locust in a mode, from the speed of the dive of its
+    wave: a swarm of a fast wave also flies away fast.
+    """
+    def speed(:dive, speed), do: speed
+    def speed(:flee, speed), do: 4.0 + 0.6 * speed
+    def speed(:gather, speed), do: max(8.0, 0.4 * speed)
+    def speed(:fed, speed), do: max(12.0, 0.8 * speed)
 
     @impl true
-    def init(%{id: id, pos: pos, swarm: swarm, bed: {index, point}, speed: speed, director: director} = args) do
+    def init(%{id: id, pos: pos, swarm: swarm, target: {target, point}, speed: speed, director: director} = args) do
       state = %{
         swarm: swarm,
-        bed: index,
+        target: target,
         point: point,
         speed: speed,
         director: director,
         since: 0.0,
-        at_bed: 0.0,
-        hunger: Map.get(args, :hunger, 1),
         scare: nil,
         by: []
       }
@@ -390,38 +426,38 @@ defmodule BoidsExamples.Games.BloomGuard do
          perception: @sight,
          search: 2,
          max_speed: speed,
-         max_force: @force,
-         rules: rules(:drift, point),
-         data: %{mode: :drift, face: 0.0},
+         max_force: @force * speed,
+         rules: rules(:dive, point),
+         data: %{mode: :dive, face: 0.0},
          state: state
        }}
     end
 
     @impl true
-    def handle_decide(%{dt: dt}, %{data: %{mode: mode}, state: state} = boid) do
-      {:ok, decide(mode, %{boid | state: %{state | since: state.since + dt}}, dt)}
+    def handle_decide(%{dt: dt}, %{pos: pos, data: %{mode: mode}, state: state} = boid) do
+      boid = %{boid | state: %{state | since: state.since + dt}}
+
+      if mode != :fed and Game.reach?(pos, state.target) do
+        GenServer.cast(state.director, {:reach, boid.id, state.target})
+        {:ok, switch(boid, :fed)}
+      else
+        {:ok, decide(mode, boid)}
+      end
     end
 
-    defp decide(:flee, %{state: %{since: since}} = boid, _dt) when since >= @flight, do: switch(boid, :gather)
-    defp decide(:gather, %{state: %{since: since}} = boid, _dt) when since >= @gathering, do: switch(boid, :drift)
+    defp decide(:flee, %{state: %{since: since}} = boid) when since >= @flight, do: switch(boid, :gather)
+    defp decide(:gather, %{state: %{since: since}} = boid) when since >= @gathering, do: switch(boid, :dive)
+    defp decide(_mode, boid), do: boid
 
-    # A locust on its bed eats; off its bed, it drifts.
-    defp decide(mode, %{pos: pos, data: data, state: state} = boid, dt) when mode in [:drift, :eat] do
-      if :boids_vec.dist(pos, state.point) <= Game.bed_radius(),
-        do: eat(boid, state.at_bed + dt),
-        else: %{boid | data: %{data | mode: :drift}, state: %{state | at_bed: 0.0}}
-    end
-
-    defp decide(_mode, boid, _dt), do: boid
-
-    # Act: the direction for the page, and the end of a fed locust out of
-    # the garden.
+    # Act: the direction for the page, the ground, and the end of a fed
+    # locust out of the garden.
     @impl true
-    def handle_act(%{pos: pos, vel: {vx, vy}, data: data, state: state} = boid) do
+    def handle_act(%{pos: {x, y}, vel: {vx, vy}, data: data, state: state} = boid) do
       data = if vx * vx + vy * vy > 0.25, do: %{data | face: Float.round(:math.atan2(vy, vx), 2)}, else: data
+      boid = if y < @floor, do: %{boid | pos: {x, @floor}, vel: {vx, abs(vy) * 0.3}}, else: boid
       boid = %{boid | data: data}
 
-      if data.mode == :fed and (Game.out?(pos, 3.0) or state.since > 15.0) do
+      if data.mode == :fed and (Game.out?(boid.pos, 3.0) or state.since > 15.0) do
         GenServer.cast(state.director, {:left, boid.id})
         {:stop, :normal, boid}
       else
@@ -429,53 +465,38 @@ defmodule BoidsExamples.Games.BloomGuard do
       end
     end
 
-    # A locust on its bed: it eats a flower after @bite seconds there.
-    defp eat(%{data: data, state: state} = boid, at_bed) when at_bed >= @bite do
-      GenServer.cast(state.director, {:bite, boid.id, state.bed, boid.pos})
-      boid = %{boid | data: %{data | mode: :eat}, state: %{state | at_bed: 0.0, hunger: state.hunger - 1}}
-      if boid.state.hunger <= 0, do: switch(boid, :fed), else: boid
-    end
-
-    defp eat(%{data: data, state: state} = boid, at_bed),
-      do: %{boid | data: %{data | mode: :eat}, state: %{state | at_bed: at_bed}}
-
     @impl true
     # A shower scares the locust. It keeps the showers that scared it
-    # since it drifted.
+    # since it dived.
     def handle_cast({:scare, point, radius, by}, %{data: %{mode: mode}, state: state} = boid) when mode != :fed,
       do: {:noreply, switch(%{boid | state: %{state | scare: {point, radius}, by: [by | state.by]}}, :flee)}
 
     # A shower covers the locust: a chain when another shower scared it
-    # before, and it is still away from its bed.
+    # before, and it did not dive again.
     def handle_cast({:wash, by}, %{id: id, pos: pos, data: %{mode: mode}, state: state} = boid) when mode != :fed do
       chain = mode in [:flee, :gather] and Enum.any?(state.by, &(&1 != by))
       GenServer.cast(state.director, {:washed, id, pos, chain})
       {:stop, :normal, boid}
     end
 
-    # A new bed: a locust that flies away from a shower or that ate takes
-    # it at its next mode.
-    def handle_cast({:bed, index, point}, %{data: %{mode: mode}, state: state} = boid) do
-      boid = %{boid | state: %{state | bed: index, point: point, at_bed: 0.0}}
-      if mode in [:flee, :fed], do: {:noreply, boid}, else: {:noreply, switch(boid, mode)}
+    # A new target: a locust that flies away from a shower takes it at
+    # its next mode.
+    def handle_cast({:target, target, point}, %{data: %{mode: mode}, state: state} = boid) when mode != :fed do
+      boid = %{boid | state: %{state | target: target, point: point}}
+      if mode == :flee, do: {:noreply, boid}, else: {:noreply, switch(boid, mode)}
     end
 
-    def handle_cast(:full, boid), do: {:noreply, switch(boid, :fed)}
+    # Its swarm ate: it flies away.
+    def handle_cast(:fed, %{data: %{mode: mode}} = boid) when mode != :fed, do: {:noreply, switch(boid, :fed)}
     def handle_cast(_request, boid), do: {:noreply, boid}
 
     # A new mode: its rules, its speed, its group, and the time in the
     # mode from 0.
     defp switch(%{data: data, state: state} = boid, mode) do
-      {argument, speed} =
-        case mode do
-          :flee -> {state.scare, @flee_speed}
-          :gather -> {state.point, @gather_speed}
-          :fed -> {state.point, @fed_speed}
-          _ -> {state.point, state.speed}
-        end
-
+      argument = if mode == :flee, do: state.scare, else: state.point
+      speed = speed(mode, state.speed)
       group = if mode == :fed, do: :fed, else: {:swarm, state.swarm}
-      force = if mode == :flee, do: @flee_force, else: @force
+      force = if mode == :flee, do: @flee_force * speed, else: @force * speed
       sight = if mode == :gather, do: @gather_sight, else: @sight
       changes = %{rules: rules(mode, argument), max_speed: speed, max_force: force, group: group, perception: sight}
       boid = :boids_boid.update(boid, changes)
@@ -550,21 +571,23 @@ defmodule BoidsExamples.Games.BloomGuard do
   defmodule Director do
     @moduledoc """
     The process of the game: the waves and their swarms, the beds and
-    their flowers, the water of the cloud, the large showers, and the
+    the barrels, the water of the cloud, the large showers, and the
     score.
 
-    - A wave sends its swarms one by one, from a side of the garden, each
-      to a bed in bloom. A swarm comes only when the garden has room for
-      its locusts (`BloomGuard.most/0`).
-    - `bite`: a locust ate a flower of a bed. A bed with no flower is
-      lost: the swarms of that bed go to the nearest bed in bloom. When no
-      bed is in bloom, the game ends.
+    - A wave sends its swarms one by one, from the top of the field, each
+      to a bed or a barrel that stands. A swarm comes only when the garden
+      has room for its locusts (`BloomGuard.most/0`).
+    - `reach`: a locust reached its target. The swarm eats there, and all
+      its locusts fly away. A bed that a swarm reaches is lost at once,
+      for all the game. A barrel that a swarm reaches is empty until the
+      next wave. The swarms to that target go to the nearest bed or barrel
+      that stands. When no bed is in bloom, the game ends.
     - A tap makes a shower under the cloud, with the water of the cloud
-      (`BloomGuard.cost/1`). The water comes back with the time. A tap of
-      two fingers makes a large shower: 3 in a game.
+      (`BloomGuard.cost/1`). The water comes back only from the barrels
+      that stand. A tap of two fingers makes a large shower: 3 in a game.
     - A wave ends when all its swarms came and left the garden. Each bed
-      in bloom gives points, and grows some flowers again. The game is won
-      after the last wave.
+      in bloom gives points. The next wave starts with all the barrels
+      full. The game is won after the last wave.
     """
     use GenServer
     alias BoidsExamples.Games.BloomGuard, as: Game
@@ -578,9 +601,10 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     # The options are from a test: the waves, the first wave, the time of
     # the first swarm (`first`, nil for no swarm), the entry of the swarms
-    # (`entry`, a point) and their bed (`bed`, an index), the flowers of
-    # the beds (`flowers`), the water, the large showers, and the place of
-    # the cloud (`pos`).
+    # (`entry`, a point) and their target (`target`), the beds and the
+    # barrels that stand at the start (`beds`, `barrels`: lists of true
+    # and false), the water, the large showers, and the place of the
+    # cloud (`pos`).
     @impl true
     def init({space, options}) do
       state = %{
@@ -595,7 +619,8 @@ defmodule BoidsExamples.Games.BloomGuard do
         owner: %{},
         made: 0,
         count: 0,
-        flowers: flowers(options),
+        beds: beds(options),
+        barrels: [],
         water: Map.get(options, :water, Game.water()),
         storms: Map.get(options, :storms, Game.storms()),
         size: 8.0,
@@ -613,24 +638,22 @@ defmodule BoidsExamples.Games.BloomGuard do
       Process.monitor(space.owner)
       {:ok, _cloud} = :gen_boid.start(space, Cloud, Map.take(options, [:pos]))
       send(self(), :tick)
-      {:ok, wave(state, Map.get(options, :wave, 1))}
+      state = wave(state, Map.get(options, :wave, 1))
+      {:ok, %{state | barrels: Map.get(options, :barrels, state.barrels)}}
     end
 
     @impl true
     def handle_call(:status, _from, state), do: {:reply, show(state), state}
 
     @impl true
-    def handle_cast({:bite, _id, index, _pos}, %{state: :play} = state) do
-      case Enum.at(state.flowers, index) do
-        left when left > 0 ->
-          state = %{state | flowers: List.replace_at(state.flowers, index, left - 1)}
-          {x, y} = Enum.at(Game.beds(), index)
-          state = event(state, :bite, {x, y}, 0, left - 1)
-          {:noreply, if(left == 1, do: lost(state, index), else: state)}
+    def handle_cast({:reach, id, target}, %{state: :play} = state) do
+      state =
+        case Map.get(state.owner, id) do
+          nil -> state
+          n -> feed(state, n)
+        end
 
-        _ ->
-          {:noreply, state}
-      end
+      {:noreply, if(target in standing(state), do: lose(state, target), else: state)}
     end
 
     def handle_cast({:washed, id, pos, chain}, state) do
@@ -659,7 +682,7 @@ defmodule BoidsExamples.Games.BloomGuard do
       Process.send_after(self(), :tick, BoidsExamples.Scene.tick())
       now = Game.now()
       dt = (now - state.last) / 1000
-      water = min(state.water + Game.refill() * dt, Game.water())
+      water = min(state.water + refill(state) * dt, Game.water())
       {:noreply, %{state | water: water, last: now} |> arrive(now) |> finish()}
     end
 
@@ -726,14 +749,18 @@ defmodule BoidsExamples.Games.BloomGuard do
       end
     end
 
-    # --- The waves, the swarms and the beds --------------------------------
+    # The water that comes back in a second: half of the refill from each
+    # barrel that stands.
+    defp refill(state), do: Game.refill() * Enum.count(state.barrels, & &1) / length(Game.barrels())
 
-    # The flowers of each bed at the start: the option `flowers` of a test
-    # is a number for each bed, or a list.
-    defp flowers(%{flowers: list}) when is_list(list), do: list
-    defp flowers(options), do: List.duplicate(Map.get(options, :flowers, Game.flowers()), length(Game.beds()))
+    # --- The waves, the swarms, the beds and the barrels -------------------
 
-    # Start a wave: its swarms come one by one.
+    # The beds in bloom at the start of a game: all of them, or the option
+    # `beds` of a test.
+    defp beds(options), do: Map.get(options, :beds, List.duplicate(true, length(Game.beds())))
+
+    # Start a wave: its swarms come one by one, and the barrels are full
+    # again.
     defp wave(state, number) do
       wave = Enum.at(state.waves, number - 1)
       first = Map.get(state.options, :first, 1000)
@@ -744,6 +771,7 @@ defmodule BoidsExamples.Games.BloomGuard do
           wave: wave,
           plan: wave.swarms,
           next: if(first, do: Game.now() + first),
+          barrels: List.duplicate(true, length(Game.barrels())),
           washed: 0,
           state: :play
       }
@@ -760,7 +788,7 @@ defmodule BoidsExamples.Games.BloomGuard do
         state
         | swarms: %{},
           owner: %{},
-          flowers: flowers(state.options),
+          beds: beds(state.options),
           water: Game.water(),
           storms: Map.get(state.options, :storms, Game.storms()),
           score: 0
@@ -780,9 +808,9 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     defp swarm(state) do
       n = state.made
-      bed = Map.get(state.options, :bed) || Enum.random(blooming(state))
-      point = Enum.at(Game.beds(), bed)
-      entry = Map.get(state.options, :entry) || entry()
+      target = Map.get(state.options, :target) || Enum.random(standing(state))
+      point = Game.point(target)
+      entry = Map.get(state.options, :entry) || entry(point)
       toward = :boids_vec.scale(:boids_vec.normalize(:boids_vec.sub(point, entry)), state.wave.speed)
 
       ids =
@@ -797,7 +825,7 @@ defmodule BoidsExamples.Games.BloomGuard do
             pos: pos,
             vel: toward,
             swarm: n,
-            bed: {bed, point},
+            target: {target, point},
             speed: state.wave.speed,
             director: self()
           }
@@ -810,26 +838,29 @@ defmodule BoidsExamples.Games.BloomGuard do
         state
         | count: state.count + state.wave.size,
           made: n + 1,
-          swarms: Map.put(state.swarms, n, %{bed: bed, ids: MapSet.new(ids)}),
+          swarms: Map.put(state.swarms, n, %{target: target, ids: MapSet.new(ids)}),
           owner: Enum.reduce(ids, state.owner, &Map.put(&2, &1, n))
       }
 
-      event(state, :swarm, Game.inside(entry, 2.0), 0, bed)
+      event(state, :swarm, Game.inside(entry, 2.0), 0, 0)
     end
 
-    # A point out of a side of the garden, at random.
-    defp entry do
+    # A point over the top of the garden, at random, at most 50 units to a
+    # side of the target: a swarm dives straight or at a slope.
+    defp entry({x, _y}) do
       {width, height} = Game.box()
-
-      case Enum.random([:left, :right, :bottom, :top]) do
-        :left -> {-3.0, 12.0 + :rand.uniform() * (height - 24.0)}
-        :right -> {width + 3.0, 12.0 + :rand.uniform() * (height - 24.0)}
-        :bottom -> {16.0 + :rand.uniform() * (width - 32.0), -3.0}
-        :top -> {16.0 + :rand.uniform() * (width - 32.0), height + 3.0}
-      end
+      {min(max(x + (2 * :rand.uniform() - 1) * 50, 8.0), width - 8.0), height + 3.0}
     end
 
-    defp blooming(state), do: for({left, index} <- Enum.with_index(state.flowers), left > 0, do: index)
+    # The beds and the barrels that stand.
+    defp standing(state) do
+      Enum.filter(Game.targets(), fn
+        {:bed, i} -> Enum.at(state.beds, i)
+        {:barrel, i} -> Enum.at(state.barrels, i)
+      end)
+    end
+
+    defp blooming(state), do: Enum.count(state.beds, & &1)
 
     # A locust left the garden: washed, or fed.
     defp forget(state, id) do
@@ -850,32 +881,51 @@ defmodule BoidsExamples.Games.BloomGuard do
       end
     end
 
-    # A bed lost its last flower. Its swarms go to the nearest bed in
-    # bloom; with no bed in bloom, the game ends and the locusts leave.
-    defp lost(state, index) do
-      from = Enum.at(Game.beds(), index)
-      state = event(state, :bare, from, 0, index)
+    # A swarm reached its target and ate there: all its locusts fly away.
+    # It has no target now.
+    defp feed(state, n) do
+      case state.swarms[n] do
+        %{target: target, ids: ids} = swarm when target != nil ->
+          for id <- ids, do: locust(state, id, :fed)
+          %{state | swarms: Map.put(state.swarms, n, %{swarm | target: nil})}
 
-      case blooming(state) do
-        [] ->
-          for {id, _n} <- state.owner, do: locust(state, id, :full)
-          %{state | state: :over}
+        _ ->
+          state
+      end
+    end
 
-        beds ->
-          next = Enum.min_by(beds, &:boids_vec.dist(from, Enum.at(Game.beds(), &1)))
-          point = Enum.at(Game.beds(), next)
+    # A swarm reached a bed or a barrel that stood. The swarms to it go to
+    # the nearest bed or barrel that stands; with no bed in bloom, the
+    # game ends and the locusts leave.
+    defp lose(state, {kind, i} = target) do
+      {x, _} = Game.point(target)
+      {_half, high} = Game.bounds(target)
 
-          swarms =
-            Map.new(state.swarms, fn
-              {n, %{bed: ^index, ids: ids} = swarm} ->
-                for id <- ids, do: locust(state, id, {:bed, next, point})
-                {n, %{swarm | bed: next}}
+      state =
+        case kind do
+          :bed -> event(%{state | beds: List.replace_at(state.beds, i, false)}, :bare, {x, high}, 0, i)
+          :barrel -> event(%{state | barrels: List.replace_at(state.barrels, i, false)}, :spill, {x, high}, 0, i)
+        end
 
-              other ->
-                other
-            end)
+      if blooming(state) == 0 do
+        for {id, _n} <- state.owner, do: locust(state, id, :fed)
+        %{state | state: :over}
+      else
+        from = Game.point(target)
+        next = Enum.min_by(standing(state), &:boids_vec.dist(from, Game.point(&1)))
+        point = Game.point(next)
 
-          %{state | swarms: swarms}
+        swarms =
+          Map.new(state.swarms, fn
+            {n, %{target: ^target, ids: ids} = swarm} ->
+              for id <- ids, do: locust(state, id, {:target, next, point})
+              {n, %{swarm | target: next}}
+
+            other ->
+              other
+          end)
+
+        %{state | swarms: swarms}
       end
     end
 
@@ -884,39 +934,25 @@ defmodule BoidsExamples.Games.BloomGuard do
     end
 
     # A wave ends when all its swarms came and left the garden. Each bed
-    # in bloom gives points, and grows flowers again.
+    # in bloom gives points.
     defp finish(%{state: :play, plan: 0, swarms: swarms} = state) when map_size(swarms) == 0 do
       blooming = blooming(state)
-      points = Game.points(:bloom) * length(blooming)
+      points = Game.points(:bloom) * blooming
       score = state.score + points
       last = state.number >= length(state.waves)
-
-      flowers =
-        Enum.map(state.flowers, fn
-          0 -> 0
-          left -> min(left + Game.regrow(), Game.flowers())
-        end)
-
-      state = %{
-        state
-        | score: score,
-          best: max(state.best, score),
-          flowers: flowers,
-          state: if(last, do: :won, else: :clear)
-      }
-
+      state = %{state | score: score, best: max(state.best, score), state: if(last, do: :won, else: :clear)}
       {width, height} = Game.box()
-      event(state, :bloom, {width / 2, height / 2}, points, length(blooming))
+      event(state, :bloom, {width / 2, height / 2}, points, blooming)
     end
 
     defp finish(state), do: state
 
     # --- The page ----------------------------------------------------------
 
-    # The last events, for the effects of the page: a swarm that comes (with
-    # its bed), a shower and a large shower (with the radius), a tap with no
-    # water (1 for no large shower), a washed locust (with its points, and
-    # 1 for a chain), a bite (with the flowers left), a bed lost, and the
+    # The last events, for the effects of the page: a swarm that comes, a
+    # shower and a large shower (with the radius), a tap with no water (1
+    # for no large shower), a washed locust (with its points, and 1 for a
+    # chain), a bed lost and a barrel lost (with its number), and the
     # points of the beds in bloom at the end of a wave. Each one has a
     # number, so the page draws it one time.
     defp event(state, kind, {x, y}, points, extra) do
@@ -926,14 +962,15 @@ defmodule BoidsExamples.Games.BloomGuard do
     end
 
     defp show(state) do
-      blooming = length(blooming(state))
-      beds = length(Game.beds())
+      blooming = blooming(state)
+      barrels = Enum.count(state.barrels, & &1)
 
       %{
         r: [
           ["Score", state.score],
           ["Wave", "#{state.number} of #{length(state.waves)}"],
-          ["Beds", "#{blooming} of #{beds}"],
+          ["Beds", "#{blooming} of #{length(state.beds)}"],
+          ["Barrels", "#{barrels} of #{length(state.barrels)}"],
           ["Rain", "#{round(state.water)}%"],
           ["Large", state.storms]
         ],
@@ -943,9 +980,11 @@ defmodule BoidsExamples.Games.BloomGuard do
           waves: length(state.waves),
           score: state.score,
           best: state.best,
-          flowers: state.flowers,
+          beds: state.beds,
+          barrels: state.barrels,
           blooming: blooming,
           water: round(state.water),
+          refill: Float.round(refill(state), 1),
           storms: state.storms,
           size: state.size,
           cost: round(Game.cost(state.size)),
@@ -966,14 +1005,11 @@ defmodule BoidsExamples.Games.BloomGuard do
   @doc "The water of the cloud: the most."
   def water, do: @water
 
-  @doc "The water that comes back in a second."
+  @doc "The water that comes back in a second from the 2 barrels."
   def refill, do: @refill
 
   @doc "The large showers of a game."
   def storms, do: @storms
-
-  @doc "The flowers that a bed in bloom grows again after a wave."
-  def regrow, do: @regrow
 
   # --- The scene ---------------------------------------------------------
 
@@ -1003,16 +1039,21 @@ defmodule BoidsExamples.Games.BloomGuard do
       %{name: "shower", shape: "shower", color: "cool", size: 1.0},
       %{name: "downpour", shape: "shower", color: "cool", size: 1.0},
       %{name: "locust", shape: "locust", color: "leaf", size: 1.5},
-      %{name: "eating", shape: "locust", color: "gold", size: 1.5},
       %{name: "scared", shape: "locust", color: "warm", size: 1.5},
       %{name: "fed", shape: "locust", color: "rock", size: 1.5}
     ]
   end
 
+  # The ground for the page: each bed and each barrel as [x, half width,
+  # height].
   @impl true
   def header(_scene) do
+    {bed_half, bed_high} = @bed
+    {barrel_half, barrel_high} = @barrel
+
     %{
-      beds: for({x, y} <- @beds, do: [x, y, @bed_radius]),
+      beds: for(x <- @beds, do: [x, bed_half, bed_high]),
+      barrels: for(x <- @barrels, do: [x, barrel_half, barrel_high]),
       flowers: @flowers,
       sizes: [@smallest, @largest, @storm],
       bloom: @bloom
@@ -1027,10 +1068,10 @@ defmodule BoidsExamples.Games.BloomGuard do
   def look(_scene, %{group: :rain, data: %{r: r, full: full, storm: storm}}),
     do: {if(full, do: 2, else: 1), 0.0, if(storm, do: -r, else: r)}
 
-  def look(_scene, %{group: :fed, data: %{face: face}}), do: {6, face, 0}
+  def look(_scene, %{group: :fed, data: %{face: face}}), do: {5, face, 0}
 
   def look(_scene, %{group: {:swarm, n}, data: %{mode: mode, face: face}}) do
-    kind = %{drift: 3, gather: 3, eat: 4, flee: 5}[mode]
+    kind = if mode == :flee, do: 4, else: 3
     {kind, face, rem(n, 10)}
   end
 
