@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloom Guard</title>
+<meta name="description" content="A garden game made with boids: roll a rain cloud with a trackball, and guard the flower beds from swarms of locusts.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Bloom Guard</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Swarms of locusts come over the hedge to eat the flower beds of a garden. Guard the beds with a rain cloud. The field is a trackball: flick it, and the cloud glides on and slows down. Tap for a shower under the cloud, and pinch to set the size of the next shower. A shower makes a swarm fly away, and the locusts that it covers leave the garden for good. Each thing is one Erlang process that senses, decides and acts.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A garden with six flower beds and a pond, a rain cloud, and swarms of locusts"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </div>
+  </div>
+  <p class="text-md text-muted" id="help"></p>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="border border-rock bg-wool"></i>Your rain cloud</span>
+    <span><i class="bg-cool"></i>A shower: at its full size, it washes the locusts that it covers</span>
+    <span><i class="border border-rock bg-leaf"></i>A locust of a swarm</span>
+    <span><i class="border border-rock bg-gold"></i>A locust that eats a flower</span>
+    <span><i class="border border-rock bg-warm"></i>A locust that flies away from the rain</span>
+  </div>
+
+  <div class="panel data-[state=clear]:border-gold data-[state=won]:border-gold data-[state=over]:border-warm" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">The first swarm of locusts comes over the hedge.</p>
+    <button class="main" id="go" type="button" hidden>Next wave</button>
+  </div>
+
+  <div class="keys plain items-start" id="keys">
+    <p>On a phone, drag the field to roll the ball, and flick it to spin the ball: the cloud glides on, and a finger on the field catches it. Tap for a shower under the cloud, tap with two fingers for a large shower (3 in a game), and pinch to set the size of the next shower. On a computer, the cloud goes to the mouse with inertia, and the arrow keys push it. A click or Space makes a shower, and a right click, Shift and a click, or B a large shower. The wheel, or - and +, sets the size. A fast drag throws the cloud. A controller: the left stick pushes the cloud, A makes a shower, and B a large shower. A large shower takes more rain and grows slower: the locusts near its edge have time to fly out.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>The cloud is a trackball</h3>
+      <p>The rain cloud is a boid with a rule of its own: a function that gives it the velocity of a virtual ball in one step. A drag rolls the ball, and a flick spins it. The ball keeps its spin and slows down with friction, so the cloud glides on. On a computer, the cloud is a mass on a spring to the mouse.</p>
+    </div>
+    <div>
+      <h3>A swarm drifts to a bed</h3>
+      <p>Each locust has the rule <code>arrive</code> with the middle of its bed as the target, <code>cohesion</code> with the locusts of its swarm, <code>separation</code> from all the locusts, and a little <code>wander</code>. The group of a locust is its swarm, so <code>cohesion</code> keeps each swarm apart from the others.</p>
+    </div>
+    <div>
+      <h3>A shower scares a swarm</h3>
+      <p>At its start, a shower tells the locusts near it. They change their rules to <code>flee</code> from the middle of the shower, with <code>separation</code> and a weak <code>cohesion</code>, and they fly fast for 1.3 seconds.</p>
+    </div>
+    <div>
+      <h3>The swarm gathers again</h3>
+      <p>Then a strong <code>cohesion</code> and a weak <code>arrive</code> bring the scattered locusts together, and the swarm comes back to its bed. A second shower on its way makes a chain: a locust that it washes gives two times more points.</p>
+    </div>
+    <div>
+      <h3>A shower that covers a locust</h3>
+      <p>A shower is a boid that stays at its place and grows. From its full size, it reads its neighbors at each step, and washes each locust that it covers fully. A larger shower takes more rain, and grows slower.</p>
+    </div>
+    <div>
+      <h3>The beds and the points</h3>
+      <p>A locust on a bed eats one flower after 2 seconds, and then leaves the garden. A bed with no flower is lost, and its swarms go to the nearest bed in bloom. A washed locust gives 10 points, and each bed in bloom at the end of a wave 100. The game ends when all the beds are lost.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/bloom_guard/bloom_guard.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The last data of the server for the page (the state of the game, the
+  // flowers of the beds and the last events), the header of the scene
+  // (the beds), the number of the last event that the page drew (-1
+  // before the first moment of a scene), and the effects that the page
+  // draws now.
+  var more = null;
+  var head = null;
+  var seen = -1;
+  var effects = [];
+  // The radius of the next shower (a pinch, the wheel, - and +), and the
+  // time of its last change.
+  var size = 8;
+  var sized = -10000;
+  // The drag of a finger now: its number and its way since its start.
+  var drags = 0;
+  var drag = null;
+  // The point of the mouse at a throw: the cloud does not go to the mouse
+  // until the mouse moves.
+  var thrown = null;
+
+  // The color of the flowers of each bed, and of each kind of locust.
+  var PETALS = ["warm", "gold", "plum", "cool", "gold", "warm"];
+  var LOCUSTS = {locust: "leaf", eating: "gold", scared: "warm", fed: "rock"};
+  // The puffs of the cloud: x, y and radius, as parts of its size.
+  var PUFFS = [[-0.62, 0.12, 0.4], [-0.25, -0.22, 0.5], [0.25, -0.18, 0.5], [0.66, 0.08, 0.38], [0.2, 0.25, 0.46], [-0.25, 0.28, 0.42]];
+
+  function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+  function round(value, step) { return Math.round(value / step) / Math.round(1 / step); }
+  // A number from 0 to 1 for a seed.
+  function seeded(n) { var x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+  function show(x) {
+    more = x;
+    var go = el("go"), text, points = head ? head.bloom : 100;
+    el("panel").setAttribute("data-state", x.state);
+    if (x.state === "play") {
+      text = "Wave " + x.wave + " of " + x.waves + ". Swarms of locusts come over the hedge to the flower beds. Roll the cloud over a swarm, and drop a shower on it.";
+    } else if (x.state === "clear") {
+      text = "Wave " + x.wave + " is over: " + plural(x.blooming, "bed", "beds") + " in bloom give " + x.blooming * points + " points, and grow some flowers again. The next wave has more swarms.";
+    } else if (x.state === "won") {
+      text = "All " + x.waves + " waves are over, with " + plural(x.blooming, "bed", "beds") + " in bloom. The garden is safe, with " + x.score + " points. You win!";
+    } else {
+      text = "The locusts ate the last flowers in wave " + x.wave + ". Your score is " + x.score + ".";
+    }
+    if (el("message").textContent !== text) { el("message").textContent = text; }
+    go.hidden = x.state === "play";
+    go.textContent = x.state === "clear" ? "Next wave" : "Play again";
+
+    // The new events. The events of the first moment are old: the page
+    // does not draw them.
+    var now = performance.now();
+    x.events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen) { return; }
+      if (seen >= 0) { effects.push({kind: e[1], x: e[2], y: e[3], points: e[4], extra: e[5], at: now, turn: Math.random() * 6.283}); }
+      seen = e[0];
+    });
+    if (seen < 0) { seen = 0; }
+  }
+
+  // The pixels of the screen for one unit of the world, with no growth
+  // of the animals on a phone.
+  function unit(s, boid) { return s / boid.kind.size / (scene.view().boost || 1); }
+
+  // A text over the field, upright on a phone, that goes up and fades.
+  function label(ctx, view, x, y, text, color, alpha, px, rise) {
+    view.upright(x, y, function () {
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.font = "600 " + Math.round(px) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.7)"; ctx.strokeText(text, 0, -rise);
+      ctx.fillStyle = color; ctx.fillText(text, 0, -rise);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(r, 0.1), 0, 2 * Math.PI); }
+
+  function loop(ctx, x, y, r, color, alpha, width) {
+    ctx.globalAlpha = Math.max(0, alpha); ctx.strokeStyle = color; ctx.lineWidth = width;
+    circle(ctx, x, y, r); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // A flower seen from above: five petals around a gold middle, which
+  // sway a little.
+  function flower(ctx, x, y, u, petal, c, now, seed) {
+    var sway = Math.sin(now * 0.0015 + seed) * 0.12 + seed;
+    ctx.fillStyle = c.leaf;
+    ctx.beginPath(); ctx.ellipse(x + u * 0.5, y + u * 0.35, u * 0.5, u * 0.22, 0.6 + seed, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = petal;
+    for (var k = 0; k < 5; k++) {
+      var a = sway + k * 1.2566;
+      circle(ctx, x + Math.cos(a) * u * 0.5, y + Math.sin(a) * u * 0.5, u * 0.4); ctx.fill();
+    }
+    ctx.fillStyle = c.gold; circle(ctx, x, y, u * 0.28); ctx.fill();
+  }
+
+  // A bed: soil in a ring of stones, with its flowers from the middle
+  // out. A flower that a locust ate leaves a stem.
+  function bed(ctx, one, n, u, height, c, now) {
+    var x = one[0] * u, y = (height - one[1]) * u, r = one[2] * u;
+    var all = head ? head.flowers : 12, left = more ? more.flowers[n] : all;
+    ctx.fillStyle = c.fur; ctx.globalAlpha = left > 0 ? 0.3 : 0.45;
+    circle(ctx, x, y, r); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = c.rock;
+    for (var k = 0; k < 22; k++) {
+      var a = k / 22 * 2 * Math.PI;
+      circle(ctx, x + Math.cos(a) * r, y + Math.sin(a) * r, u * (0.5 + 0.15 * seeded(k + n * 31))); ctx.fill();
+    }
+    for (var f = 0; f < all; f++) {
+      var d = r * 0.78 * Math.sqrt((f + 0.5) / all), b = f * 2.39996 + n;
+      var fx = x + Math.cos(b) * d, fy = y + Math.sin(b) * d;
+      if (f < left) {
+        flower(ctx, fx, fy, u, c[PETALS[n % PETALS.length]], c, now, f + n * 13);
+      } else {
+        ctx.strokeStyle = c.fur; ctx.lineWidth = Math.max(1, u * 0.2); ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(fx - u * 0.3, fy + u * 0.2); ctx.lineTo(fx + u * 0.3, fy - u * 0.2); ctx.stroke();
+      }
+    }
+  }
+
+  // The garden, under the boids: the lawn, the hedge, the paths, the
+  // pond, the beds, the shadow of the cloud and the ring of the next
+  // shower.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    var u = scale, w = 160 * u, h = height * u;
+    ctx.fillStyle = c.grass; ctx.fillRect(0, 0, w, h);
+    // The stripes of a mower.
+    ctx.fillStyle = c.leaf; ctx.globalAlpha = 0.06;
+    for (var i = 0; i < 16; i += 2) { ctx.fillRect(i * 10 * u, 0, 10 * u, h); }
+    ctx.globalAlpha = 1;
+    var beds = head ? head.beds : [];
+    // The gravel paths from the pond to each bed.
+    ctx.strokeStyle = c.sand; ctx.lineWidth = 2.4 * u; ctx.lineCap = "round";
+    beds.forEach(function (one) {
+      ctx.beginPath(); ctx.moveTo(80 * u, (height - 45) * u); ctx.lineTo(one[0] * u, (height - one[1]) * u); ctx.stroke();
+    });
+    // The pond in the middle, with a lily pad.
+    ctx.fillStyle = c.water; ctx.beginPath(); ctx.ellipse(80 * u, (height - 45) * u, 7 * u, 5 * u, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.rock; ctx.lineWidth = u * 0.6; ctx.stroke();
+    ctx.fillStyle = c.leaf;
+    ctx.beginPath(); ctx.moveTo(78 * u, (height - 46) * u); ctx.arc(78 * u, (height - 46) * u, 1.4 * u, 0.4, 2 * Math.PI - 0.2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = c.cool; ctx.globalAlpha = 0.35; ctx.lineWidth = u * 0.2;
+    var wave = (now / 2400) % 1;
+    circle(ctx, 82.5 * u, (height - 43.5) * u, u * (0.5 + 2.5 * wave)); ctx.stroke();
+    ctx.globalAlpha = 1;
+    beds.forEach(function (one, n) { bed(ctx, one, n, u, height, c, now); });
+    // The hedge at the sides of the garden.
+    ctx.fillStyle = c.leaf; ctx.globalAlpha = 0.75;
+    for (var k = 0; k <= 160; k += 2.5) {
+      circle(ctx, k * u, 0, u * (1.6 + 0.5 * seeded(k))); ctx.fill();
+      circle(ctx, k * u, h, u * (1.6 + 0.5 * seeded(k + 99))); ctx.fill();
+    }
+    for (var m = 0; m <= height; m += 2.5) {
+      circle(ctx, 0, m * u, u * (1.6 + 0.5 * seeded(m + 7))); ctx.fill();
+      circle(ctx, w, m * u, u * (1.6 + 0.5 * seeded(m + 51))); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // The shadow of the cloud, and the place and the size of the next
+    // shower: a ring of dashes, gray when the cloud has too little rain.
+    var cloud = scene.where("cloud")[0];
+    if (cloud) {
+      var cx = cloud.x * u, cy = (height - cloud.y) * u;
+      view.upright(cx, cy, function () {
+        ctx.fillStyle = c.shade; ctx.beginPath(); ctx.ellipse(u * 1.2, u * 1.6, u * 5.5, u * 3.6, 0, 0, 2 * Math.PI); ctx.fill();
+      });
+      var dry = more && more.water < more.cost, fresh = now - sized < 1200;
+      ctx.setLineDash([u * 1.2, u * 0.9]);
+      loop(ctx, cx, cy, size * u, dry ? c.rock : c.cool, fresh ? 0.95 : 0.55, u * (fresh ? 0.4 : 0.25));
+      ctx.setLineDash([]);
+      if (fresh) { label(ctx, view, cx, cy - (size + 2) * u, "Size " + round(size, 0.5), c.cool, 1.3 - (now - sized) / 1000, u * 2.4, 0); }
+    }
+  }
+
+  // A shower: a disk of rain with drops that open as small rings. Its size
+  // is its radius now (negative for a large shower). Its rim is a line of
+  // dashes while it grows, and a full line at its full size.
+  function drawShower(ctx, boid, s, c, now) {
+    var u = unit(s, boid), r = Math.abs(boid.size) * u, full = boid.kind.name === "downpour", large = boid.size < 0;
+    if (r < u * 0.3) { return; }
+    ctx.fillStyle = large ? c.plum : c.cool; ctx.globalAlpha = full ? 0.22 : 0.1;
+    circle(ctx, 0, 0, r); ctx.fill();
+    ctx.globalAlpha = full ? 0.8 : 0.55; ctx.strokeStyle = large ? c.plum : c.cool; ctx.lineWidth = u * (full ? 0.4 : 0.25);
+    if (!full) { ctx.setLineDash([u * 1.1, u * 0.8]); }
+    circle(ctx, 0, 0, r); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = c.cool; ctx.lineWidth = Math.max(1, u * 0.14);
+    var count = Math.round(Math.abs(boid.size) * 2.6);
+    for (var i = 0; i < count; i++) {
+      var phase = now / 650 + i * 0.37, t = phase % 1, cycle = Math.floor(phase), seed = i * 7.31 + cycle * 3.17 + boid.number;
+      var a = seeded(seed) * 2 * Math.PI, d = Math.sqrt(seeded(seed + 1.7)) * r * 0.94;
+      ctx.globalAlpha = (1 - t) * (full ? 0.7 : 0.45);
+      circle(ctx, Math.cos(a) * d, Math.sin(a) * d, u * (0.15 + 0.7 * t)); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A locust seen from above, with its head to its way: long hind legs,
+  // a body of three parts, and wings that beat in a flight. On a bed its
+  // wings are folded, and it eats.
+  function drawLocust(ctx, boid, s, c, now) {
+    var name = boid.kind.name, fill = c[LOCUSTS[name]] || c.leaf;
+    var p = (boid.number % 97) / 97 * 2 * Math.PI, eating = name === "eating";
+    ctx.fillStyle = c.shade; ctx.beginPath(); ctx.ellipse(s * 0.12, s * 0.22, s * 0.75, s * 0.28, -boid.angle, 0, 2 * Math.PI); ctx.fill();
+    ctx.rotate(-boid.angle);
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07); ctx.lineCap = "round";
+    var kick = eating ? Math.sin(now * 0.02 + p) * 0.06 : 0;
+    [-1, 1].forEach(function (side) {
+      ctx.beginPath(); ctx.moveTo(s * 0.05, side * s * 0.12); ctx.lineTo(-s * 0.22, side * s * (0.4 + kick)); ctx.lineTo(-s * 0.8, side * s * 0.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.25, side * s * 0.1); ctx.lineTo(s * 0.42, side * s * 0.28); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.6, side * s * 0.05); ctx.lineTo(s * 0.92, side * s * 0.24); ctx.stroke();
+    });
+    if (!eating) {
+      var beat = 0.55 + 0.45 * Math.sin(now * (name === "scared" ? 0.09 : 0.05) + p);
+      ctx.fillStyle = c.wool; ctx.globalAlpha = 0.55;
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.ellipse(-s * 0.15, side * s * 0.32 * beat, s * 0.5, s * 0.16, side * (0.35 + 0.3 * beat), 0, 2 * Math.PI); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = fill;
+    ctx.beginPath(); ctx.ellipse(-s * 0.3, 0, s * 0.52, s * 0.16, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(s * 0.2, 0, s * 0.22, s * 0.18, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    circle(ctx, s * 0.5, 0, s * 0.14); ctx.fill(); ctx.stroke();
+    if (eating) {
+      ctx.fillStyle = c.edge; ctx.globalAlpha = 0.4;
+      ctx.beginPath(); ctx.ellipse(-s * 0.28, 0, s * 0.5, s * 0.09, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = c.ink;
+    circle(ctx, s * 0.55, -s * 0.08, s * 0.045); ctx.fill();
+    circle(ctx, s * 0.55, s * 0.08, s * 0.045); ctx.fill();
+  }
+
+  // The rain cloud, over all: puffs with an outline, a dark side, and a
+  // gray tint that is darker with more rain in the cloud. The page draws
+  // it on a canvas of its own, and puts that canvas on the field with a
+  // part of its light: the locusts under the cloud show.
+  var puffs = null, puffsKey = "";
+  function cloudImage(s, c, rain) {
+    var key = Math.round(s) + "|" + c.wool + "|" + c.rock + "|" + c.edge + "|" + Math.round(rain * 10);
+    if (key === puffsKey) { return puffs; }
+    puffsKey = key;
+    puffs = puffs || document.createElement("canvas");
+    puffs.width = puffs.height = Math.ceil(s * 2.4);
+    var g = puffs.getContext("2d"), o = s * 1.2;
+    g.clearRect(0, 0, puffs.width, puffs.height);
+    g.strokeStyle = c.edge; g.lineWidth = Math.max(2, s * 0.06);
+    PUFFS.forEach(function (q) { g.beginPath(); g.arc(o + q[0] * s, o + q[1] * s, q[2] * s, 0, 2 * Math.PI); g.stroke(); });
+    g.fillStyle = c.rock;
+    PUFFS.forEach(function (q) { g.beginPath(); g.arc(o + q[0] * s, o + q[1] * s, q[2] * s, 0, 2 * Math.PI); g.fill(); });
+    g.fillStyle = c.wool;
+    PUFFS.forEach(function (q) { g.beginPath(); g.arc(o + q[0] * s - s * 0.05, o + q[1] * s - s * 0.08, q[2] * s * 0.9, 0, 2 * Math.PI); g.fill(); });
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = c.rock; g.globalAlpha = 0.05 + 0.3 * rain;
+    g.fillRect(0, 0, puffs.width, puffs.height);
+    return puffs;
+  }
+
+  function drawCloud(ctx, x, y, u, c, now, view) {
+    var rain = more ? clamp(more.water / 100, 0, 1) : 1, s = 6.5 * u * (scene.view().boost || 1);
+    var image = cloudImage(s, c, rain), bob = Math.sin(now * 0.002) * u * 0.25;
+    view.upright(x, y, function () {
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(image, -image.width / 2, -image.height / 2 + bob);
+      ctx.globalAlpha = 1;
+      // The point under the middle of the cloud, where the rain falls.
+      ctx.fillStyle = c.cool; circle(ctx, 0, 0, Math.max(2, u * 0.35)); ctx.fill();
+    });
+  }
+
+  // The effects of the events, and the cloud over all.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    var u = scale;
+    effects = effects.filter(function (e) { return now - e.at < 1600; });
+    effects.forEach(function (e) {
+      var t = Math.max(0, now - e.at), k = Math.min(1, t / 900), x = e.x * u, y = (height - e.y) * u;
+      if (e.kind === "washed") {
+        for (var i = 0; i < 3; i++) { loop(ctx, x, y, u * (0.8 + 4 * Math.max(0, k - i * 0.15)), c.cool, 0.8 * (1 - k), u * 0.25); }
+        ctx.fillStyle = c.cool;
+        for (var d = 0; d < 6; d++) {
+          var a = e.turn + d * 1.047, far = u * (1 + 4 * k);
+          ctx.globalAlpha = 1 - k; circle(ctx, x + Math.cos(a) * far, y + Math.sin(a) * far, u * 0.3); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        var chain = e.extra === 1;
+        label(ctx, view, x, y, chain ? "Chain +" + e.points : "+" + e.points, chain ? c.warm : c.cool, 1.5 - t / 1000, u * (chain ? 2.8 : 2.3), u * 3 * t / 1600);
+      } else if (e.kind === "bite") {
+        ctx.fillStyle = c.warm;
+        for (var b = 0; b < 5; b++) {
+          var ab = e.turn + b * 1.2566, fb = u * (2 + 5 * k);
+          ctx.globalAlpha = 1 - k;
+          ctx.beginPath(); ctx.ellipse(x + Math.cos(ab) * fb, y + Math.sin(ab) * fb, u * 0.45, u * 0.25, ab + t * 0.004, 0, 2 * Math.PI); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      } else if (e.kind === "bare") {
+        loop(ctx, x, y, u * (7 + 6 * k), c.warm, 1 - k, u * 0.5);
+        label(ctx, view, x, y, "Bed lost", c.warm, 1.6 - t / 1000, u * 2.8, u * 2 * t / 1600);
+      } else if (e.kind === "rain" || e.kind === "storm") {
+        loop(ctx, x, y, u * (1 + 3 * k), e.kind === "storm" ? c.plum : c.cool, 1 - k, u * 0.35);
+        if (e.kind === "storm") { label(ctx, view, x, y, "Large shower", c.plum, 1.4 - t / 1000, u * 2.6, u * 8); }
+      } else if (e.kind === "dry") {
+        label(ctx, view, x, y, e.extra === 1 ? "No large shower left" : "Too little rain", c.rock, 1.4 - t / 1000, u * 2.3, u * 7);
+      } else if (e.kind === "swarm") {
+        loop(ctx, x, y, u * (2 + 6 * k), c.warm, 1 - k, u * 0.4);
+        label(ctx, view, x, y, "Swarm", c.warm, 1.5 - t / 1000, u * 2.4, 0);
+      } else if (e.kind === "bloom" && e.points > 0) {
+        label(ctx, view, x, y, plural(e.extra, "bed", "beds") + " in bloom +" + e.points, c.gold, 1.6 - t / 1000, u * 3.2, u * 3 * t / 1600);
+      }
+    });
+    var cloud = scene.where("cloud")[0];
+    if (cloud) { drawCloud(ctx, cloud.x * u, (height - cloud.y) * u, u, c, now, view); }
+  }
+
+  var scene = Boids.scene({
+    name: "bloom-guard", message: el("message"),
+    keys: {
+      into: el("keys"),
+      actions: [
+        {label: "Shower", send: {rain: true}, codes: ["Space"], phone: false},
+        {label: "Large shower", send: {storm: true}, codes: ["KeyB"], phone: false}
+      ],
+      mirror: [el("go")]
+    },
+    sense: {
+      use: {
+        tilt: "move the cloud", drag: false, flick: "spin the ball, and the cloud glides on",
+        tap: ["a shower under the cloud", "a large shower"], pinch: "the size of the next shower"
+      },
+      // The arrows, the mouse and a controller move the cloud, and not the
+      // motion of the phone.
+      motion: false,
+      help: el("help"),
+      on: {
+        // A finger rolls the ball: the page sends its way since the start
+        // of the drag. On a computer, the cloud goes to the mouse.
+        drag: function (d) {
+          if (scene.sense.device !== "phone") { return; }
+          if (d.phase === "start") { drags += 1; drag = {n: drags, x: 0, y: 0}; }
+          if (!drag) { return; }
+          drag.x += d.change[0]; drag.y += d.change[1];
+          if (d.phase === "end") { scene.sense.post({roll: [round(drag.x, 0.1), round(drag.y, 0.1), drag.n]}); drag = null; }
+        },
+        // A flick spins the ball, and on a computer throws the cloud.
+        flick: function (f) {
+          scene.sense.post({fling: [Math.round(f.velocity[0]), Math.round(f.velocity[1])]});
+          if (scene.sense.device === "computer" && scene.sense.pointer) { thrown = scene.sense.pointer.slice(); }
+        },
+        tap: function (t) { scene.sense.post(t.count >= 2 ? {storm: true} : {rain: round(size, 0.5)}); },
+        pinch: function (p) { size = clamp(size * p.change, head ? head.sizes[0] : 5, head ? head.sizes[1] : 14); sized = performance.now(); }
+      },
+      // The keys and a stick push the cloud; the mouse gives it a place;
+      // a finger that drags gives its way.
+      send: function (sense) {
+        var out = {size: round(size, 0.5)}, from = sense.tilt.from;
+        if (from === "keys" || from === "stick") {
+          out.push = [round(sense.tilt.x, 0.05), round(sense.tilt.y, 0.05)];
+        } else if (sense.device === "computer" && sense.pointer) {
+          if (thrown && Math.abs(sense.pointer[0] - thrown[0]) + Math.abs(sense.pointer[1] - thrown[1]) > 1) { thrown = null; }
+          if (!thrown) { out.to = [round(sense.pointer[0], 0.5), round(sense.pointer[1], 0.5)]; }
+        }
+        if (drag) { out.roll = [round(drag.x, 0.1), round(drag.y, 0.1), drag.n]; }
+        return out;
+      }
+    },
+    shapes: {raincloud: function () {}, shower: drawShower, locust: drawLocust}, beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function (header) { head = header; more = null; seen = -1; effects = []; size = 8; drag = null; thrown = null; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+</script>
+</body>
+</html>
