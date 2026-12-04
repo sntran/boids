@@ -1316,13 +1316,14 @@ the permission there on an iPhone yet.
   - **The work of the scene** on the settings of Workers
     (`BOIDS_TICK=100`, one scheduler, a moment for the page at each
     tick) for 10 seconds: the last wave with no player, after 14 seconds
-    (45 to 51 boids), 3.5 to 3.9 million reductions and 16 KB/s of
-    moments in 3 runs, about 75,000 for each boid, as Ark Arena. With
-    the bot, which washes the swarms early: the first wave 0.50 to 0.73
-    million (11 to 13 boids), and the last wave 1.96 to 2.67 million (33
-    to 42 boids). Rock Patrol, measured in the same way, does 1.13
-    million. A search of the neighbors at one step of 3 in place of 2
-    gave 3.1 to 3.6 million: no clear gain.
+    (45 to 51 boids), 3.3 to 3.9 million reductions and 16 to 17 KB/s
+    of moments in 6 runs, about 72,000 for each boid, as Ark Arena. With
+    the bot, which washes the swarms early: the first wave 0.58 to 1.11
+    million (14 or 15 boids), and the last wave 2.62 to 3.15 million (38
+    to 44 boids), in 3 runs each. Rock Patrol, measured in the same way,
+    did 1.13 and 1.88 million. A search of the neighbors at one step of
+    3 in place of 2 gave 3.1 to 3.6 million in the last wave with no
+    player: no clear gain.
 - Flock Wall is the example for the tilt and the gestures of a phone
   (see [Gestures and motion](#gestures-and-motion)), and for a formation
   that keeps its shape when it loses boids:
