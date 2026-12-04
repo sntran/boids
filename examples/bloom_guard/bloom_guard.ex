@@ -324,6 +324,9 @@ defmodule BoidsExamples.Games.BloomGuard do
     @force 40.0
     @flee_force 18.0
     @gather_speed 8.0
+    # A locust sees 10 units, and 20 while its swarm gathers again.
+    @sight 10.0
+    @gather_sight 20.0
     @fed_speed 9.0
     # The seconds of a flight from a shower, of a gathering, and on a bed
     # for one flower.
@@ -343,7 +346,7 @@ defmodule BoidsExamples.Games.BloomGuard do
     def rules(mode, bed) when mode in [:drift, :eat] do
       [
         {:arrive, 2.5, %{target: bed, slow_radius: 6.0}},
-        {:cohesion, 0.8, %{radius: 14.0}},
+        {:cohesion, 0.8, %{radius: 10.0}},
         {:separation, 1.6, %{radius: 2.6}},
         {:wander, 1.2, %{radius: 2.0, jitter: 3.0}}
       ]
@@ -359,9 +362,9 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     def rules(:gather, bed) do
       [
-        {:cohesion, 2.0, %{radius: 24.0}},
+        {:cohesion, 1.2, %{radius: 20.0}},
         {:arrive, 0.6, %{target: bed, slow_radius: 6.0}},
-        {:separation, 1.5, %{radius: 2.6}},
+        {:separation, 2.5, %{radius: 2.6}},
         {:wander, 0.4}
       ]
     end
@@ -389,7 +392,7 @@ defmodule BoidsExamples.Games.BloomGuard do
          pos: pos,
          vel: Map.get(args, :vel, {0.0, 0.0}),
          group: {:swarm, swarm},
-         perception: 10.0,
+         perception: @sight,
          search: 2,
          max_speed: speed,
          max_force: @force,
@@ -478,7 +481,9 @@ defmodule BoidsExamples.Games.BloomGuard do
 
       group = if mode == :fed, do: :fed, else: {:swarm, state.swarm}
       force = if mode == :flee, do: @flee_force, else: @force
-      boid = :boids_boid.update(boid, %{rules: rules(mode, argument), max_speed: speed, max_force: force, group: group})
+      sight = if mode == :gather, do: @gather_sight, else: @sight
+      changes = %{rules: rules(mode, argument), max_speed: speed, max_force: force, group: group, perception: sight}
+      boid = :boids_boid.update(boid, changes)
       by = if mode in [:flee, :gather], do: state.by, else: []
       %{boid | data: %{data | mode: mode}, state: %{state | since: 0.0, by: by}}
     end

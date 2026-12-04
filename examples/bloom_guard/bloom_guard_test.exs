@@ -325,7 +325,8 @@ defmodule BoidsExamples.Games.BloomGuardTest do
   test "flee: a shower scares the swarm near it, and the swarm gathers again and comes back to its bed" do
     world = world()
     bed = {40.0, 45.0}
-    swarm(world, 7, {44.0, 45.0}, bed)
+    # Hungry locusts: they do not leave after a flower.
+    swarm(world, 7, {44.0, 45.0}, bed, %{hunger: 100})
     Process.sleep(1500)
     rows = fn -> for %{group: {:swarm, _}} = row <- :boids.snapshot(world), do: row end
     near = center(Enum.map(rows.(), & &1.pos))
