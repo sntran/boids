@@ -197,9 +197,6 @@ defmodule BoidsExamples.Games.BloomGuard do
     @edge 3.0
     @bounce 0.6
 
-    @doc "The fastest cloud, the friction of the ball, and the gains of a drag and of a flick."
-    def physics, do: %{top: @top, friction: @friction, roll: @roll, fling: @fling, push: @push, push_top: @push_top}
-
     @impl true
     def init(args) do
       {width, height} = Game.box()
@@ -306,8 +303,9 @@ defmodule BoidsExamples.Games.BloomGuard do
       the director `bite`), and then it is `fed`.
     - `flee`: a shower scared it (`{scare, Point, Radius, Shower}`). It
       flies away from the middle of the shower, for 1.3 seconds.
-    - `gather`: the swarm gathers again (a strong `cohesion`), and comes
-      back to its bed. After 1.8 seconds it drifts again.
+    - `gather`: the swarm gathers again (`cohesion`, and it sees
+      farther), and comes back to its bed. After 1.8 seconds it drifts
+      again.
     - `fed`: it ate. It flies away from its bed, out of the garden, and
       stops (its group is `fed`: no shower scares it).
 
@@ -333,9 +331,6 @@ defmodule BoidsExamples.Games.BloomGuard do
     @flight 1.3
     @gathering 1.8
     @bite 2.0
-
-    @doc "The seconds of a flight from a shower, of a gathering, and on a bed for one flower."
-    def times, do: %{flight: @flight, gathering: @gathering, bite: @bite}
 
     @doc """
     The rules of a locust in a mode, with their weights (`combine =>
@@ -507,9 +502,6 @@ defmodule BoidsExamples.Games.BloomGuard do
     @linger 1.4
     @scare 6.0
     @body 0.9
-
-    @doc "The seconds of a shower at its full size, the distance past its radius of its scare, and the half size of a locust."
-    def sizes, do: %{linger: @linger, scare: @scare, body: @body}
 
     @impl true
     def init(%{id: id, pos: pos, radius: radius} = args) do
