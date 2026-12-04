@@ -14,7 +14,7 @@ defmodule BoidsExamples.SafeHouseTest do
 
     pid =
       spawn(fn ->
-        send(test, {:scene, Scene.start(House, Map.merge(%{town: :classic}, options))})
+        send(test, {:scene, Scene.start(House, options)})
         Process.sleep(:infinity)
       end)
 
@@ -23,12 +23,11 @@ defmodule BoidsExamples.SafeHouseTest do
     scene
   end
 
-  # Wait until the function gives a true value, for 10 seconds at most
-  # (200 tries).
+  # Wait until the function gives a true value, for 10 seconds at most.
   defp wait(fun, what, tries \\ 200) do
     case fun.() do
       value when value in [false, nil] ->
-        if tries == 0, do: flunk("No #{what} in time.")
+        if tries == 0, do: flunk("No #{what} in 10 seconds.")
         Process.sleep(50)
         wait(fun, what, tries - 1)
 
@@ -103,7 +102,7 @@ defmodule BoidsExamples.SafeHouseTest do
     assert House.safe?(runner(scene).pos)
 
     status = status(scene)
-    assert [["Saved", "0 of 16"], ["Herd", 0], ["Hiding", 16], ["Lost", 0], ["Lures", 2], ["Dawn", _]] = status.r
+    assert [["Saved", "0 of 16"], ["Herd", 0], ["Hiding", 16], ["Lost", 0], ["Dawn", _]] = status.r
     assert status.x.phase == :night
 
     # A moment and the header are JSON for the page.
@@ -300,43 +299,6 @@ defmodule BoidsExamples.SafeHouseTest do
     assert status(scene).x.lost == 0
   end
 
-  test "a lure: the next tap throws a can, and the zombies that hear it go there" do
-    scene = run(%{survivors_at: [{:north, {72.0, 78.0}}], zombies: [{100.0, 57.0}], every: 1000, runner: {50.0, 57.0}})
-    assert status(scene).x.lures == 2
-    Director.input(scene.director, %{"aim" => true})
-    wait(fn -> status(scene).x.aim end, "aim")
-    Director.input(scene.director, %{"to" => [80, 57]})
-    x = wait(fn -> status(scene).x.cans != [] && status(scene).x end, "lure")
-    assert x.lures == 1 and x.aim == false and x.to == nil
-    assert [[cx, cy, true]] = x.cans
-    assert :boids_vec.dist({cx, cy}, {80.0, 57.0}) < 1
-
-    [zombie] =
-      wait(
-        fn -> match?([%{data: %{mode: :noise}}], group(scene, :horde)) && group(scene, :horde) end,
-        "zombie at the lure"
-      )
-
-    assert :boids_vec.dist(zombie.data.target, {80.0, 57.0}) < 1
-
-    # A throw goes 40 units from the runner at most.
-    Director.input(scene.director, %{"aim" => true})
-    Director.input(scene.director, %{"to" => [150, 57]})
-    wait(fn -> status(scene).x.lures == 0 end, "second lure")
-    [_, [fx, fy, _]] = status(scene).x.cans
-    assert :boids_vec.dist({fx, fy}, {90.0, 57.0}) < 3
-
-    # With no can left, Lure does nothing.
-    Director.input(scene.director, %{"aim" => true})
-    Process.sleep(100)
-    assert status(scene).x.aim == false
-
-    # The runner walks over the first can, and picks it up.
-    Director.input(scene.director, %{"to" => [cx, cy]})
-    wait(fn -> status(scene).x.lures == 1 end, "can picked up", 400)
-    assert [[^fx, ^fy, _]] = status(scene).x.cans
-  end
-
   test "the ring of noise: none when the runner stands, small when it walks, big when it runs" do
     scene = run(Map.merge(@quiet, %{survivors_at: [{:north, {72.0, 78.0}}], runner: {50.0, 57.0}}))
     wait(fn -> status(scene).x.noise == 0 end, "quiet")
@@ -354,66 +316,21 @@ defmodule BoidsExamples.SafeHouseTest do
     assert Director.loudness(6.5) < Director.loudness(8.0)
   end
 
-  test "the survivors that follow make noise with their steps, and a survivor that waits makes almost none" do
+  test "the survivors that follow make noise with their steps" do
     scene = run(Map.merge(@quiet, %{survivors_at: for(_ <- 1..3, do: {:north, {72.0, 75.0}}), runner: {72.0, 71.0}}))
     wait(fn -> status(scene).x.herd == 3 end, "herd")
     Director.input(scene.director, %{"to" => [100, 55]})
     wait(fn -> Enum.any?(status(scene).x.sounds, fn [_, _, r] -> r >= 5 end) end, "steps of the herd")
     wait(fn -> status(scene).x.to == nil end, "runner in the street")
-
-    # Stay: the herd waits at its place, and is quiet.
-    Director.input(scene.director, %{"stay" => true})
-    wait(fn -> Enum.all?(group(scene, :herd), &(&1.data.mode == :wait)) end, "herd that waits")
-    assert status(scene).x.stays == 1
-    wait(fn -> Enum.all?(status(scene).x.sounds, fn [_, _, r] -> r < 3 end) end, "quiet herd")
   end
 
-  test "Stay: the herd waits, and follows again when the runner goes away and comes back to touch it" do
-    scene = run(Map.merge(@quiet, %{survivors_at: for(_ <- 1..3, do: {:north, {72.0, 75.0}}), runner: {72.0, 71.0}}))
-    wait(fn -> status(scene).x.herd == 3 end, "herd")
-    Director.input(scene.director, %{"to" => [100, 55]})
-    wait(fn -> status(scene).x.to != nil end, "walk")
-    wait(fn -> status(scene).x.to == nil end, "runner in the street")
-    Director.input(scene.director, %{"stay" => true})
-    wait(fn -> Enum.all?(group(scene, :herd), &(&1.data.mode == :wait)) end, "herd that waits")
-    Process.sleep(1000)
-    {hx, hy} = hd(group(scene, :herd)).pos
-
-    # The runner goes away: the herd stays.
-    Director.input(scene.director, %{"to" => [100, 80]})
-    wait(fn -> status(scene).x.to != nil end, "walk away")
-    wait(fn -> status(scene).x.to == nil end, "runner away", 400)
-    assert Enum.all?(group(scene, :herd), &(&1.data.mode == :wait and :boids_vec.dist(&1.pos, {hx, hy}) < 8))
-
-    # The runner comes back and touches the herd.
-    Director.input(scene.director, %{"to" => [hx, hy]})
-    wait(fn -> Enum.all?(group(scene, :herd), &(&1.data.mode == :follow)) end, "herd that follows again", 400)
-  end
-
-  test "Stay in a house: the herd hides there, and no zombie sees it" do
-    scene = run(Map.merge(@quiet, %{survivors_at: for(_ <- 1..3, do: {:north, {72.0, 75.0}}), runner: {72.0, 71.0}}))
-    wait(fn -> status(scene).x.herd == 3 end, "herd")
-    Director.input(scene.director, %{"stay" => true})
-    wait(fn -> status(scene).x.hiding == 3 and status(scene).x.herd == 0 end, "herd that hides")
-  end
-
-  test "a zombie gives up a long hunt also when it changes its prey, and then does not come back to the noises and lures there" do
+  test "a zombie gives up a long hunt also when it changes its prey, and then is deaf for a time" do
     {:ok, start} = Zombie.init({50.0, 50.0})
 
     boid = fn mode, hunt ->
       %{
         :boids_boid.new(start)
-        | state: %{
-            mode: mode,
-            target: nil,
-            noise: nil,
-            interest: 100,
-            rest: 0,
-            hunt: hunt,
-            bored: 0,
-            gave_up: nil,
-            forget: 0
-          }
+        | state: %{mode: mode, target: nil, noise: nil, interest: 100, rest: 0, hunt: hunt, bored: 0}
       }
     end
 
@@ -423,19 +340,14 @@ defmodule BoidsExamples.SafeHouseTest do
     assert hunts.state.mode == :chase and hunts.state.hunt == 11
 
     {:ok, gives_up} = Zombie.handle_decide(seen, boid.(:stalk, House.steps(12000)))
-    assert gives_up.state.mode == :leave
-    assert gives_up.state.gave_up == {50.0, 50.0} and gives_up.state.forget > 0
+    assert gives_up.state.mode == :leave and gives_up.state.bored > 0
 
-    # A noise or a lure near that place does not bring it back. One far
-    # from it does.
+    # While it leaves, a noise does not bring it back. After that, a
+    # noise does.
     {:noreply, deaf} = Zombie.handle_cast({:noise, {56.0, 50.0}}, gives_up)
     assert deaf.state.noise == nil
-    {:noreply, deaf} = Zombie.handle_cast({:lure, {56.0, 50.0}}, gives_up)
-    assert deaf.state.noise == nil
-    {:noreply, far} = Zombie.handle_cast({:noise, {90.0, 50.0}}, gives_up)
-    assert far.state.noise == {90.0, 50.0}
-    {:noreply, lured} = Zombie.handle_cast({:lure, {90.0, 50.0}}, gives_up)
-    assert lured.state.noise == {90.0, 50.0}
+    {:noreply, hears} = Zombie.handle_cast({:noise, {56.0, 50.0}}, %{gives_up | state: %{gives_up.state | bored: 0}})
+    assert hears.state.noise == {56.0, 50.0}
   end
 
   test "a call does not stop a panic while a zombie is near the survivor" do
@@ -490,162 +402,6 @@ defmodule BoidsExamples.SafeHouseTest do
     wait(fn -> length(group(scene, :horde)) == 3 end, "zombies")
     Process.sleep(600)
     assert length(group(scene, :horde)) == 3
-  end
-
-  # The way from the back door into the block.
-  defp inward(%{exit: exit}), do: %{e: {-1, 0}, w: {1, 0}, n: {0, -1}, s: {0, 1}}[exit]
-
-  defp from_back(plan, steps) do
-    {bx, by} = House.back_door(plan)
-    {dx, dy} = inward(plan)
-    {bx + steps * dx, by + steps * dy}
-  end
-
-  test "the route goes through the big town from one side to the other, and it can turn" do
-    for seed <- 1..40 do
-      route = House.route(seed)
-      assert route == House.route(seed)
-      assert length(route) in 4..7
-      blocks = Enum.map(route, & &1.block)
-      assert length(Enum.uniq(blocks)) == length(blocks)
-      assert Enum.all?(blocks, fn {c, r} -> c in 0..3 and r in 0..3 end)
-
-      for [a, b] <- Enum.chunk_every(route, 2, 1, :discard) do
-        {c, r} = a.block
-        assert b.block == %{n: {c, r + 1}, s: {c, r - 1}, e: {c + 1, r}, w: {c - 1, r}}[a.exit]
-        assert b.entry == %{n: :s, s: :n, e: :w, w: :e}[a.exit]
-      end
-
-      # The route comes in and goes out at the edges of the big town.
-      first = hd(route)
-      last = List.last(route)
-      assert first.exit != first.entry and last.exit == %{n: :s, s: :n, e: :w, w: :e}[first.entry]
-    end
-
-    # Some routes turn, thus the safe house is not always at one edge.
-    exits = for seed <- 1..40, leg <- House.route(seed), into: MapSet.new(), do: leg.exit
-    assert exits == MapSet.new([:n, :s, :e, :w])
-  end
-
-  test "a block: the same seed gives the same block, and the runner reaches each house and the safe house" do
-    for seed <- 1..12, route = House.route(seed), number <- 1..length(route) do
-      plan = House.generate(seed, number)
-      assert plan == House.generate(seed, number)
-      assert plan.chain and map_size(plan.houses) == 3 and plan.back != []
-      assert plan.last == (number == length(route))
-      town = House.town(plan)
-      horde = House.horde(plan)
-      field = :boids_field.new(town, [:boids_grid.cell(town, plan.start)])
-      {x0, y0, x1, y1} = House.haven(plan)
-      {sx, sy} = plan.start
-
-      # The runner comes in at the edge of the entry, and the back door of
-      # the safe house is in the edge of the exit.
-      assert %{w: sx < 5, e: sx > 155, s: sy < 5, n: sy > 85}[plan.entry]
-      {bx, by} = House.back_door(plan)
-      assert %{w: bx < 5, e: bx > 155, s: by < 5, n: by > 85}[plan.exit]
-      assert :boids_field.path(field, {(x0 + x1) / 2, (y0 + y1) / 2}) != []
-
-      for {_name, ring} <- plan.houses do
-        {x0, y0, x1, y1} = House.inside(ring)
-        assert :boids_field.path(field, {(x0 + x1) / 2, (y0 + y1) / 2}) != []
-        refute :boids_grid.walkable(horde, {(x0 + x1) / 2, (y0 + y1) / 2})
-      end
-
-      # The zombies start and come in far from the runner.
-      for pos <- plan.streets ++ plan.edges do
-        assert :boids_grid.walkable(horde, pos)
-        assert :boids_vec.dist(pos, plan.start) >= 40
-      end
-
-      # The runner comes in across from the back door of the last block.
-      if number > 1 do
-        {bx, by} = House.back_door(House.generate(seed, number - 1))
-        if plan.entry in [:e, :w], do: assert(abs(sy - by) <= 5), else: assert(abs(sx - bx) <= 5)
-      end
-    end
-  end
-
-  test "the back door of the safe house goes to the next block, and the saved survivors count for the run" do
-    plan = House.generate(5, 1)
-    {bx, by} = House.back_door(plan)
-    survivors = [{:west, from_back(plan, 12)}]
-    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, survivors_at: survivors, runner: from_back(plan, 14)}))
-    assert status(scene).x.town == 1 and status(scene).x.chain
-    wait(fn -> status(scene).x.saved == 1 end, "saved survivor")
-    Director.input(scene.director, %{"to" => [bx, by]})
-    status = wait(fn -> (status(scene).x.town == 2 && status(scene)) || nil end, "next block")
-    assert status.x.phase == :night and status.x.run_saved == 1 and status.x.saved == 0
-    assert status.x.walls == House.wall_boxes(House.generate(5, 2))
-    assert List.to_tuple(status.x.runner) == House.generate(5, 2).start
-    assert hd(status.r) == ["Block", "2 of #{length(House.route(5))}"]
-    assert status.x.map.at == 1 and length(status.x.map.path) == length(House.route(5))
-  end
-
-  test "the back door of the last block goes out of the big town, and the run is won" do
-    last = length(House.route(5))
-    plan = House.generate(5, last)
-    {bx, by} = House.back_door(plan)
-    assert List.last(House.door_boxes(plan)) |> List.last() == "out"
-    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, block: last, runner: from_back(plan, 14)}))
-    Director.input(scene.director, %{"to" => [bx, by]})
-    status = wait(fn -> (status(scene).x.phase == :done && status(scene)) || nil end, "out of the big town")
-    assert status.x.out and status.x.town == last
-  end
-
-  test "a call at the back door takes the saved survivors near it to the next block, and they count only when saved again" do
-    plan = House.generate(5, 1)
-    {bx, by} = House.back_door(plan)
-    {dx, dy} = inward(plan)
-    {sx, sy} = {abs(dy) * 3, abs(dx) * 3}
-    # Near the door to the street: a survivor that leaves does not go into
-    # the safe house again.
-    {ax, ay} = from_back(plan, 17)
-    survivors = [{:west, {ax + sx, ay + sy}}, {:west, {ax - sx, ay - sy}}]
-    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, survivors_at: survivors, runner: from_back(plan, 8)}))
-    wait(fn -> status(scene).x.saved == 2 end, "saved survivors")
-
-    # The call at the back door: the saved survivors follow the runner,
-    # and are not saved again in the safe house.
-    Director.input(scene.director, %{"call" => true})
-    wait(fn -> status(scene).x.herd == 2 end, "survivors that leave")
-    Process.sleep(500)
-    assert status(scene).x.saved == 0
-
-    Director.input(scene.director, %{"to" => [bx, by]})
-    status = wait(fn -> (status(scene).x.town == 2 && status(scene)) || nil end, "next block")
-    # Two survivors of the next block, and the two that came along.
-    assert status.x.total == 4 and status.x.carried == 2 and status.x.herd == 2
-    assert status.x.run_saved == 0 and status.x.run_total == 4
-    assert Enum.all?(group(scene, :herd), &(&1.data.mode == :follow))
-  end
-
-  test "the survivors that go out of the big town with the runner are saved" do
-    last = length(House.route(5))
-    plan = House.generate(5, last)
-    {bx, by} = House.back_door(plan)
-    survivors = [{:west, from_back(plan, 12)}]
-
-    scene =
-      run(
-        Map.merge(@quiet, %{town: :random, seed: 5, block: last, survivors_at: survivors, runner: from_back(plan, 8)})
-      )
-
-    wait(fn -> status(scene).x.saved == 1 end, "saved survivor")
-    Director.input(scene.director, %{"call" => true})
-    wait(fn -> status(scene).x.herd == 1 end, "survivor that leaves")
-    Director.input(scene.director, %{"to" => [bx, by]})
-    status = wait(fn -> (status(scene).x.phase == :done && status(scene)) || nil end, "out of the big town")
-    assert status.x.out and status.x.run_saved == 1 and status.x.run_total == 1
-  end
-
-  test "at the dawn, a runner in the safe house goes to the next block, and a runner outside ends the run" do
-    {x0, y0, x1, y1} = House.haven(House.generate(5, 1))
-    scene = run(Map.merge(@quiet, %{town: :random, seed: 5, dawn: 1, runner: {(x0 + x1) / 2, (y0 + y1) / 2}}))
-    wait(fn -> status(scene).x.town == 2 end, "next block at the dawn")
-    # In the next block, the runner is at the entry when the dawn comes.
-    wait(fn -> status(scene).x.phase == :done end, "end of the run")
-    assert status(scene).x.town == 2 and not status(scene).x.out
   end
 
   test "the dawn ends the night, and go starts a new night" do

@@ -21,13 +21,11 @@ defmodule BoidsExamples.Games.SafeHouse do
   - A zombie picks its target from the neighbors that it sees (no wall
     between them): the survivor with the fewest survivors near it. So
     the shape of the herd is its defense, and a straggler is in danger.
-  - A zombie hears steps, a call, a scream and a lure, and goes to the
-    noise. A faster step makes a bigger noise. With no sight and no noise
-    for some seconds, it loses interest and walks away. A can that the
-    runner throws pulls the zombies away from the herd, and the runner
-    can pick it up again.
-  - The order Stay: the survivors near the runner wait at their place,
-    and the runner can go alone, for example to pick up a can.
+  - A zombie hears steps, a call and a scream, and goes to the noise. A
+    faster step makes a bigger noise. With no sight and no noise for some
+    seconds, it loses interest and walks away.
+  - The call of the runner: the survivors near it follow it again, but
+    the zombies near it hear the call too.
   - The walls of the town are a grid of the world (`boids_grid`). The
     people have the grid `town`, and the zombies have the grid `horde`,
     with the same walls and closed doors: a zombie cannot go into a
@@ -48,9 +46,9 @@ defmodule BoidsExamples.Games.SafeHouse do
       title: "Safe House",
       tag: "Tap or keys",
       pitch:
-        "Cross a dark town with a torch, block by block. In each block, open the houses, lead the survivors to the safe house, and go through its back door to the next block before the dawn. Zombies pick the survivor that is most alone, so keep your herd together.",
+        "Run through a dark town with a torch. Open the houses, and lead the survivors inside back to the safe house before the dawn. Zombies pick the survivor that is most alone, so keep your herd together.",
       shows:
-        "a runner that walks to a tapped place around the walls, a herd that follows one boid and panics together, a hunter that picks the most alone target from the neighbors that it sees, hears noises and loses interest, a herd that waits at a place on an order, and walls of a grid with other doors for each kind of boid.",
+        "a runner that walks to a tapped place around the walls, a herd that follows one boid and panics together, a hunter that picks the most alone target from the neighbors that it sees, hears noises and loses interest, and walls of a grid with other doors for each kind of boid.",
       icon:
         ~S(<rect class="fill-rock" x="4" y="6" width="16" height="16" opacity="0.7"/><rect class="fill-rock" x="36" y="34" width="16" height="16" opacity="0.7"/><circle class="fill-warm" cx="30" cy="24" r="4"/><circle class="fill-boid" cx="24" cy="30" r="3"/><circle class="fill-boid" cx="20" cy="24" r="3"/><circle class="fill-boid" cx="18" cy="32" r="3"/><circle class="fill-cool" cx="10" cy="46" r="3"/>),
       order: 140
@@ -60,8 +58,6 @@ defmodule BoidsExamples.Games.SafeHouse do
   @width 160
   @height 90
   @cell 5
-  @cols 32
-  @rows 18
 
   @doc "The steps of a boid in a time in milliseconds."
   def steps(milliseconds), do: max(div(milliseconds, BoidsExamples.Scene.tick()), 1)
@@ -70,65 +66,41 @@ defmodule BoidsExamples.Games.SafeHouse do
   #
   # The town is a grid of 32 x 18 cells of 5 units. A house is a ring of
   # walls with a door of 3 cells: a herd goes through it with no jam. A
-  # block is all walls. The cells are `{I, J}`: the column and the row,
-  # with the row 0 at the bottom.
-  #
-  # The plan of a town is a map: the safe house (`haven`), the houses, the
-  # blocks, the start of the runner, the places of the zombies, and the
-  # survivors in each house. The plan `classic` is the first town of the
-  # game. `generate/2` makes a random block of a big town (see "A big
-  # random town"): the runner comes in at one edge, and the back door of
-  # the safe house at another edge goes to the next block.
+  # block is all walls. The cells are
+  # `{I, J}`: the column and the row, with the row 0 at the bottom.
 
-  @doc "The town of the first version of the game: the safe house at the west edge."
-  def classic do
-    %{
-      number: 0,
-      seed: nil,
-      chain: false,
-      haven: {{0, 6}, {5, 11}, [{5, 8}, {5, 9}, {5, 10}]},
-      back: [],
-      houses: %{
-        north: {{11, 12}, {17, 17}, [{13, 12}, {14, 12}, {15, 12}]},
-        south: {{12, 0}, {18, 5}, [{14, 5}, {15, 5}, {16, 5}]},
-        east: {{25, 6}, {31, 12}, [{25, 8}, {25, 9}, {25, 10}]}
-      },
-      blocks: [
-        {{7, 13}, {8, 17}},
-        {{7, 0}, {8, 3}},
-        {{21, 13}, {22, 17}},
-        {{21, 0}, {22, 3}},
-        {{12, 8}, {17, 9}},
-        {{27, 15}, {31, 17}},
-        {{27, 0}, {31, 2}}
-      ],
-      fill: [],
-      porch: {6, 9},
-      entry: nil,
-      exit: nil,
-      block: nil,
-      last: false,
-      start: {15.0, 45.0},
-      edges: [{158.0, 70.0}, {158.0, 17.0}, {100.0, 88.0}, {100.0, 2.0}, {47.0, 88.0}, {47.0, 2.0}],
-      streets: [{97.0, 62.0}, {118.0, 27.0}, {140.0, 70.0}, {100.0, 45.0}, {50.0, 78.0}],
-      survivors: %{north: 5, south: 5, east: 6}
-    }
-  end
+  @haven {{0, 6}, {5, 11}, [{5, 8}, {5, 9}, {5, 10}]}
+
+  @houses %{
+    north: {{11, 12}, {17, 17}, [{13, 12}, {14, 12}, {15, 12}]},
+    south: {{12, 0}, {18, 5}, [{14, 5}, {15, 5}, {16, 5}]},
+    east: {{25, 6}, {31, 12}, [{25, 8}, {25, 9}, {25, 10}]}
+  }
+
+  @blocks [
+    {{7, 13}, {8, 17}},
+    {{7, 0}, {8, 3}},
+    {{21, 13}, {22, 17}},
+    {{21, 0}, {22, 3}},
+    {{12, 8}, {17, 9}},
+    {{27, 15}, {31, 17}},
+    {{27, 0}, {31, 2}}
+  ]
 
   @doc "The places where the zombies come into the town: open cells at the edges."
-  def edges(plan \\ classic()), do: plan.edges
+  def edges, do: [{158.0, 70.0}, {158.0, 17.0}, {100.0, 88.0}, {100.0, 2.0}, {47.0, 88.0}, {47.0, 2.0}]
 
   @doc "The places of the zombies at the start of a night: in the streets."
-  def streets(plan \\ classic()), do: plan.streets
+  def streets, do: [{97.0, 62.0}, {118.0, 27.0}, {140.0, 70.0}, {100.0, 45.0}, {50.0, 78.0}]
 
-  @doc "The start of the runner."
-  def start_place(plan \\ classic()), do: plan.start
+  @doc "The start of the runner: in the safe house."
+  def start_place, do: {15.0, 45.0}
 
   @doc "The houses of the town, by name: `{Corner, Corner, DoorCells}` in cells."
-  def houses(plan \\ classic()), do: plan.houses
+  def houses, do: @houses
 
   @doc "The inside of the safe house, as `{X0, Y0, X1, Y1}`."
-  def haven(plan \\ classic()), do: inside(plan.haven)
+  def haven, do: inside(@haven)
 
   @doc "The inside of a ring of walls, as `{X0, Y0, X1, Y1}`."
   def inside({{i0, j0}, {i1, j1}, _doors}), do: {(i0 + 1) * @cell, (j0 + 1) * @cell, i1 * @cell, j1 * @cell}
@@ -137,57 +109,29 @@ defmodule BoidsExamples.Games.SafeHouse do
   def in_box?({x, y}, {x0, y0, x1, y1}), do: x >= x0 and x <= x1 and y >= y0 and y <= y1
 
   @doc "The name of the house (not the safe house) that a point is inside, or nil."
-  def house_at(plan \\ classic(), pos) do
-    Enum.find_value(plan.houses, fn {name, house} -> if in_box?(pos, inside(house)), do: name end)
+  def house_at(pos) do
+    Enum.find_value(@houses, fn {name, house} -> if in_box?(pos, inside(house)), do: name end)
   end
 
   @doc "True when a point is inside the safe house."
-  def safe?(plan \\ classic(), pos), do: in_box?(pos, haven(plan))
+  def safe?(pos), do: in_box?(pos, haven())
 
   @doc """
   True when a point is near the door of the safe house: a survivor there
   goes in by itself.
   """
-  def porch?(plan \\ classic(), pos), do: :boids_vec.dist(pos, door(plan)) <= 12
+  def porch?(pos), do: :boids_vec.dist(pos, door()) <= 12
 
   @doc "The middle of the door of the safe house."
-  def door(plan \\ classic()) do
-    {_, _, doors} = plan.haven
-    middle(doors)
-  end
-
-  defp middle(cells) do
-    {is, js} = Enum.unzip(cells)
+  def door do
+    {_, _, doors} = @haven
+    {is, js} = Enum.unzip(doors)
     {(Enum.sum(is) / length(is) + 0.5) * @cell, (Enum.sum(js) / length(js) + 0.5) * @cell}
   end
 
-  @doc """
-  True when the runner is at the back door of the safe house: the way to
-  the next block. A town with no back door has none.
-  """
-  def back?(%{back: []}, _pos), do: false
-
-  def back?(%{back: cells, exit: exit}, {x, y}) do
-    {is, js} = Enum.unzip(cells)
-
-    {i0, i1, j0, j1} =
-      {Enum.min(is) * @cell, (Enum.max(is) + 1) * @cell, Enum.min(js) * @cell, (Enum.max(js) + 1) * @cell}
-
-    case exit do
-      :e -> x >= i0 - 2 and y >= j0 and y <= j1
-      :w -> x <= i1 + 2 and y >= j0 and y <= j1
-      :n -> y >= j0 - 2 and x >= i0 and x <= i1
-      :s -> y <= j1 + 2 and x >= i0 and x <= i1
-    end
-  end
-
-  @doc "The middle of the back door of the safe house, or nil."
-  def back_door(%{back: []}), do: nil
-  def back_door(%{back: cells}), do: middle(cells)
-
   @doc "The cells inside the safe house: the goals of the field `to_haven`."
-  def haven_cells(plan \\ classic()) do
-    {{i0, j0}, {i1, j1}, _doors} = plan.haven
+  def haven_cells do
+    {{i0, j0}, {i1, j1}, _doors} = @haven
     for i <- (i0 + 1)..(i1 - 1), j <- (j0 + 1)..(j1 - 1), do: {i, j}
   end
 
@@ -195,45 +139,40 @@ defmodule BoidsExamples.Games.SafeHouse do
   The grid of the people (`town`): the walls of the safe house, of the
   houses and of the blocks, with open doors.
   """
-  def town(plan \\ classic()), do: grid(walls(plan))
+  def town, do: grid(walls())
 
   @doc """
   The grid of the zombies (`horde`): the same walls, and the safe house
   and the houses are closed, inside and in their doors.
   """
-  def horde(plan \\ classic()), do: grid(MapSet.to_list(horde_walls(plan)))
-
-  defp horde_walls(plan) do
+  def horde do
     closed =
-      for {{i0, j0}, {i1, j1}, _doors} <- [plan.haven | Map.values(plan.houses)],
-          i <- i0..i1,
-          j <- j0..j1,
-          do: {i, j}
+      for {{i0, j0}, {i1, j1}, _doors} <- [@haven | Map.values(@houses)], i <- i0..i1, j <- j0..j1, do: {i, j}
 
-    MapSet.new(walls(plan) ++ closed)
+    grid(Enum.uniq(walls() ++ closed))
   end
 
   # The blocked cells: the rings with their doors open, and the blocks.
-  defp walls(plan) do
+  defp walls do
     rings =
-      for {{i0, j0}, {i1, j1}, doors} <- [plan.haven | Map.values(plan.houses)],
+      for {{i0, j0}, {i1, j1}, doors} <- [@haven | Map.values(@houses)],
           i <- i0..i1,
           j <- j0..j1,
           i in [i0, i1] or j in [j0, j1],
           {i, j} not in doors,
-          {i, j} not in plan.back,
           do: {i, j}
 
-    blocks = for {{i0, j0}, {i1, j1}} <- plan.blocks, i <- i0..i1, j <- j0..j1, do: {i, j}
-    Enum.uniq(rings ++ blocks ++ plan.fill)
+    blocks = for {{i0, j0}, {i1, j1}} <- @blocks, i <- i0..i1, j <- j0..j1, do: {i, j}
+    Enum.uniq(rings ++ blocks)
   end
 
   defp grid(blocked) do
-    blocked = MapSet.new(blocked)
+    cols = div(@width, @cell)
+    rows = div(@height, @cell)
 
     text =
-      for j <- 0..(@rows - 1) do
-        for i <- 0..(@cols - 1), into: "", do: if(MapSet.member?(blocked, {i, j}), do: "#", else: ".")
+      for j <- 0..(rows - 1) do
+        for i <- 0..(cols - 1), into: "", do: if({i, j} in blocked, do: "#", else: ".")
       end
 
     :boids_grid.from_rows(text, %{cell_size: @cell * 1.0})
@@ -243,11 +182,13 @@ defmodule BoidsExamples.Games.SafeHouse do
   The walls for the page: a list of `[X0, Y0, X1, Y1]`, one for each run
   of blocked cells in a row of the grid of the people.
   """
-  def wall_boxes(plan \\ classic()) do
-    blocked = MapSet.new(walls(plan))
+  def wall_boxes do
+    blocked = MapSet.new(walls())
+    cols = div(@width, @cell)
+    rows = div(@height, @cell)
 
-    for j <- 0..(@rows - 1),
-        run <- runs(for(i <- 0..(@cols - 1), MapSet.member?(blocked, {i, j}), do: i)),
+    for j <- 0..(rows - 1),
+        run <- runs(for(i <- 0..(cols - 1), MapSet.member?(blocked, {i, j}), do: i)),
         do: [hd(run) * @cell, j * @cell, (List.last(run) + 1) * @cell, (j + 1) * @cell]
   end
 
@@ -279,9 +220,12 @@ defmodule BoidsExamples.Games.SafeHouse do
     if :boids_grid.walkable(grid, point) do
       {point, :boids_grid.cell(grid, point)}
     else
+      cols = div(@width, @cell)
+      rows = div(@height, @cell)
+
       centers =
-        for i <- 0..(@cols - 1),
-            j <- 0..(@rows - 1),
+        for i <- 0..(cols - 1),
+            j <- 0..(rows - 1),
             center = {(i + 0.5) * @cell, (j + 0.5) * @cell},
             :boids_grid.walkable(grid, center),
             do: center
@@ -292,37 +236,12 @@ defmodule BoidsExamples.Games.SafeHouse do
   end
 
   @doc """
-  The places of the survivors that come with the runner into a block:
-  rows near the entry, a little into the block.
-  """
-  def entry_places(plan, count) do
-    {sx, sy} = plan.start
-    {ix, iy} = %{w: {1, 0}, e: {-1, 0}, s: {0, 1}, n: {0, -1}}[plan.entry] || {1, 0}
-    {ax, ay} = {abs(iy), abs(ix)}
-    spots = for depth <- [4, 7, 10], side <- [0, -3, 3, -6, 6], do: {depth, side}
-
-    for k <- 0..(count - 1)//1 do
-      {depth, side} = Enum.at(spots, rem(k, length(spots)))
-      depth = depth + div(k, length(spots)) * 0.8
-      {sx + depth * ix + side * ax, sy + depth * iy + side * ay}
-    end
-  end
-
-  @doc """
   The doors for the page: `[X0, Y0, X1, Y1, Dx, Dy, Kind]` for each door,
   with the direction `{Dx, Dy}` from the house to the street, and the
-  kind `"safe"` (the safe house), `"house"`, `"back"` (the back door of
-  the safe house, to the next block), or `"out"` (the back door of the
-  last block, out of the big town).
+  kind `"safe"` (the safe house) or `"house"`.
   """
-  def door_boxes(plan \\ classic()) do
-    {haven_ring, _, _} = plan.haven
-    {_, haven_far, _} = plan.haven
-    kind = if plan.last, do: "out", else: "back"
-    back = if plan.back == [], do: [], else: [{kind, {haven_ring, haven_far, plan.back}}]
-
-    for {kind, {{i0, j0}, {i1, _j1}, doors}} <-
-          [{"safe", plan.haven} | Enum.map(Map.values(plan.houses), &{"house", &1})] ++ back do
+  def door_boxes do
+    for {kind, {{i0, j0}, {i1, _j1}, doors}} <- [{"safe", @haven} | Enum.map(Map.values(@houses), &{"house", &1})] do
       {is, js} = Enum.unzip(doors)
       {a, b} = {Enum.min(is), Enum.min(js)}
       {c, d} = {Enum.max(is) + 1, Enum.max(js) + 1}
@@ -341,10 +260,10 @@ defmodule BoidsExamples.Games.SafeHouse do
 
   @doc """
   True when nothing blocks the sight from one point to another: no wall
-  of the town is on the line. A door does not block the sight. The grid
-  is the grid of the people of the town (`town/1`).
+  of the town is on the line. A door does not block the sight.
   """
-  def clear?(grid \\ sight(), from, to) do
+  def clear?(from, to) do
+    grid = sight()
     steps = max(ceil(:boids_vec.dist(from, to) / 1.5), 1)
 
     Enum.all?(1..steps, fn k ->
@@ -352,8 +271,8 @@ defmodule BoidsExamples.Games.SafeHouse do
     end)
   end
 
-  @doc "The grid of the classic town, made one time: for the sight of a zombie with no town."
-  def sight do
+  # The grid of the town, made one time for the sight of the zombies.
+  defp sight do
     case :persistent_term.get({__MODULE__, :sight}, nil) do
       nil ->
         grid = town()
@@ -369,8 +288,8 @@ defmodule BoidsExamples.Games.SafeHouse do
   The distance that a noise goes from a point: the walls of a house or of
   the safe house make a noise inside them half as loud.
   """
-  def muffle(plan \\ classic(), pos, distance) do
-    inside? = Enum.any?([plan.haven | Map.values(plan.houses)], &in_box?(pos, inside(&1)))
+  def muffle(pos, distance) do
+    inside? = Enum.any?([@haven | Map.values(@houses)], &in_box?(pos, inside(&1)))
     if inside?, do: distance / 2, else: distance
   end
 
@@ -378,405 +297,6 @@ defmodule BoidsExamples.Games.SafeHouse do
   def place(ring) do
     {x0, y0, x1, y1} = inside(ring)
     {x0 + 2 + :rand.uniform() * (x1 - x0 - 4), y0 + 2 + :rand.uniform() * (y1 - y0 - 4)}
-  end
-
-  # --- A big random town ---------------------------------------------------
-  #
-  # The big town is 4 x 4 blocks, and a block is the town of one night.
-  # The route of a run goes through it as the solution path of the levels
-  # of Spelunky: it comes in at one side of the big town, goes to the side
-  # or forward from block to block, and goes out at the other side. Thus
-  # the route turns, and the safe house of a block can be at each edge.
-  #
-  # The steps for a block:
-  #
-  # 1. The safe house at the edge to the next block, with its back door
-  #    in that edge and its door to the streets on the wall in front. The
-  #    entry of the runner at the edge from the last block, in line with
-  #    the back door of the last block.
-  # 2. Three houses at random places, each with a door of 3 cells to a
-  #    street. Then some blocks of walls. Between two of them, and between
-  #    them and a door, the street is 2 cells wide or more.
-  # 3. The checks. Open cells that the runner cannot reach become walls.
-  #    The runner must reach each house and the safe house. Each house is
-  #    8 steps of cells or more from the door of the safe house, and the
-  #    entry is 16 or more.
-  # 4. The places where the zombies come in (edges), and where they are
-  #    at the start (streets), far from the entry and from the safe house.
-  #
-  # A block that fails a check is made again. The same seed gives the
-  # same route and the same blocks.
-
-  @size 4
-
-  @doc """
-  The route of a run through the big town: a list of legs
-  `%{block: {Column, Row}, entry: Side, exit: Side}`, with the sides
-  `n`, `s`, `e` and `w`. The first leg comes in from outside the big
-  town, and the last leg goes out of it.
-  """
-  def route(seed) do
-    :rand.seed(:exsss, {seed, 104_729, 1})
-    Enum.find_value(1..200, fn _ -> walk_route() end)
-  end
-
-  defp walk_route do
-    side = pick([:w, :e, :s, :n])
-    forward = opposite(side)
-    k = pick(0..(@size - 1))
-
-    first =
-      case side do
-        :w -> {0, k}
-        :e -> {@size - 1, k}
-        :s -> {k, 0}
-        :n -> {k, @size - 1}
-      end
-
-    blocks = Enum.reverse(steps(first, forward, nil, [first]))
-
-    if length(blocks) in 4..7 do
-      ways = for [a, b] <- Enum.chunk_every(blocks, 2, 1, :discard), do: way(a, b)
-      entries = [side | Enum.map(ways, &opposite/1)]
-      exits = ways ++ [forward]
-
-      for {block, {entry, exit}} <- Enum.zip(blocks, Enum.zip(entries, exits)),
-          do: %{block: block, entry: entry, exit: exit}
-    end
-  end
-
-  # One step of the route: to the side (in one way for each row of
-  # blocks), or forward. At the last row, the route goes out.
-  defp steps(block, forward, way, path) do
-    way = way || pick(sideways(forward))
-    beside = move(block, way)
-    ahead = move(block, forward)
-
-    cond do
-      :rand.uniform() < 0.5 and in_town?(beside) and beside not in path -> steps(beside, forward, way, [beside | path])
-      in_town?(ahead) -> steps(ahead, forward, nil, [ahead | path])
-      true -> path
-    end
-  end
-
-  defp opposite(side), do: %{n: :s, s: :n, e: :w, w: :e}[side]
-  defp sideways(side) when side in [:e, :w], do: [:n, :s]
-  defp sideways(_side), do: [:e, :w]
-  defp move({c, r}, side), do: %{n: {c, r + 1}, s: {c, r - 1}, e: {c + 1, r}, w: {c - 1, r}}[side]
-  defp in_town?({c, r}), do: c in 0..(@size - 1) and r in 0..(@size - 1)
-  defp way(a, b), do: Enum.find([:n, :s, :e, :w], &(move(a, &1) == b))
-
-  @doc """
-  The block of a run with its number: the same seed and number give the
-  same block. The entry of a block is in line with the back door of the
-  block before it.
-  """
-  def generate(seed, number) do
-    route = route(seed)
-
-    {plan, _at} =
-      Enum.reduce(1..number, {nil, nil}, fn n, {_plan, at} ->
-        leg = Map.put(Enum.at(route, n - 1), :next, Map.get(Enum.at(route, n, %{}), :exit))
-        plan = block(seed, n, leg, at, n == length(route))
-        {plan, along(plan.exit, middle_cell(plan.back))}
-      end)
-
-    plan
-  end
-
-  defp block(seed, number, leg, at, last) do
-    :rand.seed(:exsss, {seed, 7919, number})
-
-    Enum.find_value(1..300, fn _ -> try_plan(seed, number, leg, at) end)
-    |> Kernel.||(Enum.find_value(1..300, fn _ -> try_plan(seed, number, leg, nil) end))
-    |> Map.merge(%{block: leg.block, last: last})
-  end
-
-  defp middle_cell(cells), do: Enum.at(Enum.sort(cells), 1)
-  defp along(side, {_i, j}) when side in [:e, :w], do: j
-  defp along(_side, {i, _j}), do: i
-
-  # The safe house at an edge: its ring, its door, its back door, the cell
-  # in front of its door, and the street in front of it. The place k goes
-  # along the edge.
-  defp haven_at(:e, j),
-    do:
-      {{{26, j}, {31, j + 5}}, cells(26, (j + 1)..(j + 3)), cells(31, (j + 2)..(j + 4)), {25, j + 2},
-       {{22, j - 1}, {25, j + 6}}}
-
-  defp haven_at(:w, j),
-    do:
-      {{{0, j}, {5, j + 5}}, cells(5, (j + 1)..(j + 3)), cells(0, (j + 2)..(j + 4)), {6, j + 2},
-       {{6, j - 1}, {9, j + 6}}}
-
-  defp haven_at(:n, i),
-    do:
-      {{{i, 12}, {i + 5, 17}}, rows((i + 1)..(i + 3), 12), rows((i + 2)..(i + 4), 17), {i + 2, 11},
-       {{i - 1, 8}, {i + 6, 11}}}
-
-  defp haven_at(:s, i),
-    do:
-      {{{i, 0}, {i + 5, 5}}, rows((i + 1)..(i + 3), 5), rows((i + 2)..(i + 4), 0), {i + 2, 6}, {{i - 1, 6}, {i + 6, 9}}}
-
-  # A place for the safe house far from the entry: 18 cells or more from
-  # the entry to the cell in front of its door. When the route turns to
-  # the east or west in the next block, the back door is not near that
-  # edge, thus the next safe house can be far from the next entry.
-  defp haven_far(side, {ei, ej}, next) do
-    places =
-      case {side, next} do
-        {side, _} when side in [:e, :w] -> 2..10
-        {_, :e} -> 2..16
-        {_, :w} -> 9..24
-        _ -> 2..24
-      end
-
-    case for(k <- places, {_, _, _, {pi, pj}, _} = haven_at(side, k), abs(pi - ei) + abs(pj - ej) >= 18, do: k) do
-      [] -> nil
-      far -> haven_at(side, pick(far))
-    end
-  end
-
-  defp cells(i, js), do: for(j <- js, do: {i, j})
-  defp rows(is, j), do: for(i <- is, do: {i, j})
-
-  # The entry of the runner at an edge: its cell, the start, and the
-  # street that stays open around it.
-  defp entry_at(side, at) when side in [:w, :e] do
-    j = min(max(at || pick(3..14), 2), @rows - 3)
-    i = if side == :w, do: 0, else: @cols - 1
-    x = (i + 0.5) * @cell
-    {{i, j}, {x, (j + 0.5) * @cell}, {{max(i - 3, 0), j - 2}, {min(i + 3, @cols - 1), j + 2}}}
-  end
-
-  defp entry_at(side, at) do
-    i = min(max(at || pick(3..28), 2), @cols - 3)
-    j = if side == :s, do: 0, else: @rows - 1
-    y = (j + 0.5) * @cell
-    {{i, j}, {(i + 0.5) * @cell, y}, {{i - 2, max(j - 3, 0)}, {i + 2, min(j + 3, @rows - 1)}}}
-  end
-
-  defp try_plan(seed, number, %{entry: entry, exit: exit} = leg, at) do
-    {cell, start, open} = entry_at(entry, at)
-
-    with {ring, doors, back, porch, street} <- haven_far(exit, cell, leg[:next]) do
-      plan(seed, number, entry, exit, {ring, doors, back, porch, street}, {cell, start, open})
-    end
-  end
-
-  defp plan(seed, number, entry, exit, {ring, doors, back, porch, street}, {cell, start, open}) do
-    ring_cells = MapSet.new(box_cells(ring))
-    keep = MapSet.new(box_cells(street) ++ box_cells(open))
-
-    with true <- MapSet.disjoint?(MapSet.new(box_cells(open)), ring_cells),
-         taken = MapSet.union(keep, ring_cells),
-         {:ok, houses, taken} <- houses(3, [], taken),
-         {blocks, _taken} = blocks(pick(6..9), [], taken, 0),
-         plan = %{
-           classic()
-           | number: number,
-             seed: seed,
-             chain: true,
-             haven: {elem(ring, 0), elem(ring, 1), doors},
-             back: back,
-             porch: porch,
-             entry: entry,
-             exit: exit,
-             houses: name(houses),
-             blocks: blocks,
-             fill: [],
-             start: start
-         },
-         {:ok, plan} <- check(plan, cell) do
-      plan
-    else
-      _ -> nil
-    end
-  end
-
-  defp pick(range), do: Enum.random(range)
-
-  defp box_cells({{i0, j0}, {i1, j1}}),
-    do: for(i <- max(i0, 0)..min(i1, @cols - 1)//1, j <- max(j0, 0)..min(j1, @rows - 1)//1, do: {i, j})
-
-  # A box 2 cells bigger on each side: the street around it.
-  defp around({{i0, j0}, {i1, j1}}), do: box_cells({{i0 - 2, j0 - 2}, {i1 + 2, j1 + 2}})
-
-  # An edge of a thing is at the edge of the town, or 2 cells from it or
-  # more: no alley of 1 cell.
-  defp fits?({{i0, j0}, {i1, j1}}) do
-    (j0 == 0 or j0 >= 2) and (j1 == @rows - 1 or j1 <= @rows - 3) and (i0 == 0 or i0 >= 2) and
-      (i1 == @cols - 1 or i1 <= @cols - 3)
-  end
-
-  defp free?(box, taken), do: fits?(box) and not Enum.any?(around(box), &MapSet.member?(taken, &1))
-
-  defp houses(0, houses, taken), do: {:ok, Enum.reverse(houses), taken}
-
-  defp houses(left, houses, taken) do
-    found =
-      Enum.find_value(1..60, fn _ ->
-        {w, h} = {pick(6..7), pick(5..6)}
-        {i0, j0} = {pick(0..(@cols - w)), pick(0..(@rows - h))}
-        box = {{i0, j0}, {i0 + w - 1, j0 + h - 1}}
-
-        with true <- free?(box, taken), {doors, front} when doors != nil <- house_door(box, taken) do
-          {{elem(box, 0), elem(box, 1), doors}, MapSet.new(box_cells(box) ++ front)}
-        else
-          _ -> nil
-        end
-      end)
-
-    case found do
-      nil -> :error
-      {ring, cells} -> houses(left - 1, [ring | houses], MapSet.union(taken, cells))
-    end
-  end
-
-  # A door of 3 cells in the middle of a wall that faces a street, and
-  # the 2 rows of cells in front of it, which stay open.
-  defp house_door({{i0, j0}, {i1, j1}}, taken) do
-    mi = div(i0 + i1, 2)
-    mj = div(j0 + j1, 2)
-
-    sides =
-      [
-        {for(j <- (mj - 1)..(mj + 1), do: {i0, j}), for(i <- (i0 - 2)..(i0 - 1), j <- (mj - 1)..(mj + 1), do: {i, j})},
-        {for(j <- (mj - 1)..(mj + 1), do: {i1, j}), for(i <- (i1 + 1)..(i1 + 2), j <- (mj - 1)..(mj + 1), do: {i, j})},
-        {for(i <- (mi - 1)..(mi + 1), do: {i, j0}), for(j <- (j0 - 2)..(j0 - 1), i <- (mi - 1)..(mi + 1), do: {i, j})},
-        {for(i <- (mi - 1)..(mi + 1), do: {i, j1}), for(j <- (j1 + 1)..(j1 + 2), i <- (mi - 1)..(mi + 1), do: {i, j})}
-      ]
-      |> Enum.filter(fn {_, front} ->
-        Enum.all?(front, fn {i, j} = cell ->
-          i >= 0 and i < @cols and j >= 0 and j < @rows and not MapSet.member?(taken, cell)
-        end)
-      end)
-
-    case sides do
-      [] -> nil
-      _ -> Enum.random(sides)
-    end
-  end
-
-  defp blocks(0, blocks, taken, _tries), do: {blocks, taken}
-  defp blocks(_left, blocks, taken, tries) when tries > 80, do: {blocks, taken}
-
-  defp blocks(left, blocks, taken, tries) do
-    {w, h} = {pick(2..5), pick(2..4)}
-    {i0, j0} = {pick(0..(@cols - w)), pick(0..(@rows - h))}
-    box = {{i0, j0}, {i0 + w - 1, j0 + h - 1}}
-
-    if free?(box, taken),
-      do: blocks(left - 1, [box | blocks], MapSet.union(taken, MapSet.new(box_cells(box))), tries + 1),
-      else: blocks(left, blocks, taken, tries + 1)
-  end
-
-  # The houses by name, from west to east.
-  defp name(rings) do
-    rings
-    |> Enum.sort_by(fn {{i0, _}, _, _} -> i0 end)
-    |> Enum.zip([:west, :middle, :east])
-    |> Map.new(fn {ring, name} -> {name, ring} end)
-  end
-
-  defp check(plan, entry) do
-    open = open_cells(MapSet.new(walls(plan)))
-    reach = flood(open, [entry])
-    # The open cells that the runner cannot reach become walls.
-    plan = %{plan | fill: Enum.sort(MapSet.to_list(MapSet.difference(open, MapSet.new(Map.keys(reach)))))}
-    from_haven = flood(MapSet.new(Map.keys(reach)), [plan.porch])
-
-    houses_ok =
-      Enum.all?(Map.values(plan.houses), fn {_, _, doors} ->
-        Enum.all?(doors, &Map.has_key?(reach, &1)) and Enum.min(Enum.map(doors, &Map.get(from_haven, &1, 0))) >= 8
-      end)
-
-    haven_ok = Enum.all?(haven_cells(plan), &Map.has_key?(reach, &1)) and Map.get(from_haven, entry, 0) >= 16
-
-    if houses_ok and haven_ok, do: zombies(plan, entry), else: :error
-  end
-
-  defp open_cells(blocked) do
-    MapSet.new(for i <- 0..(@cols - 1), j <- 0..(@rows - 1), not MapSet.member?(blocked, {i, j}), do: {i, j})
-  end
-
-  # The steps of cells from the start cells to each open cell that they
-  # reach, as a map.
-  defp flood(open, starts) do
-    starts = Enum.filter(starts, &MapSet.member?(open, &1))
-    spread(open, starts, Map.new(starts, &{&1, 0}))
-  end
-
-  defp spread(_open, [], seen), do: seen
-
-  defp spread(open, front, seen) do
-    {next, seen} =
-      Enum.reduce(front, {[], seen}, fn {i, j} = cell, {next, seen} ->
-        steps = seen[cell] + 1
-
-        Enum.reduce([{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}], {next, seen}, fn n, {next, seen} ->
-          if MapSet.member?(open, n) and not Map.has_key?(seen, n),
-            do: {[n | next], Map.put(seen, n, steps)},
-            else: {next, seen}
-        end)
-      end)
-
-    spread(open, next, seen)
-  end
-
-  # The places of the zombies: cells that a zombie reaches, 10 steps of
-  # cells or more and 8 cells in a line or more from the entry, and 9
-  # steps or more from the door of the safe house.
-  # No zombie comes in at the edge of the entry.
-  defp zombies(plan, {ei, ej} = entry) do
-    open = open_cells(horde_walls(plan))
-    reach = flood(open, [entry])
-    {hi, hj} = plan.porch
-
-    far = fn {i, j} ->
-      abs(i - ei) + abs(j - ej) >= 10 and (i - ei) ** 2 + (j - ej) ** 2 >= 64 and abs(i - hi) + abs(j - hj) >= 9
-    end
-
-    edge = fn {i, j} ->
-      sides = [w: i == 0, e: i == @cols - 1, s: j == 0, n: j == @rows - 1]
-
-      Enum.any?(sides, fn {side, on} -> on and side != plan.entry end) and not (ei == i and i in [0, @cols - 1]) and
-        not (ej == j and j in [0, @rows - 1])
-    end
-
-    center = fn {i, j} -> {(i + 0.5) * @cell, (j + 0.5) * @cell} end
-
-    edges =
-      reach
-      |> Map.keys()
-      |> Enum.filter(fn cell -> far.(cell) and edge.(cell) end)
-      |> Enum.shuffle()
-      |> spaced(5, 6)
-
-    streets =
-      reach
-      |> Map.keys()
-      |> Enum.filter(fn {i, j} = cell -> far.(cell) and i > 0 and i < @cols - 1 and j > 0 and j < @rows - 1 end)
-      |> Enum.shuffle()
-      |> spaced(5, 9)
-
-    if length(edges) >= 3 and length(streets) >= 6 do
-      survivors = Map.new(Enum.zip(Map.keys(plan.houses), Enum.shuffle([5, 5, 6])))
-      {:ok, %{plan | edges: Enum.map(edges, center), streets: Enum.map(streets, center), survivors: survivors}}
-    else
-      :error
-    end
-  end
-
-  # At most `most` cells, each `gap` cells or more from the others.
-  defp spaced(cells, gap, most) do
-    cells
-    |> Enum.reduce([], fn {i, j} = cell, kept ->
-      if length(kept) < most and Enum.all?(kept, fn {a, b} -> abs(a - i) + abs(b - j) >= gap end),
-        do: [cell | kept],
-        else: kept
-    end)
-    |> Enum.reverse()
   end
 
   # --- The runner ----------------------------------------------------------
@@ -899,17 +419,12 @@ defmodule BoidsExamples.Games.SafeHouse do
       its own fear.
       A call does not stop a panic while a zombie is near the survivor.
     - `alone`: it lost the runner, and waits. It follows the runner
-      again when the runner comes near, or calls.
-    - `wait`: the runner told it to stay (`{stay, Point}`). It stays near
-      the place with the other survivors that wait, and makes almost no
-      noise. It follows the runner again after a call, or when the runner
-      goes away and comes back to touch it.
-    - A survivor that waits or is alone inside a house hides there again
-      (`hiding`): no zombie sees it through the door.
-    - `saved`: it is in the safe house, and stays there. A call of the
-      runner at the back door makes a saved survivor near the runner
-      follow it again (`leave`), to go with it to the next block. It is
-      not saved again before it is out of that safe house.
+      again when the runner comes near, or calls. A survivor that is
+      alone inside a house hides there again (`hiding`): no zombie sees
+      it through the door.
+    - `enter`: it is near the door of the safe house, and goes in by
+      itself.
+    - `saved`: it is in the safe house, and stays there.
 
     The group of a survivor is `hiding`, `herd` or `saved`: the zombies
     hunt only the group `herd`. Its data shows its mode to its neighbors.
@@ -927,45 +442,32 @@ defmodule BoidsExamples.Games.SafeHouse do
     @calm 14
     # A survivor this near to the torch of the runner does not panic.
     @torch 8
-    # The runner touches a survivor that waits: it follows again.
-    @touch 5
 
     @impl true
-    def init(%{pos: pos, house: house, director: director} = start) do
-      plan = Map.get(start, :plan, House.classic())
-      # A survivor that comes with the runner from the last block follows it.
-      mode = Map.get(start, :mode, :hiding)
-
+    def init(%{pos: pos, house: house, director: director}) do
       {:ok,
        %{
          pos: pos,
          vel: :boids_vec.scale(:boids_vec.random_unit(2), 0.3),
          perception: 26,
          walkable: {:named, :town},
-         data: %{mode: mode, house: house},
+         data: %{mode: :hiding, house: house},
          state: %{
-           mode: mode,
+           mode: :hiding,
            house: house,
-           plan: plan,
            director: director,
            timer: 0,
            rest: 0,
            far: 0,
-           wait: nil,
-           gone: false,
-           heard: 0,
-           leaving: false
+           heard: 0
          }
        }
-       |> Map.merge(look(mode, {plan, house}))}
+       |> Map.merge(look(:hiding, house))}
     end
 
-    @doc """
-    The group, the speed and the rules of a survivor in a mode. The place
-    is `{Plan, House}`: the town and the house of the survivor.
-    """
-    def look(:hiding, {plan, house}) do
-      {x0, y0, x1, y1} = House.inside(House.houses(plan)[house])
+    @doc "The group, the speed and the rules of a survivor in a mode."
+    def look(:hiding, house) do
+      {x0, y0, x1, y1} = House.inside(House.houses()[house])
 
       %{
         group: :hiding,
@@ -979,7 +481,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
     end
 
-    def look(:follow, _place) do
+    def look(:follow, _house) do
       %{
         group: :herd,
         max_speed: 8.0,
@@ -995,7 +497,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
     end
 
-    def look(:panic, _place) do
+    def look(:panic, _house) do
       %{
         group: :herd,
         max_speed: 10.0,
@@ -1009,7 +511,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
     end
 
-    def look(:enter, _place) do
+    def look(:enter, _house) do
       %{
         group: :herd,
         max_speed: 7.0,
@@ -1021,7 +523,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
     end
 
-    def look(:alone, _place) do
+    def look(:alone, _house) do
       %{
         group: :herd,
         max_speed: 2.0,
@@ -1034,22 +536,8 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
     end
 
-    def look({:wait, point}, _place) do
-      %{
-        group: :herd,
-        max_speed: 2.5,
-        rules: [
-          {:walls, 3.0, %{margin: 2}},
-          {:flee, 3.0, %{target: {:group, :horde}, radius: 6}},
-          {:separation, 1.6, %{radius: 2.6}},
-          {:arrive, 1.0, %{target: point, slow_radius: 5}},
-          {:cohesion, 0.4, %{radius: 8, groups: [:herd]}}
-        ]
-      }
-    end
-
-    def look(:saved, {plan, _house}) do
-      {x0, y0, x1, y1} = House.haven(plan)
+    def look(:saved, _house) do
+      {x0, y0, x1, y1} = House.haven()
 
       %{
         group: :saved,
@@ -1080,13 +568,13 @@ defmodule BoidsExamples.Games.SafeHouse do
       }
 
       near = fn distance -> runner != nil and runner.dist <= distance end
-      home = if state.mode in [:alone, :wait], do: House.house_at(state.plan, boid.pos)
+      home = if state.mode == :alone, do: House.house_at(boid.pos)
 
       cond do
         # A survivor in a house waits for the runner, or goes with the
         # survivors of its house that follow the runner.
         state.mode == :hiding ->
-          if near.(@join) or going?(neighbors, state),
+          if near.(@join) or going?(neighbors, state.house),
             do: {:ok, mode(boid, :follow, %{state | far: 0})},
             else: {:ok, %{boid | state: state}}
 
@@ -1094,9 +582,7 @@ defmodule BoidsExamples.Games.SafeHouse do
         state.mode == :enter ->
           {:ok, %{boid | state: state}}
 
-        # A survivor that leaves the safe house with the runner does not go
-        # in again.
-        not state.leaving and House.porch?(state.plan, boid.pos) ->
+        House.porch?(boid.pos) ->
           {:ok, mode(boid, :enter, state)}
 
         # A zombie near, and no torch near: panic. A call does not help.
@@ -1121,22 +607,12 @@ defmodule BoidsExamples.Games.SafeHouse do
           state = %{state | rest: House.steps(1500), far: 0}
           if near.(15), do: {:ok, mode(boid, :follow, state)}, else: {:ok, mode(boid, :alone, state)}
 
-        # A survivor that waits or is alone in a house hides there again.
+        # A survivor that is alone in a house hides there again.
         home != nil ->
           {:ok, mode(%{boid | state: %{state | house: home}}, :hiding, %{state | house: home})}
 
         state.mode == :alone ->
           if near.(@join), do: {:ok, mode(boid, :follow, %{state | far: 0})}, else: {:ok, %{boid | state: state}}
-
-        # A survivor that waits: it follows again when the runner went away
-        # and comes back to touch it.
-        state.mode == :wait ->
-          gone = state.gone or not near.(@join)
-          state = %{state | gone: gone}
-
-          if gone and near.(@touch),
-            do: {:ok, mode(boid, :follow, %{state | far: 0})},
-            else: {:ok, %{boid | state: state}}
 
         # A survivor that follows: it waits alone when it lost the runner.
         near.(@lose) ->
@@ -1151,8 +627,8 @@ defmodule BoidsExamples.Games.SafeHouse do
     end
 
     # A neighbor of the same house that follows the runner, near.
-    defp going?(neighbors, %{plan: plan, house: house}) do
-      box = House.inside(House.houses(plan)[house])
+    defp going?(neighbors, house) do
+      box = House.inside(House.houses()[house])
 
       Enum.any?(
         neighbors,
@@ -1160,17 +636,11 @@ defmodule BoidsExamples.Games.SafeHouse do
       )
     end
 
-    # A survivor that comes into the safe house is saved. A survivor that
-    # leaves the safe house with the runner (`leave`) is not saved again
-    # before it is out of the safe house.
+    # A survivor that comes into the safe house is saved.
     @impl true
-    def handle_act(%{pos: pos, state: %{leaving: true} = state} = boid) do
-      if House.safe?(state.plan, pos), do: {:ok, boid}, else: {:ok, %{boid | state: %{state | leaving: false}}}
-    end
-
     def handle_act(%{pos: pos, state: %{mode: mode} = state} = boid)
-        when mode in [:follow, :panic, :alone, :enter, :wait] do
-      if House.safe?(state.plan, pos), do: {:ok, mode(boid, :saved, state)}, else: {:ok, boid}
+        when mode in [:follow, :panic, :alone, :enter] do
+      if House.safe?(pos), do: {:ok, mode(boid, :saved, state)}, else: {:ok, boid}
     end
 
     def handle_act(boid), do: {:ok, boid}
@@ -1183,19 +653,8 @@ defmodule BoidsExamples.Games.SafeHouse do
       {:noreply, %{boid | state: %{state | heard: House.steps(1500)}}}
     end
 
-    def handle_cast({:call, _from}, %{state: %{mode: mode} = state} = boid) when mode in [:follow, :alone, :wait] do
+    def handle_cast({:call, _from}, %{state: %{mode: mode} = state} = boid) when mode in [:follow, :alone] do
       {:noreply, mode(boid, :follow, %{state | timer: 0, rest: House.steps(2000), far: 0})}
-    end
-
-    # A call at the back door of the safe house: a saved survivor near the
-    # runner follows it again, to go with it to the next block.
-    def handle_cast({:leave, _from}, %{state: %{mode: :saved} = state} = boid) do
-      {:noreply, mode(boid, :follow, %{state | leaving: true, timer: 0, rest: House.steps(2000), far: 0})}
-    end
-
-    # The order Stay: a survivor that follows waits at the place.
-    def handle_cast({:stay, point}, %{state: %{mode: :follow} = state} = boid) do
-      {:noreply, mode(boid, :wait, %{state | wait: point, gone: false})}
     end
 
     # A scene or a test can make a survivor panic.
@@ -1217,8 +676,7 @@ defmodule BoidsExamples.Games.SafeHouse do
     defp mode(%{state: %{mode: mode}} = boid, mode, state), do: %{boid | state: state}
 
     defp mode(%{state: %{house: house}} = boid, mode, state) do
-      look = look(if(mode == :wait, do: {:wait, state.wait}, else: mode), {state.plan, house})
-      boid = :boids_boid.update(boid, look)
+      boid = :boids_boid.update(boid, look(mode, house))
       %{boid | state: %{state | mode: mode}, data: %{mode: mode, house: house}}
     end
   end
@@ -1237,17 +695,13 @@ defmodule BoidsExamples.Games.SafeHouse do
       walks to that survivor, and runs at it when it is near. A zombie
       that touches a survivor bites it, then rests for a moment.
     - It hears a noise (`{noise, Point}` from the director): the steps of
-      the runner, a call, a scream of a survivor in panic, or a lure. It
-      goes to the place of the noise and searches there.
+      the runner and of the herd, a call, or a scream of a survivor in
+      panic. It goes to the place of the noise and searches there.
     - Its interest ends after some seconds with no sight and no noise.
       It does not wait at a wall for a survivor that it cannot reach:
       after some seconds of hunt with no bite, on one survivor or on
       more, it gives up. Then it leaves: it walks away from that place,
       and sees only the survivors very near it for a time.
-    - It remembers the place where it gave up: for some seconds, a noise
-      near that place does not bring it back, also a lure. So a can
-      thrown again and again to one place stops to work.
-    - A lure (`{lure, Point}`) comes before other noises.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.SafeHouse, as: House
@@ -1261,20 +715,13 @@ defmodule BoidsExamples.Games.SafeHouse do
     # The longest hunt with no bite: of one survivor or of more, and of
     # noises.
     @hunt 12000
-    # The time that a zombie does not go back to the noises near the
-    # place where it gave up, and how near.
-    @forget 30000
-    @there 15
     # The time that a zombie leaves, and how far it goes from the place
     # where it lost interest.
     @leave 12000
     @away 40
 
     @impl true
-    def init(%{pos: pos, sight: sight}), do: start(pos, sight)
-    def init(pos), do: start(pos, House.sight())
-
-    defp start(pos, sight) do
+    def init(pos) do
       {:ok,
        %{
          pos: pos,
@@ -1291,10 +738,7 @@ defmodule BoidsExamples.Games.SafeHouse do
            interest: 0,
            rest: 0,
            hunt: 0,
-           bored: 0,
-           gave_up: nil,
-           forget: 0,
-           sight: sight
+           bored: 0
          }
        }
        |> Map.merge(look(:roam, nil))}
@@ -1340,12 +784,9 @@ defmodule BoidsExamples.Games.SafeHouse do
       end
     end
 
-    @doc """
-    The survivors of the herd that a zombie at a place sees: near, and
-    with no wall between. The grid is the grid of the people of the town.
-    """
-    def seen(neighbors, pos, sight, grid \\ House.sight()) do
-      for n <- neighbors, n.group == :herd, n.dist <= sight, House.clear?(grid, pos, n.pos), do: n
+    @doc "The survivors of the herd that a zombie at a place sees: near, and with no wall between."
+    def seen(neighbors, pos, sight) do
+      for n <- neighbors, n.group == :herd, n.dist <= sight, House.clear?(pos, n.pos), do: n
     end
 
     @impl true
@@ -1354,13 +795,12 @@ defmodule BoidsExamples.Games.SafeHouse do
         state
         | interest: max(state.interest - 1, 0),
           rest: max(state.rest - 1, 0),
-          bored: max(state.bored - 1, 0),
-          forget: max(state.forget - 1, 0)
+          bored: max(state.bored - 1, 0)
       }
 
       bite = Enum.find(neighbors, &(&1.group == :herd and &1.dist <= 1.4))
       sight = if state.bored > 0, do: @near, else: @sight
-      target = pick(seen(neighbors, pos, sight, Map.get(state, :sight) || House.sight()))
+      target = pick(seen(neighbors, pos, sight))
 
       cond do
         state.rest > 0 ->
@@ -1400,22 +840,20 @@ defmodule BoidsExamples.Games.SafeHouse do
         | noise: nil,
           interest: 0,
           hunt: 0,
-          bored: House.steps(@leave),
-          gave_up: boid.pos,
-          forget: House.steps(@forget)
+          bored: House.steps(@leave)
       }
 
       mode(boid, :leave, boid.pos, state)
     end
 
-    # A noise or a lure: the zombie goes to its place, and searches
-    # there. A zombie that hunts a survivor near it does not turn to a
-    # noise, and a noise near the place where it gave up does not bring
-    # it back.
+    # A noise: the zombie goes to its place, and searches there. A zombie
+    # that hunts a survivor near it does not turn to a noise. A zombie
+    # that leaves hears a noise again only after some seconds.
     @impl true
-    def handle_cast({kind, point}, %{state: state} = boid) when kind in [:noise, :lure] do
-      there = state.forget > 0 and :boids_vec.dist(point, state.gave_up) <= @there
-      if state.mode == :chase or there, do: {:noreply, boid}, else: {:noreply, %{boid | state: heard(state, point)}}
+    def handle_cast({:noise, point}, %{state: state} = boid) do
+      if state.mode == :chase or state.bored > 0,
+        do: {:noreply, boid},
+        else: {:noreply, %{boid | state: heard(state, point)}}
     end
 
     def handle_cast(_message, boid), do: {:noreply, boid}
@@ -1435,26 +873,10 @@ defmodule BoidsExamples.Games.SafeHouse do
 
   defmodule Director do
     @moduledoc """
-    The process of a run: the town of the night, the phase (`night` or
-    `done`), the time to the dawn, the counts of the survivors, the call
-    of the runner, and the zombies that come from the edges.
-
-    A run crosses a big town on a route of blocks. The runner comes into
-    each block at the edge from the last block, and the safe house is at
-    the edge to the next block. The runner goes through the back door of
-    the safe house to the next block, also before the dawn. At the dawn,
-    a runner in the safe house goes on to the next block, and a runner
-    outside ends the run. Each block has more zombies. The back door of
-    the last block goes out of the big town, and the run is won.
-
-    The survivors in a safe house count for the run. The survivors that
-    follow the runner near it go with it through the back door. They
-    count only in a safe house of a later block, or when they go out of
-    the big town with the runner.
-
-    The option `town: :classic` gives the first town of the game, with no
-    back door: the night ends at the dawn, or when no survivor is outside
-    the safe house.
+    The process of a night: the phase (`night` or `done`), the time to
+    the dawn, the counts of the survivors, the call of the runner, and the
+    zombies that come from the edges. The night ends at the dawn, or when
+    no survivor is outside the safe house.
     """
     use GenServer
     alias BoidsExamples.Games.SafeHouse, as: House
@@ -1477,21 +899,6 @@ defmodule BoidsExamples.Games.SafeHouse do
     @loud 22
     @top 11.0
     @scream 14
-    # The cans of a night, the farthest throw, and the noise of a can:
-    # its distance and its time. The runner picks up a can this near.
-    @lures 2
-    @throw 40
-    @lure 45
-    @rattle 5000
-    @pick 3
-    # The order Stay reaches the survivors this near.
-    @stay 20
-    # The survivors that follow the runner this near go with it to the
-    # next block. A call this near to the back door of the safe house
-    # takes the saved survivors this near to the runner with it.
-    @with_runner 24
-    @leave_near 12
-    @leave_with 12
     # The director sends the noises to the zombies each this many ticks.
     @hear 4
 
@@ -1504,51 +911,14 @@ defmodule BoidsExamples.Games.SafeHouse do
       # The director stops with the world.
       Process.monitor(world)
       space = :boids.space(world)
-      send(self(), :check)
-      {:ok, night(run(%{space: space, options: options, way: nil}))}
-    end
-
-    # A new run: the route through the big town, its first block, and no
-    # survivor saved. A test can start at a block of the route.
-    defp run(%{options: options} = state) do
-      seed = Map.get_lazy(options, :seed, fn -> :rand.uniform(1_000_000) end)
-
-      Map.merge(state, %{
-        seed: seed,
-        route: House.route(seed),
-        number: Map.get(options, :block, 1),
-        out: false,
-        run: %{saved: 0, lost: 0, total: 0}
-      })
-    end
-
-    # The town of the night, its grids and its setting.
-    defp town(%{space: space, options: options, number: number} = state) do
-      plan = if options[:town] == :classic, do: House.classic(), else: House.generate(state.seed, number)
-      grid = House.town(plan)
-      :ok = :boids.set_grid(space, :town, grid)
-      :ok = :boids.set_grid(space, :horde, House.horde(plan))
+      :ok = :boids.set_grid(space, :town, House.town())
+      :ok = :boids.set_grid(space, :horde, House.horde())
       # The ways into the safe house, for the survivors near its door.
-      :ok = :boids.set_field(space, :to_haven, :boids_field.new(grid, House.haven_cells(plan)))
-
-      harder =
-        if plan.chain,
-          do: %{zombies: min(3 + number, 8), every: max(8 - number, 4), most: min(12 + 2 * number, 22), dawn: 210},
-          else: %{}
-
-      setting =
-        setting()
-        |> Map.merge(%{survivors: plan.survivors})
-        |> Map.merge(harder)
-        |> Map.merge(Map.take(options, Map.keys(setting())))
-
-      Map.merge(state, %{
-        plan: plan,
-        grid: grid,
-        setting: setting,
-        walls: House.wall_boxes(plan),
-        doors: House.door_boxes(plan)
-      })
+      :ok = :boids.set_field(space, :to_haven, :boids_field.new(House.town(), House.haven_cells()))
+      send(self(), :check)
+      setting = Map.merge(setting(), Map.take(options, Map.keys(setting())))
+      state = %{space: space, options: options, setting: setting, grid: House.town(), way: nil}
+      {:ok, night(state)}
     end
 
     @impl true
@@ -1556,7 +926,7 @@ defmodule BoidsExamples.Games.SafeHouse do
 
     @impl true
     def handle_cast({:bitten, pos}, %{phase: :night} = state) do
-      {:ok, _} = :gen_boid.start(state.space, House.Zombie, %{pos: pos, sight: state.grid})
+      {:ok, _} = :gen_boid.start(state.space, House.Zombie, pos)
       {:noreply, %{state | lost: state.lost + 1}}
     end
 
@@ -1571,11 +941,6 @@ defmodule BoidsExamples.Games.SafeHouse do
     end
 
     # A tap or a click on a place: the runner walks there, around the walls.
-    def handle_cast({:input, %{"to" => [x, y]}}, %{phase: :night, aim: true} = state)
-        when is_number(x) and is_number(y) do
-      {:noreply, throw(state, {x * 1.0, y * 1.0})}
-    end
-
     def handle_cast({:input, %{"to" => [x, y]}}, %{phase: :night} = state) when is_number(x) and is_number(y) do
       {goal, cell} = House.open_place(state.grid, {x * 1.0, y * 1.0})
       field = :boids_field.new(state.grid, [cell], %{margin: [2]})
@@ -1584,23 +949,11 @@ defmodule BoidsExamples.Games.SafeHouse do
       {:noreply, state}
     end
 
-    # The button Stay: the survivors near the runner that follow it wait
-    # at their place.
-    def handle_cast({:input, %{"stay" => true}}, %{phase: :night} = state) do
-      {:noreply, stay(state)}
-    end
-
-    # The button Lure: the next tap throws a lure. A second press puts it
-    # back.
-    def handle_cast({:input, %{"aim" => true}}, %{phase: :night} = state) do
-      {:noreply, %{state | aim: not state.aim and state.lures > 0}}
-    end
-
     def handle_cast({:input, %{"call" => true}}, %{phase: :night} = state) do
       if state.called == nil or now() - state.called >= @again, do: {:noreply, call(state)}, else: {:noreply, state}
     end
 
-    def handle_cast({:input, %{"go" => true}}, %{phase: :done} = state), do: {:noreply, night(run(state))}
+    def handle_cast({:input, %{"go" => true}}, %{phase: :done} = state), do: {:noreply, night(state)}
     def handle_cast(_message, state), do: {:noreply, state}
 
     @impl true
@@ -1621,18 +974,12 @@ defmodule BoidsExamples.Games.SafeHouse do
           state
 
         %{pos: at} ->
-          back = House.back_door(state.plan)
-          leave = back != nil and :boids_vec.dist(at, back) <= @leave_near
-
           for %{group: group, pos: pos, id: id} <- rows do
             cond do
               group == :herd and :boids_vec.dist(pos, at) <= @call_survivors ->
                 cast(space, id, {:call, at})
 
-              leave and group == :saved and :boids_vec.dist(pos, at) <= @leave_with ->
-                cast(space, id, {:leave, at})
-
-              group == :horde and :boids_vec.dist(pos, at) <= House.muffle(state.plan, at, @call_zombies) ->
+              group == :horde and :boids_vec.dist(pos, at) <= House.muffle(at, @call_zombies) ->
                 cast(space, id, {:noise, at})
 
               true ->
@@ -1644,62 +991,17 @@ defmodule BoidsExamples.Games.SafeHouse do
       end
     end
 
-    # The order Stay: the survivors near the runner that follow it wait
-    # at the middle of their group.
-    defp stay(%{space: space, runner_at: at} = state) do
-      rows = :boids.snapshot(space, :local)
-
-      near =
-        for %{group: :herd, data: %{mode: :follow}, pos: pos, id: id} <- rows,
-            :boids_vec.dist(pos, at) <= @stay,
-            do: {id, pos}
-
-      case near do
-        [] ->
-          state
-
-        _ ->
-          {sx, sy} = Enum.reduce(near, {0.0, 0.0}, fn {_, pos}, sum -> :boids_vec.add(sum, pos) end)
-          {middle, _cell} = House.open_place(state.grid, {sx / length(near), sy / length(near)})
-          for {id, _} <- near, do: cast(space, id, {:stay, middle})
-          %{state | stays: state.stays + 1}
-      end
-    end
-
-    # A lure: a can of stones that rattles where it falls. The throw goes
-    # to the tap, at most `@throw` units from the runner, and falls in an
-    # open place. The zombies that hear it go there. The can stays there,
-    # and the runner can pick it up again (`pick/1`).
-    defp throw(%{runner_at: from} = state, to) do
-      far = :boids_vec.dist(from, to)
-      to = if far > @throw, do: :boids_vec.add(from, :boids_vec.scale(:boids_vec.sub(to, from), @throw / far)), else: to
-      {place, _cell} = House.open_place(state.grid, to)
-      %{state | aim: false, lures: state.lures - 1, cans: state.cans ++ [{place, now()}], throws: state.throws + 1}
-    end
-
-    # The runner picks up each can near it.
-    defp pick(%{runner_at: at, cans: cans} = state) do
-      {near, far} = Enum.split_with(cans, fn {place, _} -> :boids_vec.dist(place, at) <= @pick end)
-      %{state | cans: far, lures: state.lures + length(near)}
-    end
-
-    defp rattles?({_, thrown}), do: now() - thrown < @rattle
-
-    # The noises of this tick, as `{Point, Distance, Kind}`: the steps of
-    # the runner and of the survivors, the screams of the survivors in
-    # panic, and the cans that rattle.
-    defp noises(state, rows) do
+    # The noises of this tick, as `{Point, Distance}`: the steps of the
+    # runner and of the survivors, and the screams of the survivors in
+    # panic.
+    defp noises(rows) do
       steps =
         for %{group: group, pos: pos, vel: vel} = row <- rows,
             group == :runner or (group == :herd and row.data.mode != :panic),
-            do: {pos, House.muffle(state.plan, pos, loudness(:boids_vec.norm(vel))), :noise}
+            do: {pos, House.muffle(pos, loudness(:boids_vec.norm(vel)))}
 
-      screams =
-        for %{group: :herd, data: %{mode: :panic}, pos: pos} <- rows,
-            do: {pos, House.muffle(state.plan, pos, @scream), :noise}
-
-      lures = for {place, _} = can <- state.cans, rattles?(can), do: {place, @lure, :lure}
-      Enum.filter(steps ++ screams ++ lures, fn {_, distance, _} -> distance >= 1 end)
+      screams = for %{group: :herd, data: %{mode: :panic}, pos: pos} <- rows, do: {pos, House.muffle(pos, @scream)}
+      Enum.filter(steps ++ screams, fn {_, distance} -> distance >= 1 end)
     end
 
     @doc """
@@ -1710,18 +1012,14 @@ defmodule BoidsExamples.Games.SafeHouse do
     def loudness(speed) when speed < 1.0, do: 0.0
     def loudness(speed), do: Float.round(@loud * min(speed / @top, 1.2) ** 2, 1)
 
-    # Each zombie hears the nearest noise that reaches it: a lure before
-    # other noises.
+    # Each zombie hears the nearest noise that reaches it.
     defp hear(%{space: space} = state, rows, noises) do
       for %{group: :horde, id: id, pos: pos} <- rows do
-        heard =
-          for {point, distance, kind} <- noises,
-              (d = :boids_vec.dist(point, pos)) <= distance,
-              do: {if(kind == :lure, do: 0, else: 1), d, point, kind}
+        heard = for {point, distance} <- noises, (d = :boids_vec.dist(point, pos)) <= distance, do: {d, point}
 
         case Enum.min(heard, fn -> nil end) do
           nil -> :ok
-          {_, _, point, kind} -> cast(space, id, {kind, point})
+          {_, point} -> cast(space, id, {:noise, point})
         end
       end
 
@@ -1745,7 +1043,7 @@ defmodule BoidsExamples.Games.SafeHouse do
       time = now() - state.start
 
       hiding =
-        for {name, _} <- House.houses(state.plan), into: %{} do
+        for {name, _} <- House.houses(), into: %{} do
           {name, Enum.count(rows, &(&1.group == :hiding and &1.data.house == name))}
         end
 
@@ -1761,13 +1059,13 @@ defmodule BoidsExamples.Games.SafeHouse do
           running: runner != nil and runner.data.running
       }
 
-      state = state |> way() |> pick()
-      noises = noises(state, rows)
+      state = way(state)
+      noises = noises(rows)
 
       state = %{
         state
         | noise: noise_of(noises, state.runner_at),
-          sounds: for({{x, y}, distance, :noise} <- noises, {x, y} != state.runner_at, do: [r(x), r(y), distance]),
+          sounds: for({{x, y}, distance} <- noises, {x, y} != state.runner_at, do: [r(x), r(y), distance]),
           ticks: state.ticks + 1
       }
 
@@ -1775,21 +1073,16 @@ defmodule BoidsExamples.Games.SafeHouse do
 
       state = if time >= state.next_zombie, do: zombie(state), else: state
 
-      chain = state.plan.chain
-      dawn = time >= setting.dawn * 1000
-
       cond do
-        chain and House.back?(state.plan, state.runner_at) -> next(state)
-        chain and dawn and House.safe?(state.plan, state.runner_at) -> next(state)
-        dawn -> finish(state)
-        not chain and time > 1000 and state.herd == 0 and Enum.sum(Map.values(hiding)) == 0 -> finish(state)
+        time >= setting.dawn * 1000 -> finish(state)
+        time > 1000 and state.herd == 0 and Enum.sum(Map.values(hiding)) == 0 -> finish(state)
         true -> state
       end
     end
 
     # The distance of the noise of the runner, for the page.
     defp noise_of(noises, at) do
-      Enum.find_value(noises, 0, fn {point, distance, _} -> if point == at, do: distance end)
+      Enum.find_value(noises, 0, fn {point, distance} -> if point == at, do: distance end)
     end
 
     defp r(number), do: Float.round(number * 1.0, 1)
@@ -1810,48 +1103,10 @@ defmodule BoidsExamples.Games.SafeHouse do
     # A new zombie at an edge of the town, up to the most zombies.
     defp zombie(%{setting: setting} = state) do
       if state.zombies < setting.most do
-        {:ok, _} =
-          :gen_boid.start(state.space, House.Zombie, %{pos: Enum.random(House.edges(state.plan)), sight: state.grid})
+        {:ok, _} = :gen_boid.start(state.space, House.Zombie, Enum.random(House.edges()))
       end
 
       %{state | next_zombie: state.next_zombie + setting.every * 1000}
-    end
-
-    # The next block: the survivors of this block count for the run. The
-    # survivors that follow the runner near it come with it, and count only
-    # in a safe house of a later block. From the last block, the runner
-    # goes out of the big town with them: they are saved, and the run is
-    # won. A survivor that came from the last block counts in the total of
-    # that block, not again here.
-    defp next(%{run: run} = state) do
-      with_runner = following(state)
-
-      run = %{
-        saved: run.saved + state.saved,
-        lost: run.lost + state.lost,
-        total: run.total + state.total - state.carried
-      }
-
-      if state.plan.last,
-        do:
-          finish(%{
-            state
-            | run: %{run | saved: run.saved + with_runner},
-              saved: 0,
-              lost: 0,
-              total: 0,
-              carried: 0,
-              out: true
-          }),
-        else: night(%{state | run: run, number: state.number + 1, carry: with_runner})
-    end
-
-    # The survivors that follow the runner, near it or in the safe house.
-    defp following(%{space: space, runner_at: at, plan: plan}) do
-      Enum.count(:boids.snapshot(space, :local), fn row ->
-        row.group == :herd and row.data.mode == :follow and
-          (:boids_vec.dist(row.pos, at) <= @with_runner or House.safe?(plan, row.pos))
-      end)
     end
 
     defp finish(state) do
@@ -1859,55 +1114,34 @@ defmodule BoidsExamples.Games.SafeHouse do
       %{state | phase: :done}
     end
 
-    # Start a night: clear the world, make the town, then the survivors in
-    # their houses, the zombies in the streets, and the runner at its start.
-    defp night(%{space: space} = state) do
+    # Start a night: clear the world, then the survivors in their houses,
+    # the zombies in the streets, and the runner in the safe house.
+    defp night(%{space: space, options: options, setting: setting} = state) do
       for %{id: id} <- :boids.snapshot(space, :local), do: :boids.remove(space, id)
-      %{options: options, setting: setting, plan: plan, grid: grid} = state = town(state)
 
       survivors =
         case options[:survivors_at] do
           nil ->
-            for {house, number} <- setting.survivors,
-                _ <- 1..number//1,
-                do: {house, House.place(House.houses(plan)[house])}
+            for {house, number} <- setting.survivors, _ <- 1..number//1, do: {house, House.place(House.houses()[house])}
 
           places ->
             places
         end
 
       for {house, pos} <- survivors do
-        {:ok, _} = :gen_boid.start(space, House.Survivor, %{pos: pos, house: house, director: self(), plan: plan})
+        {:ok, _} = :gen_boid.start(space, House.Survivor, %{pos: pos, house: house, director: self()})
       end
 
-      # The survivors that came with the runner from the last block.
-      carry = Map.get(state, :carry, 0)
+      zombies = if is_list(setting.zombies), do: setting.zombies, else: Enum.take(House.streets(), setting.zombies)
+      for pos <- zombies, do: {:ok, _} = :gen_boid.start(space, House.Zombie, pos)
 
-      for pos <- House.entry_places(plan, carry) do
-        {:ok, _} =
-          :gen_boid.start(space, House.Survivor, %{pos: pos, house: :west, director: self(), plan: plan, mode: :follow})
-      end
-
-      zombies =
-        if is_list(setting.zombies), do: setting.zombies, else: Enum.take(House.streets(plan), setting.zombies)
-
-      for pos <- zombies, do: {:ok, _} = :gen_boid.start(space, House.Zombie, %{pos: pos, sight: grid})
-
-      # A test can put the runner at a place in the first block of a run.
-      start =
-        if state.number == Map.get(options, :block, 1),
-          do: Map.get(options, :runner, House.start_place(plan)),
-          else: House.start_place(plan)
-
-      {:ok, runner} = :gen_boid.start(space, House.Runner, start)
+      {:ok, runner} = :gen_boid.start(space, House.Runner, Map.get(options, :runner, House.start_place()))
 
       Map.merge(state, %{
         phase: :night,
         runner: runner,
-        total: length(survivors) + carry,
-        carried: carry,
-        carry: 0,
-        herd: carry,
+        total: length(survivors),
+        herd: 0,
         saved: 0,
         lost: 0,
         hiding: %{},
@@ -1915,14 +1149,9 @@ defmodule BoidsExamples.Games.SafeHouse do
         called: nil,
         call: nil,
         calls: 0,
-        runner_at: start,
+        runner_at: Map.get(options, :runner, House.start_place()),
         to: nil,
         running: false,
-        aim: false,
-        lures: @lures,
-        cans: [],
-        throws: 0,
-        stays: 0,
         noise: 0,
         sounds: [],
         ticks: 0,
@@ -1938,22 +1167,15 @@ defmodule BoidsExamples.Games.SafeHouse do
       left = max(state.setting.dawn - div(state.time, 1000), 0)
       hiding = Enum.sum(Map.values(state.hiding))
       call = if state.call && now() - state.called < 1200, do: Tuple.to_list(state.call), else: nil
-      cans = for {{x, y}, _} = can <- state.cans, do: [x, y, rattles?(can)]
-      run = state.run
-      town = if state.plan.chain, do: [["Block", "#{state.number} of #{length(state.route)}"]], else: []
-      back = House.back_door(state.plan)
 
       %{
-        r:
-          town ++
-            [
-              ["Saved", "#{state.saved} of #{state.total}"],
-              ["Herd", state.herd],
-              ["Hiding", hiding],
-              ["Lost", state.lost],
-              ["Lures", state.lures],
-              ["Dawn", if(state.phase == :done, do: "Done", else: "#{left} s")]
-            ],
+        r: [
+          ["Saved", "#{state.saved} of #{state.total}"],
+          ["Herd", state.herd],
+          ["Hiding", hiding],
+          ["Lost", state.lost],
+          ["Dawn", if(state.phase == :done, do: "Done", else: "#{left} s")]
+        ],
         h: %{ground: "night", zones: zones(state)},
         x: %{
           phase: state.phase,
@@ -1968,48 +1190,20 @@ defmodule BoidsExamples.Games.SafeHouse do
           runner: Tuple.to_list(state.runner_at),
           to: state.to,
           noise: state.noise,
-          aim: state.aim,
-          lures: state.lures,
-          cans: cans,
           sounds: state.sounds,
-          stays: state.stays,
-          throws: state.throws,
-          throw: @throw,
           thrust: state.running,
-          safe: false,
-          chain: state.plan.chain,
-          town: state.number,
-          blocks: length(state.route),
-          out: state.out,
-          exit: state.plan.exit,
-          map: map(state),
-          seed: state.seed,
-          back: back && Tuple.to_list(back),
-          run_saved: run.saved + state.saved,
-          run_lost: run.lost + state.lost,
-          run_total: run.total + state.total - state.carried,
-          carried: state.carried,
-          walls: state.walls,
-          doors: state.doors
+          safe: false
         }
       }
     end
 
-    # The big town for the page: its size, the blocks of the route, and the
-    # block of the night.
-    defp map(%{plan: %{chain: true}} = state) do
-      %{size: 4, path: for(%{block: {c, r}} <- state.route, do: [c, r]), at: state.number - 1}
-    end
-
-    defp map(_state), do: nil
-
     # The safe house, and each house that still has survivors in it.
     defp zones(state) do
-      {x0, y0, x1, y1} = House.haven(state.plan)
+      {x0, y0, x1, y1} = House.haven()
       haven = [x0, y0, x1, y1, "cool", "Safe house"]
 
       houses =
-        for {name, ring} <- House.houses(state.plan), (count = Map.get(state.hiding, name, 0)) > 0 do
+        for {name, ring} <- House.houses(), (count = Map.get(state.hiding, name, 0)) > 0 do
           {x0, y0, x1, y1} = House.inside(ring)
           [x0, y0, x1, y1, "gold", "#{count} hiding"]
         end
@@ -2057,8 +1251,7 @@ defmodule BoidsExamples.Games.SafeHouse do
 
   @impl true
   def header(%{director: director}) do
-    status = Director.status(director)
-    status.h |> Map.put(:walls, status.x.walls) |> Map.put(:doors, status.x.doors)
+    Director.status(director).h |> Map.put(:walls, wall_boxes()) |> Map.put(:doors, door_boxes())
   end
 
   @impl true
