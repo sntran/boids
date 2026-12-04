@@ -1380,10 +1380,12 @@ the permission there on an iPhone yet.
   - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
     one scheduler, a moment for the page at each tick, and a message of
     the page at each tick: a rover that drives in a circle and fires all
-    the time) for 10 seconds: the first wave 1.75 to 1.82 million
-    reductions (27 boids at most, 8 KB/s of moments), and the last wave
-    3.0 to 3.8 million (41 to 49 boids, 14 to 15 KB/s), in 3 runs each.
-    Rock Patrol, measured in the same way, does 1.02 to 1.13 million.
+    the time) for 10 seconds: the first wave 1.65 to 1.82 million
+    reductions (27 or 28 boids at most, 8 KB/s of moments), and the last
+    wave 2.1 to 3.8 million (33 to 49 boids, 12 to 15 KB/s), in 6 runs
+    each. The work goes with the number of boids: about 65,000 to 78,000
+    reductions for each boid. Rock Patrol, measured in the same way, does
+    1.02 to 1.45 million.
     `search => 2` for the hordes and the goats saved about 4 % in the
     first wave, and nothing clear in the last one: the game does not use
     it.
