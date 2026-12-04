@@ -347,6 +347,16 @@ loads as before.
     Squads of tanks with a leader (`leader`, a relation and `separation`) come to a fort;
     in their fields a wall is a cost, so a squad goes around a wall or breaks through it. A
     broken wall is a new grid, and only the fields that it changes are made again.
+  - Ark Arena: an arena shooter with two sticks and a shake of the phone (`sense.js`). Packs
+    of grunts (`pursue`, `separation`, `cohesion`), runners that `evade` the sight of the
+    rover, splitters that start a smaller splitter with a relation to it (`leader`), and
+    herds of goats that `flee` the hordes.
+  - Spin Well: a tube shooter with a spinner. A lantern rides the rim of a well of 16
+    lanes: a finger that circles the well, or the phone flat on a table as a dial, turns
+    it. Flocks of beetles climb the lanes behind their leaders (`follow`, `leader` and a
+    relation), a leader jumps out of the light and its flock follows it, bats flow to
+    the dark lanes (`flow` with a field that is a function), and a creature at the rim
+    walks along the rim to the lantern.
   - Sky Gallery: a light gun at a fair. Point the phone to move the sight, tap to fire, and
     turn the phone face down and up again to load the gun. Balloon drones dodge the sight
     (`dodge`), a shot scatters them (`flee`), and their leader holds its place (`arrive`)
@@ -360,16 +370,6 @@ loads as before.
     each half of the field for the flippers, a shake to nudge the table). The ball has a
     physics of its own and checks its way along each step; swarms of wasps flee it, and
     build their nests again with `arrive` and `cohesion`.
-  - Spin Well: a tube shooter with a spinner. A lantern rides the rim of a well of 16
-    lanes: a finger that circles the well, or the phone flat on a table as a dial, turns
-    it. Flocks of beetles climb the lanes behind their leaders (`follow`, `leader` and a
-    relation), a leader jumps out of the light and its flock follows it, bats flow to
-    the dark lanes (`flow` with a field that is a function), and a creature at the rim
-    walks along the rim to the lantern.
-  - Ark Arena: an arena shooter with two sticks and a shake of the phone (`sense.js`). Packs
-    of grunts (`pursue`, `separation`, `cohesion`), runners that `evade` the sight of the
-    rover, splitters that start a smaller splitter with a relation to it (`leader`), and
-    herds of goats that `flee` the hordes.
 - A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
   the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
 - A game of the site can use the gestures and the motion of the person

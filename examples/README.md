@@ -2,8 +2,7 @@
 
 Games made with the library, and a site that shows them: a home page
 whose text is boids (the README of the library), the pages of `docs/`,
-22 games in `/examples`, and a playground. The site runs at
-20 games in `/examples`, and a playground. The site runs at
+24 games in `/examples`, and a playground. The site runs at
 <https://boids.mkfifo.workers.dev>. Each thing that moves in a game is a
 boid: one Erlang process with the behavior `gen_boid`. The site is one
 Cowboy app, and each boid on a page is a process of its VM.
@@ -47,11 +46,11 @@ a part of the library: the Hex package does not have them.
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
 | [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways. | Fields of directions where a wall is a cost and not a block: a squad goes around a wall, or stops and breaks through it. A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
+| [Ark Arena](ark_arena/ark_arena.ex) | Drive a rover in an arena with two thumbs: one moves it, and one aims and fires. Waves of grunts, runners and splitters come in from the sides. Save the goats of the herds before a horde takes them, and shake the phone for a shockwave. | Two sticks and a shake of `sense.js`. Packs with pursue, separation and cohesion; evade of a boid that moves (the sight of the rover); herds that flee and keep together with cohesion and alignment; a boid that starts boids (a hit splits a splitter), with a relation to the boid that made it and the rule leader. |
+| [Spin Well](spin_well/spin_well.ex) | Ride the rim of a deep well with a lantern, and shoot sparks down the lanes. Turn the lantern with a finger that circles the well, or with the phone flat on a table as a dial (on a computer, the wheel or the arrows). Flocks of beetles climb behind their leaders, bats fly up the dark lanes, and a creature at the rim walks to you. | The rule follow along a lane and along the rim, the rule leader with a relation to the leader of a flock (a leader that jumps to the next lane takes its flock with it), relations that change while the game runs (a new leader), the rule flow with a field that is a function, and separation. The control is the spinner of `sense.js`: the spin of a finger and the heading of the phone. |
 | [Sky Gallery](sky_gallery/sky_gallery.ex) | A light gun at a fair: point your phone to move the sight, tap to fire, and turn the phone face down and up again to load the gun (on a computer, the mouse and a click). Flocks of balloon drones fly over the fair, and each drone dodges the sight. Make the points of each round in 60 seconds, and do not hit the decoys. | The rule dodge of a boid that the person moves (the sight), flee from a shot, a leader that holds its place with arrive while its flock comes back with the rule leader and the target {related, follows}, wander of a lost flock, decoys that arrive at the sight, and the inputs aim, tap and face of `sense.js`. |
 | [Flock Wall](flock_wall/flock_wall.ex) | Tilt your phone to move a paddle, and break a wall of birds with a ball. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. A swipe as the ball meets the paddle curves the ball. | The rule arrive at a place that moves (each bird of the wall, and the paddle), flee and separation in a scatter, alignment and cohesion that keep the scattered birds together, a rule of its own (the curve of the ball), and the tilt and a swipe of a phone (see [Gestures and motion](#gestures-and-motion)). |
 | [Swarm Table](swarm_table/swarm_table.ex) | A pinball. Pull back the plunger and let go, keep the ball up with the two flippers (a touch on each half of the field), and shake the phone to nudge the table. Swarms of wasps live on the table: a ball that crosses a swarm scores, and a nest that the ball hits three times opens. Open the three nests before the three balls drain. | A boid with a physics of its own: the slope is a rule that is a function, and the ball checks its way along each step, so that it does not go through a wall or a flipper with a step of 100 ms. Swarms that wander near their nests, flee the ball, and build their nests again with arrive and cohesion. The gestures and the motion of `sense.js`: a press, a pull and a shake. |
-| [Spin Well](spin_well/spin_well.ex) | Ride the rim of a deep well with a lantern, and shoot sparks down the lanes. Turn the lantern with a finger that circles the well, or with the phone flat on a table as a dial (on a computer, the wheel or the arrows). Flocks of beetles climb behind their leaders, bats fly up the dark lanes, and a creature at the rim walks to you. | The rule follow along a lane and along the rim, the rule leader with a relation to the leader of a flock (a leader that jumps to the next lane takes its flock with it), relations that change while the game runs (a new leader), the rule flow with a field that is a function, and separation. The control is the spinner of `sense.js`: the spin of a finger and the heading of the phone. |
-| [Ark Arena](ark_arena/ark_arena.ex) | Drive a rover in an arena with two thumbs: one moves it, and one aims and fires. Waves of grunts, runners and splitters come in from the sides. Save the goats of the herds before a horde takes them, and shake the phone for a shockwave. | Two sticks and a shake of `sense.js`. Packs with pursue, separation and cohesion; evade of a boid that moves (the sight of the rover); herds that flee and keep together with cohesion and alignment; a boid that starts boids (a hit splits a splitter), with a relation to the boid that made it and the rule leader. |
 
 **The playground** (`/examples/playground`) starts boids from a
 definition that you write: kinds of boids with their animals, their
@@ -981,91 +980,161 @@ the permission there on an iPhone yet.
     boid. Rock is in the header with the map; the state of the walls of
     timber and of stone goes to the page as one digit for each wall (41
     characters).
-- Swarm Table is the example for a boid with a physics of its own, and
-  for the controls of a phone: [`swarm_table.ex`](swarm_table/swarm_table.ex).
-  Up the table is +x of the world, so on a phone in portrait the table is
-  upright; on a computer it lies on its side. The rules of each kind of
-  boid (`combine => sum`):
+- Ark Arena is the example for the sticks and the shake of `sense.js`,
+  for `evade` of a boid that moves, and for a boid that starts a boid
+  with a relation to it: [`ark_arena.ex`](ark_arena/ark_arena.ex). The
+  page sends the two sticks with the moments (`{"move": [x, y], "aim":
+  [x, y], "fire": true}`, at most one message for each moment), and a
+  shake as `{"wave": strength}`. A director has the waves, the score,
+  the hull of the rover (3 hits) and its shockwaves (3 for a game). The
+  rules of each kind of boid (`combine => sum`):
 
-  | Boid | Mode | Rules and weights |
-  |---|---|---|
-  | The ball | `play` | `Ball.slope/3` 1, a rule of its own: 40 units in a second for each second, down the table. Top speed 120. Then `handle_act/1` puts the ball on its true way (`Table.travel/6`) |
-  | | `ready`, `gone` | No rule: the ball stays on the plunger, or it is not on the table |
-  | A flipper | | No rule: it stays at its pivot, and its angle comes from the times of the presses (`Flip`): up at 15 radians in a second, down at 9 |
-  | The plunger | | No rule: the pull moves it down the lane |
-  | A wasp | `home` | `wander` 1.2, `arrive` 0.8 at the nest (slow radius 7), `cohesion` 0.5 (its own swarm: the group `{wasps, N}`), `separation` 1.2 (radius 1.8), `flee` 5 of `{group, ball}` (radius 9). Speed 6 |
-  | | `scatter`: the ball struck it, or hit its nest | `flee` 3 of the point of the hit, `separation` 1 (radius 2.5), `wander` 0.6, `contain` 2 in the playfield. Speed 16, for 1.5 to 2.5 seconds |
-  | | `build`: after a scatter, or 9 or more from its nest | `arrive` 2.5 at the nest (slow radius 6), `cohesion` 1, `flee` 5 of the ball. Speed 10. At 3.5 or less from the nest, it is `home` again |
+  | Boid | Rules and weights |
+  |---|---|
+  | The rover | `Rover.drive/3` 1, a rule of its own: to the velocity of the left stick, 20 units in a second at most. It stops at the sides of the arena. While the right stick is held, a shot each 0.12 second, at 50 units in a second for 0.65 second |
+  | The sight | `Sight.keep/3` 1, a rule of its own: to its place 12 units in front of the rover, along the aim, in one step |
+  | A grunt | `pursue` 3 of the rover, `pursue` 3.5 of the group `goats` (a goat that it sees), `separation` 1.5 from the hordes (radius 2.6), `cohesion` 0.6 with the grunts (radius 12), `contain` 3 (margin 4). Speed 10, and 0.5 more for each wave |
+  | A runner | `pursue` 2 of the rover, `evade` 4 of the sight (radius 12, `max_time` 0.5), `wander` 1.5, `separation` 2 (radius 3), `contain` 3. Speed 14, and 0.5 more for each wave |
+  | A splitter that hunts | `pursue` 1.5 of the rover, `wander` 0.8, `separation` 1.5 (radius 3), `contain` 3 (margin 5). Speed 5.5, and 0.3 more for each wave |
+  | A splitter with a maker | `leader` 4 with the target `{related, made_by}` (distance 3.5, slow radius 4), `separation` 1.5, `contain` 3. 1.5 times as fast as a splitter that hunts |
+  | A goat | `flee` 3 of each kind of horde (three rules, radius 12), `separation` 1.5 from the goats (radius 2.6), `alignment` 0.8, `cohesion` 1, `wander` 0.5, `contain` 4 (margin 10). Speed 8.5 |
+  | A shot, a shockwave | No rule. A shot flies straight. A shockwave stays at its place, and its ring grows in 0.45 second to 12 + 16 times the strength of the shake |
 
   The decisions:
 
-  - **The library moves the ball with its rule, and the ball corrects the
-    way.** At each step the library gives the ball the velocity of the
-    slope, and moves it. Then `handle_act/1` moves the ball again from
-    the start of the step, along the walls, the bumpers and the flippers,
-    with that velocity. The way has parts: each part moves the ball, and
-    the face of a flipper that turns, by less than 0.45 of the radius of
-    the ball (0.72 units). So a fast ball (12 units in a step of 100 ms)
-    touches each wall on its way, as the shots of Swoop Wing do. At a
-    contact the ball goes back out of the wall to the side where it came
-    from, and bounces: 0.45 for a wall, 0.5 and a kick of 24 for a sling,
-    0.6 and a kick of 26 for a bumper, 0.3 for a flipper with the velocity
-    of its face. A test sends the ball from 400 random points of the
-    table in 4 random directions at the top speed, with a step of 100 ms:
-    it never goes through a wall, a bumper or a flipper. A gate lets the
-    ball out of the lane of the plunger, and not back.
-  - **A press has a time on the server.** The page sends each press of a
-    flipper at once, as a key (`scene.hold`), and not with the next moment
-    (`scene.sense.post`): the next moment can be 100 ms later. The director
-    gives the press the time of the server, and sends it to the flipper
-    and to the ball. The angle of a flipper is a function of the times,
-    so the ball finds the flipper at each part of its step, also for a
-    press in the middle of a step. The page draws a press at once too,
-    before the moment of the server shows it.
-  - **The controls of `sense.js`.** `press`: the half of the table with
-    the point of the press (a finger or the mouse) is its flipper, or the
-    key (Z and Left Shift, M and Right Shift). Each finger counts, so two
-    thumbs hold the two flippers, and one thumb that goes up lowers only
-    its flipper. `pull`: the strength of the part of the pull down the
-    table (to the drain); the down arrow pulls with no direction. A pull
-    is also a press, so a flipper goes up during the pull: that does
-    nothing while the ball is on the plunger. `shake`: a nudge of that
-    strength, a push of the ball up the table. A nudge of 0.9 or more, or
-    the third nudge in 4 seconds, is a tilt: the flippers stop until the
-    ball drains, and the ball scores nothing. The posts of the sense go at
-    most one for each moment. A controller: the d-pad for the flippers
-    (the actions with the codes of the left and right arrows), A to launch
-    (hold it and let go: the pull grows for one second), and B to nudge.
-    These actions have `phone: false`: on a phone the gestures do it.
-  - **The nests.** A nest is built when half of its wasps or more are at
-    home 5.5 or less from it; the page draws a cell for each one. The ball
-    hits a nest when its way goes 6 or less from the middle of a built
-    nest (the edge of the drawn nest): 250 points times the multiplier,
-    and the swarm scatters. The third hit opens the nest: 2,000 points, and
-    the multiplier goes up by one. A wasp on the way of the ball (2.5 or
-    less) that is not in a scatter: 10 points times the multiplier. A slow
-    ball finds no wasps, because they flee it. The three lanes at the top
-    also make the multiplier go up. The three open nests win, with 1,000
-    points for each ball that is left. A ball that drains in the 8 seconds
-    after its launch comes back, one time for each ball.
-  - **In the mode `build`, a wasp has no `separation`.** With it, two wasps
-    that came back side by side could stop far from the nest: separation
-    pushed each one back as much as arrive pulled it. The test measures it:
-    after a scatter, each wasp is nearer to its nest. After a hit, the nest
-    is built again in 5.5 to 6.2 seconds (6 runs with `BOIDS_TICK=100`): a
-    second hit needs that time.
-  - **The balance.** A bot that presses a flipper when the ball comes near
-    it, and that does not aim or nudge, won 2 games of 3 in about 2.5
-    minutes, and lost one with 2 nests open.
+  - **The sight is a boid,** so `evade` has a target that moves with the
+    aim. In front of the rover, `pursue` and `evade` push against each
+    other, and a runner stops at the edge of the radius. `wander` takes it
+    to a side, where the sight is farther than 12 units, and it comes to
+    the rover from a flank. In `ark_arena_test.exs`, a runner that starts
+    60 units in front of the rover comes to it at 82 to 90 degrees from
+    the aim, after 6.3 to 9.1 seconds, and never nearer than 9.8 units to
+    the sight (5 runs). With no `evade`, it comes in 4.2 to 4.7 seconds,
+    at 0 to 55 degrees, and through the sight (0.3 to 7.5 units).
+  - **A hit makes the splitter one size smaller, and it starts one more
+    splitter of that size,** so a hit makes two smaller splitters, and the
+    first splitter stays: the new one can have a relation to it. The new
+    splitter makes the relation `made_by` at its first step. When its
+    maker goes, the relations of the maker go too: the splitter gets no
+    boid from `related`, and hunts alone. A family of splitters is a tree
+    of relations, and the page draws it.
+  - **The weights of a pack.** Each rule steers to a velocity of its own,
+    so `separation` and `cohesion` make a pack slower. With `pursue` 2,
+    `separation` 2 and `cohesion` 1.2, a pack went 3.5 to 4 units in a
+    second (with a speed of 9). With the weights of the table, it goes
+    about 6: a line of 6 grunts closes 31 units on the rover in 5 seconds.
+    The pack of that line gathers to a spread of 4.6 units (7.3 with no
+    `cohesion`), and a tight group of 6 keeps 2.4 units between the
+    nearest two grunts (0.01 with no `separation`).
+  - **A herd.** A goat 10 units from a grunt that comes keeps 14 units
+    from it after 2 seconds; with no `flee`, the grunt takes it, or is
+    nearer than 4 units. Six goats that go out in six directions go one
+    way after 4 seconds: the length of the mean of their directions is
+    0.92 to 0.99 (0.10 to 0.21 with no `alignment` and no `cohesion`), and
+    their spread is 2.1 to 2.5 units (23 to 24).
+  - **The limit of the boids.** A pack comes in only when the arena has
+    room for it: 36 hordes at most, and 10 goats. With the splits, the
+    shots (about 6), the rover, its sight and the shockwaves, a scene has
+    70 boids at most. A test of the last wave, with a rover that fires all
+    the time in a direction that turns, found 30 to 39 (6 runs).
+  - **The controls.** On a computer, the sight follows the mouse, and the
+    mouse button fires. Space is the shake (the option `codes` of
+    `sense`): hold it longer for a larger shockwave. The page has no key
+    of its own: on a phone with no motion (denied, or no sensors), a copy
+    of the button Shockwave of the page shows on the field (the list
+    `mirror`, with `when`). A controller gives that button with A, and
+    Play again with Start.
   - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
-    one scheduler, a moment for the page at each tick, a ball in play all
-    the time and a bot on the flippers) for 10 seconds: 3.83 to 3.91
-    million reductions in 5 runs (median 3.90 million), with 40 boids. The
-    wasps do 3.0 million of them (about 830 for a wasp in a step, as a
-    swift of Swoop Wing), and the ball 0.27 million. With 14 wasps in each
-    swarm in place of 12, the scene did 4.6 to 4.7 million. The moments
-    are 13.5 KB/s.
+    one scheduler, a moment for the page at each tick, and a message of
+    the page at each tick: a rover that drives in a circle and fires all
+    the time) for 10 seconds: the first wave 1.65 to 1.82 million
+    reductions (27 or 28 boids at most, 8 KB/s of moments), and the last
+    wave 2.1 to 3.8 million (33 to 49 boids, 12 to 15 KB/s), in 6 runs
+    each. The work goes with the number of boids: about 65,000 to 78,000
+    reductions for each boid. Rock Patrol, measured in the same way, does
+    1.02 to 1.45 million.
+    `search => 2` for the hordes and the goats saved about 4 % in the
+    first wave, and nothing clear in the last one: the game does not use
+    it.
 
+- Spin Well is the example for a spinner, a control of an arcade
+  machine, with the gestures and the motion of a phone:
+  [`spin_well.ex`](spin_well/spin_well.ex). A well, seen from above, has
+  16 lanes from the deep water in the middle to the rim, in three shapes:
+  a ring, a star and a square. The lantern of the person rides the rim,
+  a lane at a time, and shoots sparks down its lane. The rules of each
+  kind of boid (`combine => sum`):
+
+  | Boid | Mode | Rules and weights |
+  |---|---|---|
+  | The lantern | | No rule: at each step it goes at most 2 lanes to the lane of the spinner, the short way. While the fire is on, it shoots a spark each 0.2 second, with 3 sparks in the well at most. A creature at 3 or less puts out one of its 3 flames; then the lantern is safe for 2 seconds |
+  | The leader of a flock of beetles | `climb` | `follow` 3 with its lane as the path (ahead 4), `separation` 1 of the beetles (radius 2). When the lantern stands over its lane, the leader jumps to the next lane (a new path), and then waits 3 seconds (2 in the last well) before the next jump |
+  | The other beetles of a flock | `trail` | `leader` 3 with the target `{related, follows}` (distance 2.5, slow radius 1.5), `separation` 1.5 of the beetles (radius 2.2). They are 1.5 times as fast as the leader |
+  | A bat of a swarm | `swarm` | `flow` 2.5 with the field of the dark lanes, `separation` 2 of the bats (radius 2.6) |
+  | A beetle or a bat at the rim (the group `rim`) | `rim` | `follow` 4 with the rim as the path, to the lane of the lantern the short way (ahead 3), `separation` 1 of the creatures at the rim (radius 2) |
+  | A spark | | No rule: it flies down its lane at 80, and hits the first creature of its lane on its way in each step |
+
+  The decisions:
+
+  - **The spinner is an angle with no limit.** The page adds the turn of
+    a finger that circles the well (`spin` of `sense.js`) and the turn of
+    the heading (the phone flat on a table, the wheel, Q and E, the right
+    stick of a controller), and sends the sum (`dial`) when it changes.
+    The server moves the lantern one lane for each 1/16 of a turn. A
+    spinner is relative: the lantern does not jump to the finger, it
+    turns as the finger turns. On a computer, the arrows (or A and D)
+    and the d-pad of a controller move the lantern one lane at a press,
+    then one lane each 0.13 second; Space and the button A shoot. The
+    left arrow turns the lantern counter-clockwise, as a knob, so the
+    lantern starts near the top of the well.
+  - **The heading counts only while no finger touches the field,** and a
+    change of one radian or more in one moment does not count: a phone in
+    the hand turns too, and the heading of the gyroscope can jump.
+  - **The fire.** A finger on the field that does not turn the spinner
+    shoots ("Touch and hold"), and so does a second finger while the
+    first one turns. A touch also shoots one spark at once (`shot`), so a
+    short tap shoots. The page reads each finger with `press`. For this
+    game, `sense.js` got two small changes: the spin follows its finger
+    while other fingers touch the field, and an input of `use` with
+    `false` (here `press`) has no part in the line of the controls.
+  - **The light of the lantern moves the creatures.** A leader jumps out
+    of a lit lane, and the field of the bats (`SpinWell.dark/1`, a
+    function of a point) turns a bat near the light to the dark lanes at
+    its side, up to 5 lanes away. Each creature reads the row of the
+    lantern from the world, and a bat makes its field again only when the
+    lantern changes its lane. In the tests, a swarm in the light goes
+    1.75 to 2.25 lanes from its lane in 2 seconds, with no bat in the lit
+    lane; a swarm far from the light stays 0.4 to 0.75 lanes from it.
+  - **A spark checks all of its way** in a step (8 units in a step of 100
+    ms), in its lane only. At its first step it also hits a creature on
+    the rim of its lane: on a star and on a square, the rim is not across
+    the lane, so a part of it is higher than the middle of the lane.
+  - **The rim gives no more points.** With two times more points at the
+    rim, a lantern that stayed at one lane and shot the creatures that
+    came to it got more points in the ring than a lantern that hunted
+    them. Now a bot that holds the fire and never turns clears the ring
+    and the star with a flame lost in each, and loses in the square (4,850
+    points). A bot that turns to the creature nearest to the rim clears
+    the 3 wells in 77 seconds with no flame lost (12,920 points).
+  - **The wells:** the ring (5 groups, 26 creatures), the star (6
+    groups, 38) and the square (8 groups, 54), with 52 creatures at most
+    at one time. A well is clear when its creatures are gone. Then the
+    lantern dives down its lane for 2.5 seconds, and the next well grows
+    from the deep water.
+  - **The path along the rim has only the corners between its ends:** the
+    middle of a lane is on the straight edge between two corners. The
+    rule `follow` reads each segment of its path at each step, so a path
+    with fewer points costs less. In a measurement, a creature at the rim
+    still did about 3 times the reductions of a beetle that climbs (7,000
+    and 2,700 in a second).
+  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
+    one scheduler, a moment for the page at each tick) for 10 seconds,
+    with a person that holds the fire and turns the lantern one lane each
+    0.3 second (and back each 3 seconds): in the ring, 1.05 to 1.50
+    million reductions in 5 runs (median 1.40 million, 16 to 24 boids at
+    most); in the square, the last well, 2.02 to 3.27 million (median
+    2.46 million, 30 to 40 boids at most). Rock Patrol, measured in the
+    same way at the same time, did 1.04 to 1.68 million.
 - Sky Gallery is the example for a light gun with `sense.js`, and for
   `dodge` of a boid that the person moves: [`sky_gallery.ex`](sky_gallery/sky_gallery.ex).
   The page sends the point of the sight (the input `aim`) at each
@@ -1235,160 +1304,90 @@ the permission there on an iPhone yet.
     rules is about a third of a step, because the library checks the
     rules. Rock Patrol, measured in the same way, does 0.94 to 1.53
     million, and Swoop Wing at its start 1.12 million.
-- Spin Well is the example for a spinner, a control of an arcade
-  machine, with the gestures and the motion of a phone:
-  [`spin_well.ex`](spin_well/spin_well.ex). A well, seen from above, has
-  16 lanes from the deep water in the middle to the rim, in three shapes:
-  a ring, a star and a square. The lantern of the person rides the rim,
-  a lane at a time, and shoots sparks down its lane. The rules of each
-  kind of boid (`combine => sum`):
+- Swarm Table is the example for a boid with a physics of its own, and
+  for the controls of a phone: [`swarm_table.ex`](swarm_table/swarm_table.ex).
+  Up the table is +x of the world, so on a phone in portrait the table is
+  upright; on a computer it lies on its side. The rules of each kind of
+  boid (`combine => sum`):
 
   | Boid | Mode | Rules and weights |
   |---|---|---|
-  | The lantern | | No rule: at each step it goes at most 2 lanes to the lane of the spinner, the short way. While the fire is on, it shoots a spark each 0.2 second, with 3 sparks in the well at most. A creature at 3 or less puts out one of its 3 flames; then the lantern is safe for 2 seconds |
-  | The leader of a flock of beetles | `climb` | `follow` 3 with its lane as the path (ahead 4), `separation` 1 of the beetles (radius 2). When the lantern stands over its lane, the leader jumps to the next lane (a new path), and then waits 3 seconds (2 in the last well) before the next jump |
-  | The other beetles of a flock | `trail` | `leader` 3 with the target `{related, follows}` (distance 2.5, slow radius 1.5), `separation` 1.5 of the beetles (radius 2.2). They are 1.5 times as fast as the leader |
-  | A bat of a swarm | `swarm` | `flow` 2.5 with the field of the dark lanes, `separation` 2 of the bats (radius 2.6) |
-  | A beetle or a bat at the rim (the group `rim`) | `rim` | `follow` 4 with the rim as the path, to the lane of the lantern the short way (ahead 3), `separation` 1 of the creatures at the rim (radius 2) |
-  | A spark | | No rule: it flies down its lane at 80, and hits the first creature of its lane on its way in each step |
+  | The ball | `play` | `Ball.slope/3` 1, a rule of its own: 40 units in a second for each second, down the table. Top speed 120. Then `handle_act/1` puts the ball on its true way (`Table.travel/6`) |
+  | | `ready`, `gone` | No rule: the ball stays on the plunger, or it is not on the table |
+  | A flipper | | No rule: it stays at its pivot, and its angle comes from the times of the presses (`Flip`): up at 15 radians in a second, down at 9 |
+  | The plunger | | No rule: the pull moves it down the lane |
+  | A wasp | `home` | `wander` 1.2, `arrive` 0.8 at the nest (slow radius 7), `cohesion` 0.5 (its own swarm: the group `{wasps, N}`), `separation` 1.2 (radius 1.8), `flee` 5 of `{group, ball}` (radius 9). Speed 6 |
+  | | `scatter`: the ball struck it, or hit its nest | `flee` 3 of the point of the hit, `separation` 1 (radius 2.5), `wander` 0.6, `contain` 2 in the playfield. Speed 16, for 1.5 to 2.5 seconds |
+  | | `build`: after a scatter, or 9 or more from its nest | `arrive` 2.5 at the nest (slow radius 6), `cohesion` 1, `flee` 5 of the ball. Speed 10. At 3.5 or less from the nest, it is `home` again |
 
   The decisions:
 
-  - **The spinner is an angle with no limit.** The page adds the turn of
-    a finger that circles the well (`spin` of `sense.js`) and the turn of
-    the heading (the phone flat on a table, the wheel, Q and E, the right
-    stick of a controller), and sends the sum (`dial`) when it changes.
-    The server moves the lantern one lane for each 1/16 of a turn. A
-    spinner is relative: the lantern does not jump to the finger, it
-    turns as the finger turns. On a computer, the arrows (or A and D)
-    and the d-pad of a controller move the lantern one lane at a press,
-    then one lane each 0.13 second; Space and the button A shoot. The
-    left arrow turns the lantern counter-clockwise, as a knob, so the
-    lantern starts near the top of the well.
-  - **The heading counts only while no finger touches the field,** and a
-    change of one radian or more in one moment does not count: a phone in
-    the hand turns too, and the heading of the gyroscope can jump.
-  - **The fire.** A finger on the field that does not turn the spinner
-    shoots ("Touch and hold"), and so does a second finger while the
-    first one turns. A touch also shoots one spark at once (`shot`), so a
-    short tap shoots. The page reads each finger with `press`. For this
-    game, `sense.js` got two small changes: the spin follows its finger
-    while other fingers touch the field, and an input of `use` with
-    `false` (here `press`) has no part in the line of the controls.
-  - **The light of the lantern moves the creatures.** A leader jumps out
-    of a lit lane, and the field of the bats (`SpinWell.dark/1`, a
-    function of a point) turns a bat near the light to the dark lanes at
-    its side, up to 5 lanes away. Each creature reads the row of the
-    lantern from the world, and a bat makes its field again only when the
-    lantern changes its lane. In the tests, a swarm in the light goes
-    1.75 to 2.25 lanes from its lane in 2 seconds, with no bat in the lit
-    lane; a swarm far from the light stays 0.4 to 0.75 lanes from it.
-  - **A spark checks all of its way** in a step (8 units in a step of 100
-    ms), in its lane only. At its first step it also hits a creature on
-    the rim of its lane: on a star and on a square, the rim is not across
-    the lane, so a part of it is higher than the middle of the lane.
-  - **The rim gives no more points.** With two times more points at the
-    rim, a lantern that stayed at one lane and shot the creatures that
-    came to it got more points in the ring than a lantern that hunted
-    them. Now a bot that holds the fire and never turns clears the ring
-    and the star with a flame lost in each, and loses in the square (4,850
-    points). A bot that turns to the creature nearest to the rim clears
-    the 3 wells in 77 seconds with no flame lost (12,920 points).
-  - **The wells:** the ring (5 groups, 26 creatures), the star (6
-    groups, 38) and the square (8 groups, 54), with 52 creatures at most
-    at one time. A well is clear when its creatures are gone. Then the
-    lantern dives down its lane for 2.5 seconds, and the next well grows
-    from the deep water.
-  - **The path along the rim has only the corners between its ends:** the
-    middle of a lane is on the straight edge between two corners. The
-    rule `follow` reads each segment of its path at each step, so a path
-    with fewer points costs less. In a measurement, a creature at the rim
-    still did about 3 times the reductions of a beetle that climbs (7,000
-    and 2,700 in a second).
+  - **The library moves the ball with its rule, and the ball corrects the
+    way.** At each step the library gives the ball the velocity of the
+    slope, and moves it. Then `handle_act/1` moves the ball again from
+    the start of the step, along the walls, the bumpers and the flippers,
+    with that velocity. The way has parts: each part moves the ball, and
+    the face of a flipper that turns, by less than 0.45 of the radius of
+    the ball (0.72 units). So a fast ball (12 units in a step of 100 ms)
+    touches each wall on its way, as the shots of Swoop Wing do. At a
+    contact the ball goes back out of the wall to the side where it came
+    from, and bounces: 0.45 for a wall, 0.5 and a kick of 24 for a sling,
+    0.6 and a kick of 26 for a bumper, 0.3 for a flipper with the velocity
+    of its face. A test sends the ball from 400 random points of the
+    table in 4 random directions at the top speed, with a step of 100 ms:
+    it never goes through a wall, a bumper or a flipper. A gate lets the
+    ball out of the lane of the plunger, and not back.
+  - **A press has a time on the server.** The page sends each press of a
+    flipper at once, as a key (`scene.hold`), and not with the next moment
+    (`scene.sense.post`): the next moment can be 100 ms later. The director
+    gives the press the time of the server, and sends it to the flipper
+    and to the ball. The angle of a flipper is a function of the times,
+    so the ball finds the flipper at each part of its step, also for a
+    press in the middle of a step. The page draws a press at once too,
+    before the moment of the server shows it.
+  - **The controls of `sense.js`.** `press`: the half of the table with
+    the point of the press (a finger or the mouse) is its flipper, or the
+    key (Z and Left Shift, M and Right Shift). Each finger counts, so two
+    thumbs hold the two flippers, and one thumb that goes up lowers only
+    its flipper. `pull`: the strength of the part of the pull down the
+    table (to the drain); the down arrow pulls with no direction. A pull
+    is also a press, so a flipper goes up during the pull: that does
+    nothing while the ball is on the plunger. `shake`: a nudge of that
+    strength, a push of the ball up the table. A nudge of 0.9 or more, or
+    the third nudge in 4 seconds, is a tilt: the flippers stop until the
+    ball drains, and the ball scores nothing. The posts of the sense go at
+    most one for each moment. A controller: the d-pad for the flippers
+    (the actions with the codes of the left and right arrows), A to launch
+    (hold it and let go: the pull grows for one second), and B to nudge.
+    These actions have `phone: false`: on a phone the gestures do it.
+  - **The nests.** A nest is built when half of its wasps or more are at
+    home 5.5 or less from it; the page draws a cell for each one. The ball
+    hits a nest when its way goes 6 or less from the middle of a built
+    nest (the edge of the drawn nest): 250 points times the multiplier,
+    and the swarm scatters. The third hit opens the nest: 2,000 points, and
+    the multiplier goes up by one. A wasp on the way of the ball (2.5 or
+    less) that is not in a scatter: 10 points times the multiplier. A slow
+    ball finds no wasps, because they flee it. The three lanes at the top
+    also make the multiplier go up. The three open nests win, with 1,000
+    points for each ball that is left. A ball that drains in the 8 seconds
+    after its launch comes back, one time for each ball.
+  - **In the mode `build`, a wasp has no `separation`.** With it, two wasps
+    that came back side by side could stop far from the nest: separation
+    pushed each one back as much as arrive pulled it. The test measures it:
+    after a scatter, each wasp is nearer to its nest. After a hit, the nest
+    is built again in 5.5 to 6.2 seconds (6 runs with `BOIDS_TICK=100`): a
+    second hit needs that time.
+  - **The balance.** A bot that presses a flipper when the ball comes near
+    it, and that does not aim or nudge, won 2 games of 3 in about 2.5
+    minutes, and lost one with 2 nests open.
   - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
-    one scheduler, a moment for the page at each tick) for 10 seconds,
-    with a person that holds the fire and turns the lantern one lane each
-    0.3 second (and back each 3 seconds): in the ring, 1.05 to 1.50
-    million reductions in 5 runs (median 1.40 million, 16 to 24 boids at
-    most); in the square, the last well, 2.02 to 3.27 million (median
-    2.46 million, 30 to 40 boids at most). Rock Patrol, measured in the
-    same way at the same time, did 1.04 to 1.68 million.
-- Ark Arena is the example for the sticks and the shake of `sense.js`,
-  for `evade` of a boid that moves, and for a boid that starts a boid
-  with a relation to it: [`ark_arena.ex`](ark_arena/ark_arena.ex). The
-  page sends the two sticks with the moments (`{"move": [x, y], "aim":
-  [x, y], "fire": true}`, at most one message for each moment), and a
-  shake as `{"wave": strength}`. A director has the waves, the score,
-  the hull of the rover (3 hits) and its shockwaves (3 for a game). The
-  rules of each kind of boid (`combine => sum`):
-
-  | Boid | Rules and weights |
-  |---|---|
-  | The rover | `Rover.drive/3` 1, a rule of its own: to the velocity of the left stick, 20 units in a second at most. It stops at the sides of the arena. While the right stick is held, a shot each 0.12 second, at 50 units in a second for 0.65 second |
-  | The sight | `Sight.keep/3` 1, a rule of its own: to its place 12 units in front of the rover, along the aim, in one step |
-  | A grunt | `pursue` 3 of the rover, `pursue` 3.5 of the group `goats` (a goat that it sees), `separation` 1.5 from the hordes (radius 2.6), `cohesion` 0.6 with the grunts (radius 12), `contain` 3 (margin 4). Speed 10, and 0.5 more for each wave |
-  | A runner | `pursue` 2 of the rover, `evade` 4 of the sight (radius 12, `max_time` 0.5), `wander` 1.5, `separation` 2 (radius 3), `contain` 3. Speed 14, and 0.5 more for each wave |
-  | A splitter that hunts | `pursue` 1.5 of the rover, `wander` 0.8, `separation` 1.5 (radius 3), `contain` 3 (margin 5). Speed 5.5, and 0.3 more for each wave |
-  | A splitter with a maker | `leader` 4 with the target `{related, made_by}` (distance 3.5, slow radius 4), `separation` 1.5, `contain` 3. 1.5 times as fast as a splitter that hunts |
-  | A goat | `flee` 3 of each kind of horde (three rules, radius 12), `separation` 1.5 from the goats (radius 2.6), `alignment` 0.8, `cohesion` 1, `wander` 0.5, `contain` 4 (margin 10). Speed 8.5 |
-  | A shot, a shockwave | No rule. A shot flies straight. A shockwave stays at its place, and its ring grows in 0.45 second to 12 + 16 times the strength of the shake |
-
-  The decisions:
-
-  - **The sight is a boid,** so `evade` has a target that moves with the
-    aim. In front of the rover, `pursue` and `evade` push against each
-    other, and a runner stops at the edge of the radius. `wander` takes it
-    to a side, where the sight is farther than 12 units, and it comes to
-    the rover from a flank. In `ark_arena_test.exs`, a runner that starts
-    60 units in front of the rover comes to it at 82 to 90 degrees from
-    the aim, after 6.3 to 9.1 seconds, and never nearer than 9.8 units to
-    the sight (5 runs). With no `evade`, it comes in 4.2 to 4.7 seconds,
-    at 0 to 55 degrees, and through the sight (0.3 to 7.5 units).
-  - **A hit makes the splitter one size smaller, and it starts one more
-    splitter of that size,** so a hit makes two smaller splitters, and the
-    first splitter stays: the new one can have a relation to it. The new
-    splitter makes the relation `made_by` at its first step. When its
-    maker goes, the relations of the maker go too: the splitter gets no
-    boid from `related`, and hunts alone. A family of splitters is a tree
-    of relations, and the page draws it.
-  - **The weights of a pack.** Each rule steers to a velocity of its own,
-    so `separation` and `cohesion` make a pack slower. With `pursue` 2,
-    `separation` 2 and `cohesion` 1.2, a pack went 3.5 to 4 units in a
-    second (with a speed of 9). With the weights of the table, it goes
-    about 6: a line of 6 grunts closes 31 units on the rover in 5 seconds.
-    The pack of that line gathers to a spread of 4.6 units (7.3 with no
-    `cohesion`), and a tight group of 6 keeps 2.4 units between the
-    nearest two grunts (0.01 with no `separation`).
-  - **A herd.** A goat 10 units from a grunt that comes keeps 14 units
-    from it after 2 seconds; with no `flee`, the grunt takes it, or is
-    nearer than 4 units. Six goats that go out in six directions go one
-    way after 4 seconds: the length of the mean of their directions is
-    0.92 to 0.99 (0.10 to 0.21 with no `alignment` and no `cohesion`), and
-    their spread is 2.1 to 2.5 units (23 to 24).
-  - **The limit of the boids.** A pack comes in only when the arena has
-    room for it: 36 hordes at most, and 10 goats. With the splits, the
-    shots (about 6), the rover, its sight and the shockwaves, a scene has
-    70 boids at most. A test of the last wave, with a rover that fires all
-    the time in a direction that turns, found 30 to 39 (6 runs).
-  - **The controls.** On a computer, the sight follows the mouse, and the
-    mouse button fires. Space is the shake (the option `codes` of
-    `sense`): hold it longer for a larger shockwave. The page has no key
-    of its own: on a phone with no motion (denied, or no sensors), a copy
-    of the button Shockwave of the page shows on the field (the list
-    `mirror`, with `when`). A controller gives that button with A, and
-    Play again with Start.
-  - **The work of the scene** on the settings of Workers (`BOIDS_TICK=100`,
-    one scheduler, a moment for the page at each tick, and a message of
-    the page at each tick: a rover that drives in a circle and fires all
-    the time) for 10 seconds: the first wave 1.65 to 1.82 million
-    reductions (27 or 28 boids at most, 8 KB/s of moments), and the last
-    wave 2.1 to 3.8 million (33 to 49 boids, 12 to 15 KB/s), in 6 runs
-    each. The work goes with the number of boids: about 65,000 to 78,000
-    reductions for each boid. Rock Patrol, measured in the same way, does
-    1.02 to 1.45 million.
-    `search => 2` for the hordes and the goats saved about 4 % in the
-    first wave, and nothing clear in the last one: the game does not use
-    it.
+    one scheduler, a moment for the page at each tick, a ball in play all
+    the time and a bot on the flippers) for 10 seconds: 3.83 to 3.91
+    million reductions in 5 runs (median 3.90 million), with 40 boids. The
+    wasps do 3.0 million of them (about 830 for a wasp in a step, as a
+    swift of Swoop Wing), and the ball 0.27 million. With 14 wasps in each
+    swarm in place of 12, the scene did 4.6 to 4.7 million. The moments
+    are 13.5 KB/s.
 
 ## The limit of the scenes
 
