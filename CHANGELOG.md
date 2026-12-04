@@ -377,7 +377,9 @@ loads as before.
   phone, face down, and gestures with many fingers (a tap, a drag, a flick, a pinch, a
   twist, a spin, a pull, two sticks), in the directions of the world. Each input has a
   way with the mouse and the keys, and the sticks come from a controller too (the left
-  stick also moves the aim). A check in
+  stick also moves the aim). A game can take no motion of the phone (`motion: false`): its
+  tilt then comes from the keys, the mouse and a controller. Shift and a click is a tap of
+  two fingers, and in a game with no heading the wheel alone is a pinch. A check in
   Chromium with fake sensors runs in CI (`examples/sense_check.js`).
 - Code forks: the button Fork of a game opens the core of the game as a script in Erlang or in
   Elixir in the playground (Hedge Run, Swoop Wing and Night Fold). The visitor changes the code

@@ -468,6 +468,7 @@ example `%{"paddle" => x}`.
 | `codes` | Other keys for an input, as the codes of `KeyboardEvent.code`: `codes: {shake: ["KeyB"]}`, or `{tilt: {left: [...], right: [...], up: [...], down: [...]}}`. The defaults are in `BoidsSense.codes`. |
 | `spin: {center}` | The point of the world that a finger circles for `spin`, or a function that gives it. The default is the middle of the world. |
 | `sticks: {from}` | The point of the world from which the mouse aims the right stick (the ship of the person), or a function that gives it. The default is the middle of the world. |
+| `motion: false` | The game uses no motion of the phone: the tilt comes only from the keys, the mouse and the left stick of a controller, the state of the motion is `"off"`, and the page asks for no permission. On a phone, the line of the controls has no tilt. Bloom Guard moves its rain cloud so. |
 
 `scene.sense` has the values at once, with their defaults: the page can
 read them in `beneath` and `above`. `scene.sense.ready` is true when
@@ -499,12 +500,12 @@ there from then on (the functions of `on` and `send` run only then).
 | `aim` | `sense.aim`, the event `calibrate` | Point the phone. First the field shows "Hold the phone at the middle, and tap": that tap is the middle, and the game gets no event `tap` for it. The long side of the field is 50 degrees. | The point under the mouse. A controller: the left stick moves the aim from where it is, 0.7 of the width of the world in a second at a full tilt. |
 | `shake` | the event `shake` `{strength}` | Shake the phone. An acceleration of 12 m/s² or more (with no gravity) starts a shake, and 150 ms later the event gives the peak / 30 m/s², at most 1. The next shake can start 350 ms later. | N gives 0.4, and more when you hold it longer: 1 at 0.6 seconds. |
 | `face` | `sense.face`, the event `face` `{down}` | Turn the phone face down, and face up again. | Hold F. |
-| `tap` | the event `tap` `{count, point, side}` | A touch of one finger or more, shorter than 0.3 seconds, that moves 10 pixels or less. `count` is the most fingers on the field at one time. | A click (1), a right click (2). |
+| `tap` | the event `tap` `{count, point, side}` | A touch of one finger or more, shorter than 0.3 seconds, that moves 10 pixels or less. `count` is the most fingers on the field at one time. | A click (1), a right click or Shift and a click (2). |
 | `hold` | the event `hold` `{point, side}` | Touch and hold for 0.5 seconds. Then the touch is not a tap. | Click and hold. |
 | `press` | the event `press` `{down, side, point, id}` | Each finger that touches the field (`down: true`) and goes up. `side` is the half of the field on the screen: `"left"` or `"right"`. | The mouse button. Z or Left Shift (left), / or Right Shift (right): `point` is null. |
 | `drag` | the event `drag` `{phase, point, start, change}` | One finger that moves. `change` is the vector since the last event. | Drag with the mouse. |
 | `flick` | the event `flick` `{velocity, speed, point}` | A drag that is fast at the release: 0.5 pixels in a millisecond or more, in its last 100 ms. `velocity` is in units of the world in a second. | Drag fast, and let go. |
-| `pinch` | the event `pinch` `{phase, scale, change, point}` | Two fingers. `scale` is from the start of the pinch, `change` from the last event: multiply a size by `change`. | Ctrl and the wheel (also a pinch of a trackpad), - and +. |
+| `pinch` | the event `pinch` `{phase, scale, change, point}` | Two fingers. `scale` is from the start of the pinch, `change` from the last event: multiply a size by `change`. | Ctrl and the wheel (also a pinch of a trackpad), - and +. In a game with no `heading`, the wheel alone too. |
 | `twist` | the event `twist` `{phase, angle, change}` | Two fingers that turn. | Shift and the wheel. |
 | `spin` | `sense.spin`, the event `spin` `{angle, change}` | A finger that circles the point `spin.center`. Near that point (0.08 of the short side of the world), the finger turns nothing. The spin follows the first finger of a gesture, also while other fingers touch the field. | Drag in a circle. |
 | `pull` | the event `pull` `{phase, strength, vector, point}` | Pull a finger, and let go. `vector` goes from the start to the finger; `strength` is 1 at 0.35 of the short side of the field. A pull is also a drag: the game checks the direction of `vector`. | Drag, or hold Space (1 after one second). The vector of Space is down the screen. |

@@ -24,6 +24,9 @@
 //   (default: the middle of the world), or a function that gives it.
 // - `sticks: {from}`: the point of the world from which the mouse aims
 //   the right stick (default: the middle of the world), or a function.
+// - `motion: false`: the game uses no motion of the phone. The tilt then
+//   comes only from the keys, the mouse and a controller, and the page
+//   asks for no permission.
 //
 // The values (`scene.sense`): `tilt` {x, y} from -1 to 1 (and `from`,
 // the input that moved it last: "motion", "mouse", "keys" or "stick"),
@@ -89,7 +92,7 @@
     aim: ["Point the phone", "The mouse"],
     shake: ["Shake the phone", "{shake} (hold it longer for a hard shake)"],
     face: ["Turn the phone face down", "Hold {face}"],
-    tap: [["Tap", "Tap with two fingers"], ["Click", "Right click"]],
+    tap: [["Tap", "Tap with two fingers"], ["Click", "Right click, or Shift and a click"]],
     hold: ["Touch and hold", "Click and hold"],
     press: ["Touch a side of the field", "The mouse, or {press}"],
     drag: ["Drag", "Drag"],
@@ -173,7 +176,9 @@
     var on = options.on || {};
     var codes = {};
     Object.keys(CODES).forEach(function (name) { codes[name] = (options.codes && options.codes[name]) || CODES[name]; });
-    var usesMotion = MOTION.some(function (name) { return use[name]; });
+    // `motion: false`: the tilt of a game comes from the keys, the mouse
+    // and a controller only.
+    var usesMotion = options.motion !== false && MOTION.some(function (name) { return use[name]; });
     var usesGestures = GESTURES.some(function (name) { return use[name]; });
     var fake = window.__sense && typeof window.__sense === "object" ? window.__sense : null;
 
@@ -229,6 +234,8 @@
 
     function ways(name, phone) {
       var way = WAYS[name][phone ? 0 : 1];
+      // In a game with no heading, the wheel alone is a pinch too.
+      if (name === "pinch" && !phone && !use.heading) { way = "The wheel, or {pinch}"; }
       var fill = function (text) {
         return text.replace(/\{([\w.]+)\}/g, function (all, key) {
           var path = key.split("."), value = codes[path[0]];
@@ -246,7 +253,7 @@
       var parts = [];
       Object.keys(use).forEach(function (name) {
         if (!WAYS[name] || purposes[name] === false) { return; }
-        if (phone && MOTION.indexOf(name) >= 0 && (state.motion === "denied" || state.motion === "none")) { return; }
+        if (phone && MOTION.indexOf(name) >= 0 && (state.motion === "denied" || state.motion === "none" || state.motion === "off")) { return; }
         var way = ways(name, phone), purpose = purposes[name];
         if (Array.isArray(way)) {
           var what = Array.isArray(purpose) ? purpose : [purpose];
@@ -669,7 +676,8 @@
       if (usesGestures) { event.preventDefault(); }
       try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* the pointer is gone */ }
       var finger = fingers[event.pointerId] = {
-        id: event.pointerId, touch: touch, weight: !touch && event.button === 2 ? 2 : 1,
+        // A right click, or Shift and a click, is a tap of two fingers.
+        id: event.pointerId, touch: touch, weight: !touch && (event.button === 2 || event.shiftKey) ? 2 : 1,
         x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY, t0: now,
         side: side(event.clientX), moved: false, trail: [[now, event.clientX, event.clientY]]
       };
@@ -811,6 +819,8 @@
         if (event.deltaMode === 1) { delta *= 33; }
         if (!delta) { return; }
         var kind = event.ctrlKey ? "pinch" : (event.shiftKey ? "twist" : "heading");
+        // In a game with a pinch and no heading, the wheel alone is a pinch.
+        if (kind === "heading" && !use.heading && use.pinch) { kind = "pinch"; }
         if (!use[kind]) { return; }
         event.preventDefault();
         setDevice("computer");

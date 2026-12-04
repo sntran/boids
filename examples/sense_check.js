@@ -84,6 +84,8 @@ const demo = `<!doctype html>
     },
     sense: {
       use: use, on: on,
+      // ?motion=off: a game with no motion of the phone.
+      motion: params.get("motion") === "off" ? false : undefined,
       help: params.get("help") === "field" ? undefined : document.getElementById("help"),
       send: function (sense) { return {t: [Math.round(sense.tilt.x * 100) / 100, Math.round(sense.tilt.y * 100) / 100]}; }
     }
@@ -330,6 +332,31 @@ async function onComputer(browser) {
   check("computer: an input with false gives its events", (await got(t, "press")).length === 2);
   await p.page.close();
 
+  // A game with the tilt, a tap and a pinch, and no motion (Bloom Guard):
+  // Shift and a click is a tap of two, and the wheel alone is a pinch.
+  p = await open(ctx, "use=tilt,tap,pinch&motion=off");
+  t = p.target; b = p.box;
+  await holds(t, "computer: a game with no motion has the state off", "s.motion === 'off'");
+  const help3 = await t.locator("#help").textContent();
+  check("computer: the line of a game with a pinch and no heading", help3.includes("The arrows or the mouse: check tilt") &&
+    help3.includes("Right click, or Shift and a click: check burst") && help3.includes("The wheel, or - and +: check pinch"), help3);
+  await clear(t);
+  await p.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await p.page.keyboard.down("Shift");
+  await p.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await p.page.keyboard.up("Shift");
+  await p.page.mouse.wheel(0, -100);
+  await wait(150);
+  const shiftTaps = await got(t, "tap"), wheelPinches = await got(t, "pinch");
+  check("computer: Shift and a click is a tap of two", shiftTaps.length === 1 && shiftTaps[0].count === 2, shiftTaps);
+  check("computer: the wheel alone is a pinch in a game with no heading", wheelPinches.length === 1 && wheelPinches[0].change > 1.2, wheelPinches);
+  check("computer: the wheel of the pinch does not scroll the page", (await p.page.evaluate(() => window.scrollY)) === 0);
+  await p.page.keyboard.down("ArrowLeft");
+  await holds(t, "computer: with no motion, the key left tilts to -x", "s.tilt.x < -0.95 && s.tilt.from === 'keys'");
+  await p.page.keyboard.up("ArrowLeft");
+  check("computer: no error on the page with no motion", p.errors.length === 0, p.errors);
+  await p.page.close();
+
   // The sticks: the keys, the mouse and a controller.
   p = await open(ctx, "use=sticks,heading");
   t = p.target; b = p.box;
@@ -464,6 +491,21 @@ async function onPhone(browser) {
   check("phone (iOS): the page gets the event motion denied", (await got(t, "motion")).some((m) => m.state === "denied"));
   const help2 = await t.locator("#help").textContent();
   check("phone (iOS): after a no, the line has no motion", !help2.includes("Tilt") && help2.includes("Tap: check tap"), help2);
+  await p.page.close();
+  await ctx.close();
+
+  // iOS, and a game with no motion: no button, no reading, no tilt.
+  ctx = await context(browser, phone, () => { window.__sense = { permission: "granted" }; });
+  p = await open(ctx, "use=tilt,tap&motion=off");
+  t = p.target;
+  await holds(t, "phone: a game with no motion has the state off", "s.motion === 'off'");
+  check("phone: a game with no motion shows no button for the motion", (await t.locator(".sense-start").count()) === 0);
+  await t.evaluate(() => window.__sense.tilt(1, 0));
+  await wait(300);
+  const still = await sense(t);
+  check("phone: a game with no motion gets no tilt from the phone", still.motion === "off" && still.tilt.x === 0 && still.tilt.y === 0, still.tilt);
+  const help4 = await t.locator("#help").textContent();
+  check("phone: the line of a game with no motion has no tilt", !help4.includes("Tilt") && help4.includes("Tap: check tap"), help4);
   await p.page.close();
   await ctx.close();
 
