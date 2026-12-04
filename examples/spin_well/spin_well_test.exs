@@ -9,7 +9,10 @@ defmodule BoidsExamples.Games.SpinWellTest do
   alias BoidsExamples.Games.SpinWell.{Creature, Director}
 
   # Start a scene in a process of its own. The scene stops with that process.
+  # The first group of the well comes after 10 minutes, if the test does
+  # not give its time (`first`).
   defp scene(definition) do
+    definition = Map.put_new(definition, :first, 600_000)
     test = self()
 
     pid =
@@ -23,8 +26,8 @@ defmodule BoidsExamples.Games.SpinWellTest do
     scene
   end
 
-  # A well for a test: one flock of one beetle, which comes after 10
-  # minutes. A test starts the creatures that it needs.
+  # A well for a test: one flock of one beetle, which comes at the time
+  # `first` of the scene. A test starts the creatures that it needs.
   defp level(changes \\ %{}) do
     Map.merge(
       %{

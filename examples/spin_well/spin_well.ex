@@ -865,7 +865,7 @@ defmodule BoidsExamples.Games.SpinWell do
     # --- The wells and their creatures ------------------------------------
 
     # Start a well: clear the world, then a new lantern at the lane of the
-    # person. The first group comes after 2 seconds.
+    # person. The first group comes after 1 second.
     defp level(%{space: space} = state, number) do
       for %{id: id} <- :boids.snapshot(space, :local), do: :boids.remove(space, id)
       level = Enum.at(state.levels, number - 1)
@@ -882,7 +882,7 @@ defmodule BoidsExamples.Games.SpinWell do
           queue: [],
           bands: %{},
           pids: %{},
-          next_group: Game.now() + Map.get(state.options, :first, 2000),
+          next_group: Game.now() + Map.get(state.options, :first, 1000),
           lantern: lantern,
           state: :play,
           dive: nil,
