@@ -217,7 +217,7 @@ defmodule BoidsExamples.Games.SwarmTable do
         lanes: for(u <- [24, 36, 48], do: {at.(u + 0.6, 133), at.(u + 11.4, 133)}),
         nests: [at.(16, 78), at.(68, 78), at.(42, 96)],
         # The edge of the playfield and of the lane, for the page.
-        outline:
+        playfield:
           outer ++
             Enum.map([{17, 30}, {26, 20}, {26, 0}, {58, 0}, {58, 20}, {67, 30}, {82, 56}, {82, 0}], fn {u, v} ->
               at.(u, v)
@@ -252,7 +252,7 @@ defmodule BoidsExamples.Games.SwarmTable do
           ),
         lanes: for({{ax, ay}, {bx, by}} <- table.lanes, do: [r(ax), r(ay), r(bx), r(by)]),
         nests: for({x, y} <- table.nests, do: [r(x), r(y)]),
-        outline: for({x, y} <- table.outline, do: [r(x), r(y)]),
+        playfield: for({x, y} <- table.playfield, do: [r(x), r(y)]),
         ball: Game.radius(),
         thick: @thick
       }

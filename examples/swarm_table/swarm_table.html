@@ -230,7 +230,7 @@
     if (!table) { return; }
     var X = function (x) { return x * scale; }, Y = function (y) { return (height - y) * scale; };
     ctx.beginPath();
-    table.outline.forEach(function (p, i) { if (i === 0) { ctx.moveTo(X(p[0]), Y(p[1])); } else { ctx.lineTo(X(p[0]), Y(p[1])); } });
+    table.playfield.forEach(function (p, i) { if (i === 0) { ctx.moveTo(X(p[0]), Y(p[1])); } else { ctx.lineTo(X(p[0]), Y(p[1])); } });
     ctx.closePath();
     ctx.fillStyle = c.cool; ctx.globalAlpha = 0.12; ctx.fill(); ctx.globalAlpha = 1;
 

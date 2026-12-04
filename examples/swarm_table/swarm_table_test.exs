@@ -224,7 +224,7 @@ defmodule BoidsExamples.Games.SwarmTableTest do
   test "the ball does not go through a wall, a bumper or a flipper at the top speed with a step of 100 ms" do
     table = Table.build()
     flips = rest_flips(table)
-    polygon = table.outline
+    polygon = table.playfield
     :rand.seed(:exsss, {1, 2, 3})
 
     starts =
