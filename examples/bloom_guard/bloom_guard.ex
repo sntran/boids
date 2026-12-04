@@ -191,7 +191,7 @@ defmodule BoidsExamples.Games.BloomGuard do
     @push_top 45.0
     # The spring to the mouse, and its damping.
     @spring 10.0
-    @damping 5.2
+    @damping 4.4
     # The cloud keeps this far from a side, and keeps this part of its
     # speed after a bounce.
     @edge 3.0
@@ -345,7 +345,7 @@ defmodule BoidsExamples.Games.BloomGuard do
         {:arrive, 2.5, %{target: bed, slow_radius: 6.0}},
         {:cohesion, 0.8, %{radius: 14.0}},
         {:separation, 1.6, %{radius: 2.6}},
-        {:wander, 0.5}
+        {:wander, 1.2, %{radius: 2.0, jitter: 3.0}}
       ]
     end
 
@@ -582,7 +582,8 @@ defmodule BoidsExamples.Games.BloomGuard do
     # The options are from a test: the waves, the first wave, the time of
     # the first swarm (`first`, nil for no swarm), the entry of the swarms
     # (`entry`, a point) and their bed (`bed`, an index), the flowers of
-    # each bed (`flowers`), the water, and the large showers.
+    # the beds (`flowers`), the water, the large showers, and the place of
+    # the cloud (`pos`).
     @impl true
     def init({space, options}) do
       state = %{
@@ -597,7 +598,7 @@ defmodule BoidsExamples.Games.BloomGuard do
         owner: %{},
         made: 0,
         count: 0,
-        flowers: List.duplicate(Map.get(options, :flowers, Game.flowers()), length(Game.beds())),
+        flowers: flowers(options),
         water: Map.get(options, :water, Game.water()),
         storms: Map.get(options, :storms, Game.storms()),
         size: 8.0,
@@ -613,7 +614,7 @@ defmodule BoidsExamples.Games.BloomGuard do
 
       # The director stops with the world.
       Process.monitor(space.owner)
-      {:ok, _cloud} = :gen_boid.start(space, Cloud, %{})
+      {:ok, _cloud} = :gen_boid.start(space, Cloud, Map.take(options, [:pos]))
       send(self(), :tick)
       {:ok, wave(state, Map.get(options, :wave, 1))}
     end
@@ -730,6 +731,11 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     # --- The waves, the swarms and the beds --------------------------------
 
+    # The flowers of each bed at the start: the option `flowers` of a test
+    # is a number for each bed, or a list.
+    defp flowers(%{flowers: list}) when is_list(list), do: list
+    defp flowers(options), do: List.duplicate(Map.get(options, :flowers, Game.flowers()), length(Game.beds()))
+
     # Start a wave: its swarms come one by one.
     defp wave(state, number) do
       wave = Enum.at(state.waves, number - 1)
@@ -757,7 +763,7 @@ defmodule BoidsExamples.Games.BloomGuard do
         state
         | swarms: %{},
           owner: %{},
-          flowers: List.duplicate(Map.get(state.options, :flowers, Game.flowers()), length(Game.beds())),
+          flowers: flowers(state.options),
           water: Game.water(),
           storms: Map.get(state.options, :storms, Game.storms()),
           score: 0
@@ -891,7 +897,7 @@ defmodule BoidsExamples.Games.BloomGuard do
       flowers =
         Enum.map(state.flowers, fn
           0 -> 0
-          left -> min(left + Game.regrow(), Map.get(state.options, :flowers, Game.flowers()))
+          left -> min(left + Game.regrow(), Game.flowers())
         end)
 
       state = %{
