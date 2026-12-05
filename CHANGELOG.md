@@ -386,22 +386,24 @@ loads as before.
   way with the mouse and the keys, and the sticks come from a controller too (the left
   stick also moves the aim). A game can take no motion of the phone (`motion: false`): its
   tilt then comes from the keys, the mouse and a controller. Shift and a click is a tap of
-  two fingers, and in a game with no heading the wheel alone is a pinch. A check in
-  Chromium with fake sensors runs in CI (`examples/sense_check.js`).
+  two fingers, and in a game with no heading the wheel alone is a pinch. The tilt tells
+  the input that moved it last (`tilt.from`), and in a game with no sticks the left stick
+  of a controller gives the tilt. The spin follows its finger also while other fingers
+  touch the field, and an input of `use` with `false` gives its events with no part in the
+  line of the controls. A check in Chromium with fake sensors runs in CI
+  (`examples/sense_check.js`).
 - Code forks: the button Fork of a game opens the core of the game as a script in Erlang or in
-  Elixir in the playground (Hedge Run, Swoop Wing and Night Fold). The visitor changes the code
+  Elixir in the playground. Each game of the site has a fork. The visitor changes the code
   and runs it, through a restricted evaluation with an allowlist (`erl_eval`, and Elixir
   expanded to the same Erlang forms), with budgets of time, reductions and memory. A fork runs
   only where the VM is the visitor's own (GitHub Pages, or `BOIDS_FORKS=code`); on Workers, the
   button goes to GitHub Pages. A link of Share has the code, and does not run it before Run.
-  way with the mouse and the keys, and the sticks come from a controller too. The tilt
-  tells the input that moved it last (`tilt.from`), and in a game with no sticks the left
-  stick of a controller gives the tilt. A check in Chromium with fake sensors runs in CI
-  (`examples/sense_check.js`).
-  way with the mouse and the keys, and the sticks come from a controller too. A check in
-  Chromium with fake sensors runs in CI (`examples/sense_check.js`). The spin follows its
-  finger also while other fingers touch the field, and an input of `use` with `false`
-  gives its events with no part in the line of the controls.
+- A fork can use the gestures and the motion of `sense.js` (the key `sense`): `Tick` has the
+  values and the events of the inputs, and `Seen` has the values. The server checks each
+  message of the page: only the inputs of the fork, numbers in their ranges, points in the
+  box, and 16 events at most. The playground draws grids of squares and of hexagons, with a
+  shade for the costs of the cells, and the new grids after a step changes them. The shapes
+  of the games are in `examples/priv/assets/shapes.js`, for their pages and their forks.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of

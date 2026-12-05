@@ -2093,8 +2093,8 @@ keys.
 A visitor can fork a game into the playground: the core of the game as
 a script in Erlang or in Elixir, which the visitor reads, changes and
 runs. The button Fork is on the page of each game with a fork, and on
-its card in `/examples`. Hedge Run, Swoop Wing, Night Fold and Hill Fort
-have a fork. The model is the restricted shell of
+its card in `/examples`. Each game has a fork (see
+[The forks of the games](#the-forks-of-the-games)). The model is the restricted shell of
 [BEAM.com](https://github.com/sntran/BEAM.com)
 (`examples/worker/src/worker_shell.erl`): `erl_eval` evaluates the code,
 and an allowlist checks each call.
@@ -2138,8 +2138,7 @@ and an allowlist checks each call.
   ([`fork.ex`](lib/boids_examples/fork.ex)). A fork gives the page data
   only, and no HTML and no script: the page draws the boids with the
   shapes of `scene.js` and of [`shapes.js`](priv/assets/shapes.js) (the
-  shapes of Hedge Run, Swoop Wing and Hill Fort, which their pages use
-  too), the grids, the paths and the marks, and puts each text in the
+  shapes of the games, which their pages use too), the grids, the paths and the marks, and puts each text in the
   page as text. A grid of squares or of hexagons (pointy or flat) shows
   its blocked cells, and a shade for each cell with a cost of 2 or more.
   When a step of the game changes a grid of the world
@@ -2450,6 +2449,35 @@ end
 the values in `Tick` and in `Seen`, the events in one tick only, and
 each kind of bad message of a page.
 
+### The forks of the games
+
+Each fork is shorter than the module of its game, and shows how the
+game uses the library. A fork plays with the keys, the pointer and the
+gestures of its game. It does the work of the messages of the game in
+its steps, because a fork sends no messages.
+
+| Game | What its fork shows |
+|---|---|
+| Ant Trail | The scent as a map of cells in the state of the game: an ant with food marks it, and an ant that searches follows it with the rule `flow`. A, B and an arrow put food, a rock and rain at the pointer. The layout is a variable of the script. |
+| Caterpillar Drop | A chain of segments with `leader` on the relation `follows`, heads that crawl with a rule that is a fun and turn at stones and leaves, and steps for the drops, the score, the lives and the 5 gardens. |
+| Crab Crossing | A race of your crab against 2 crabs of the computer across 6 lanes of fish (`flow`, `contain`, `dodge`). The game on the site is one world for all the visitors; a fork runs in your own VM. |
+| Deep Reef | You are the predator of a reef: schools of fish with `evade`, and a step that finds the schools with `boids:flocks/2`. |
+| Duckling Line | The chain of `follows` relations: a duckling asks to join or to leave in its data, and a step of the game makes the relation, counts the breaks and gives the stars. B starts the next of 4 ponds. |
+| Exit Plan | Pillars and signs in a hall before the alarm, the rules of the doors and of the signs, the people that a dense crowd hurts, and 5 levels with 0 to 3 stars. |
+| Firefly Field | The clock of each firefly, the nudge of the flashes of its neighbors, a lantern that the arrows or the pointer move, and the steps that find one flash of all the field. |
+| Flock Lab | The 8 levels, with the program of each level as a list of blocks that become the rules of the sheep (or of the dog), and the stars. B shows the program as text; the script is the editor. |
+| Hedge Run | You are a mouse in a maze of hedges, and four cats hunt you, each in its own way. After a berry, the cats run from you. |
+| Hill Fort | Squads of tanks with leaders come through a maze of hexagons whose walls cost, and break walls on their way to the keep. One player (the game has two). |
+| Hive Guard | Guard bees at the pointer for nectar (A a scout, B a soldier). The beetles walk the path with `follow`, and the bees `pursue` them. |
+| Last Seen | The thief (you), the witnesses that tell the police the color of the coat, the radio to the nearest officer, and the officers that search and chase. |
+| Living Land | Grazers and hunters eat, have young with changed genes, and die. The keys change the food, the rain, the rocks and the animals. The land is smaller than in the game (140 × 80, 60 animals at most). |
+| Long Flight | The deck of rules of the flock, the cards that add a rule or change the birds, the hawks, and the lands with more rocks and hawks. B puts the last rule first. |
+| Night Fold | You are a sheepdog: bring the sheep into the fold before the night, when the wolves take the sheep that are outside. |
+| Quiet Herd | The fear of each deer as rules and a state, the wave of fear from deer to deer, the alarm, and the guards that hunt the fox (you). |
+| Rock Patrol | The ship with a rule `Engine` that reads the keys and an autopilot of library rules, the queen and her drones with `leader` on the relation `guards`, and steps for the shots, the shield, the wreck and the hive. |
+| Swoop Wing | Wings of swifts fly in along curved paths to a formation, then dive at your ship behind their leader. A wing with no leader scatters. |
+| Tag Yard | The tag goes in the data of the children, the rules of a child change with its role, and B starts a round of the other mode (Classic or Freeze). |
+
 ### Add the fork of a game
 
 1. Write `fork.erl` in the folder of the game: the expressions of a
@@ -2459,7 +2487,9 @@ each kind of bad message of a page.
    Use the keys and the shapes of the game: a shape that the page of
    the game draws goes into `priv/assets/shapes.js`, and the page of the
    game takes it from there. A game that uses `sense.js` gives the same
-   inputs in the key `sense`.
+   inputs in the key `sense`. In the code that runs for each neighbor,
+   use small funs and `maps:get/2` (`Map.get/2` in Elixir): see
+   [Measurements](#measurements).
 2. Write `fork.exs`: the same script in Elixir. `mix format` formats it.
 3. Compile: `use BoidsExamples.Game` finds the two files. The button
    Fork shows on the page of the game and on its card, and the
@@ -2505,6 +2535,43 @@ and the game of Hedge Run:
   two languages, and a check in Chromium measured 12.3 and 0.0).
 - A link of Share for the fork of Hedge Run in Elixir has about 5,800
   characters.
+
+The other forks (the reductions change with the load of the machine,
+thus the numbers are approximate):
+
+| Game | A step of the game (Erlang, Elixir) | The busiest boid (Erlang, Elixir) | The script (Erlang, Elixir) | An edit of a weight |
+|---|---|---|---|---|
+| Ant Trail (40 ants) | 104,000, 107,000; about 190,000 more at the fade of the scent, one time each second | An ant: 29,000, 32,000 | 15,572, 12,391 bytes | `ToFood` 3.0 to 0.0: the mean distance of 6 ants to the food after 0.8 s is 1.4 to 1.6, and 5.4 to 10.4 |
+| Caterpillar Drop | 27,000 to 133,000; 70,000 to 121,000 | A drop: 25,000, 27,000 | 15,474, 14,148 bytes | `leader` 10.0 to 0.0: the head to the second segment, 2.6 to 3.7, and 20.8 to 26.4 |
+| Crab Crossing | 65,000 to 70,000 | A crab of the computer: 44,000, 45,000 | 9,800, 8,978 bytes | `Legs` 1.0 to 0.0: a crab of the computer goes 9.9 to 10.2 in 1.5 s, and 0.0 |
+| Deep Reef | 27,000 | The predator: 19,000, 21,000 | 9,005, 7,570 bytes | `evade` 3.2 to 0.0: the spread of a school 1 s after the predator comes into it, 4.6 to 4.8, and 1.8 to 1.9 |
+| Duckling Line | 57,000, 66,000 | A duckling: 21,000, 26,000 | 14,962, 12,571 bytes | `leader` 2.0 to 0.0: a duckling of the line moves 6.7 to 7.0 in 2 s, and 0.0 |
+| Exit Plan | 87,000, 97,000 while the people go out | A person: 35,000 | 16,501, 13,442 bytes | The rule of the doors 2.0 to 0.0: 9 to 13 people safe 7 s after the alarm, and 0 |
+| Firefly Field | 77,000, 98,000 | A firefly: 18,000, 22,000 | 13,996, 11,487 bytes | `Lantern` 1.6 to 0.0: the swarm is 12.4 to 13.2 from the lantern 6 s after it moves, and 29.9 to 40.5 |
+| Flock Lab | 21,000 to 39,000; 25,000 to 59,000 (200,000 to 360,000 when a level starts) | The dog: 5,600, 6,200 | 18,797, 17,762 bytes | The flag 3 to 0: the sheep walk 13.3 in 2 s, and 0.0 |
+| Hill Fort (2 squads) | 108,000, 144,000 | A tank of the enemy: 24,000, 28,000 | 19,495, 19,287 bytes | `flow` 3.0 to 0.0: the leader goes about 12 in 2 s, and 2.0 |
+| Hive Guard | 36,000, 41,000 (117,000 with 12 bees at wave 8) | A bee: 14,000 to 20,000 | 12,135, 9,562 bytes | `follow` 2.0 to 0.0: a beetle is 0.45 from the path, and 17 |
+| Last Seen | 44,000, 57,000 (about 850,000 when a level starts) | An officer: 24,000 | 19,129, 18,155 bytes | `Legs` 1.0 to 0.0: the thief walks about 5 in 1.5 s, and less than 0.5 |
+| Living Land | 94,000 (145,000 at most) | An animal: 16,000 | 16,392, 13,332 bytes | The gene of food 1.5 to 0.0: a grazer eats the food 5 away, and does not move to it |
+| Long Flight | 34,000 to 40,000; 54,000 | A hawk: 2,600, 3,700 | 14,647, 12,670 bytes | `flow` 1.0 to 0.0: the mean speed to the exit, 7.1, and 5.0 |
+| Quiet Herd | 29,000, 31,000 | A deer: 22,000 to 29,000; 32,000 to 33,000 | 15,294, 13,072 bytes | `Legs` 1.0 to 0.0: the fox walks about 7 in 1.5 s, and about 0 |
+| Rock Patrol | 103,000 to 300,000; 147,000 to 309,000 (with fights) | The ship: 43,000, 38,000 | 16,564, 15,607 bytes | `Engine` 1.0 to 0.0: the ship goes 27 to 28 in 1.5 s with up, and 0.0 |
+| Tag Yard | 36,000 to 39,000; 48,000 to 49,000 | A child: 19,000 to 20,000; 26,000 to 27,000 | 19,085, 15,027 bytes | `Escape` 2.0 to 0.0: 4 runners go 9.8 to 10.2 away from "it" in 1.5 s, and −0.8 to 3.4 |
+
+- The steps of all the forks are far under the budgets. A new boid
+  costs about 21,000 reductions: when a level of Last Seen starts, its
+  step of the game takes about 850,000. A fork that adds many boids in
+  one step can go over the budget of a step of the game (2,000,000).
+- The cost of code in the restricted evaluation is not the cost of
+  compiled code. A pattern of a map costs about 500 reductions for each
+  key, and the access `map.key` in Elixir about 550, but `maps:get/2` and
+  `Map.get/2` about 100. A call in a fun costs more when the fun has
+  more variables. With small funs and `maps:get/2` in the code for each
+  neighbor, a step of a child of Tag Yard went from 58,000 reductions
+  to 19,000.
+- A script has 20,000 bytes at most. The scripts in Erlang of Hill
+  Fort, Last Seen and Tag Yard have about 19,000 bytes: an addition to
+  them can need a shorter part.
 
 The VM in WebAssembly has no JIT: there, each number of time is larger,
 but the reductions are the same.
