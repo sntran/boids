@@ -2,8 +2,9 @@ name: Pages
 
 # The site of the examples as a static site on GitHub Pages, at
 # https://sntran.github.io/boids/. The app runs in the browser of each
-# visitor, in BEAM compiled to WebAssembly (beam.com --page): each visitor
-# has a VM of their own, so the scenes of the visitors share no limit.
+# visitor, in BEAM compiled to WebAssembly (the site DIR/page of beam.com
+# --target wasm32): each visitor has a VM of their own, so the scenes of
+# the visitors share no limit.
 # Workers Builds of Cloudflare deploys the same site, with one VM for all
 # the visitors (examples/README.md, "Deploy it").
 #
@@ -36,12 +37,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The workflow of BEAM.com builds the app with beam.com --page, checks
-  # the checksum and the provenance of beam.com, and publishes the site.
-  # Its version is the version of the npm package beam.com of the
-  # package.json of the root. path is the app (examples/), not the root:
-  # the root is the library, and has no app.
+  # The workflow of BEAM.com builds the app with beam.com --target wasm32,
+  # checks the checksum and the provenance of beam.com, and publishes the
+  # site DIR/page: the release of the app for WebAssembly (release.bin),
+  # with no native app.com. path is the app (examples/), not the root: the
+  # root is the library, and has no app.
+  #
+  # The workflow and its beam.com are the release edge of BEAM.com (the
+  # newest build of its main), with a warning in each run. The release
+  # v0.1.0-rc.8 has only --page, which puts all the native app.com in the
+  # site (about 49 MB at the first visit, not 15 MB). When BEAM.com has a
+  # release after rc.8, pin the workflow to its tag.
   pages:
-    uses: sntran/BEAM.com/.github/workflows/pages-app.yml@v0.1.0-rc.8
+    uses: sntran/BEAM.com/.github/workflows/pages-app.yml@edge
     with:
       path: examples

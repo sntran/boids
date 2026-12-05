@@ -2,8 +2,8 @@ defmodule BoidsExamples.Page do
   @moduledoc """
   The HTML pages of the site, with the base path of the VM.
 
-  In the browser of a visitor (the static site of `beam.com --page`, on
-  GitHub Pages), the app runs in a frame at a base path, for example
+  In the browser of a visitor (the static site of `beam.com --target
+  wasm32`, on GitHub Pages), the app runs in a frame at a base path, for example
   `/boids/app`. The service worker of that site gives the app each path
   without the prefix, and the VM has the prefix in `BEAM_BASE_PATH`. So
   the addresses that a page writes (`/assets/scene.js`, `/examples`)

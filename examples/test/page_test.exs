@@ -1,6 +1,6 @@
 defmodule BoidsExamples.PageTest do
   # The pages with the base path of the VM, for the static site of
-  # beam.com --page (BoidsExamples.Page).
+  # beam.com --target wasm32 (BoidsExamples.Page).
   use ExUnit.Case, async: true
   alias BoidsExamples.{Docs, Page}
 

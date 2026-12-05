@@ -165,18 +165,24 @@ npx wrangler deploy
 The workflow "Pages"
 ([`.github/workflows/pages.yml`](../.github/workflows/pages.yml))
 publishes the same site at `https://sntran.github.io/boids/` at each push
-to `main`, with the workflow of BEAM.com (`beam.com --page`). There, the
-app runs in the browser of each visitor, in BEAM compiled to WebAssembly:
-each visitor has a VM of their own.
+to `main`, with the workflow of BEAM.com (`beam.com --target wasm32`,
+and its folder `page`). There, the app runs in the browser of each
+visitor, in BEAM compiled to WebAssembly: each visitor has a VM of their
+own.
 
 - **The build is from the root too.** The workflow of BEAM.com checks out
   all the repository, and builds the app of its input `path`. `path`
   stays `examples`, because the app is there; the app takes the README
   and the pages of `docs/` of the root when it compiles (see
   [The documentation on the site](#the-documentation-on-the-site)). The
-  version of the workflow is the version of the npm package `beam.com`
-  in the `package.json` of the root. The workflow runs for a change of
-  the README and of `docs/` too: they are pages of the site.
+  workflow runs for a change of the README and of `docs/` too: they are
+  pages of the site.
+- **The workflow is the release `edge` of BEAM.com** (the newest build
+  of its main), and it gets the `beam.com` of `edge`. The release
+  0.1.0-rc.8 has only `--page`, which puts all the native `app.com` in
+  the site. When BEAM.com has a release after 0.1.0-rc.8, pin the
+  workflow to its tag. The deploy to Workers still uses the npm package
+  `beam.com` 0.1.0-rc.8 of the `package.json` of the root.
 - **The scenes of the visitors share no limit.** A browser has the limit
   of the app (`BOIDS_SCENES`, default 8), and a step each 50 ms
   (`BOIDS_TICK`, default 50). In Chromium on a computer, 8 scenes at one
@@ -196,19 +202,32 @@ each visitor has a VM of their own.
 - **The browser needs JSPI:** Chrome and Edge 137 or later, or Firefox 153
   or later (Safari 27 has it, but nobody tested this page in Safari yet).
   Another browser gets a text: the site on Workers is for it.
-- **The first visit downloads about 49 MB** (`app.com` and `beam.wasm`).
-  The next visits use the cache of the browser.
+- **The first visit downloads about 15 MB:** `release.bin` (the release
+  of the app for WebAssembly, 8.5 MB) and `beam.wasm` (6.4 MB). With
+  `--page`, it was about 49 MB, with all the native `app.com`. The next
+  visits use the cache of the browser.
 
 Pages must be on one time: Settings, Pages, Source "GitHub Actions". To
-try the static site on a computer, at the root of the repository:
+try the static site on a computer, get the `beam.com` of the release
+`edge` of BEAM.com, with its SHA-256:
 
 ```sh
-npm install
-npx beam.com examples -o /tmp/site --page
+curl -fsSLO https://github.com/sntran/BEAM.com/releases/download/edge/beam.com
+curl -fsSLO https://github.com/sntran/BEAM.com/releases/download/edge/beam.com.sha256
+sha256sum -c beam.com.sha256
+chmod +x beam.com
 ```
 
-Then serve `/tmp/site` over HTTP at the path `/boids/`, and open it in
-Chrome or Edge 137 or later.
+Then, at the root of the repository:
+
+```sh
+./beam.com examples -o /tmp/site --target wasm32
+```
+
+Serve `/tmp/site/page` over HTTP at the path `/boids/`, and open it in
+Chrome or Edge 137 or later. The npm package `beam.com` 0.1.0-rc.8 has
+the old option: `npx beam.com examples -o /tmp/site --page` writes the
+site in `/tmp/site`, with all the native `app.com`.
 
 ## Add a game
 
@@ -2241,7 +2260,8 @@ Also in the visitor's own VM, a script must not freeze the page.
 Code forks run only where the VM is the visitor's own:
 
 - in the browser of the visitor: the static site of GitHub Pages
-  (`beam.com --page`), where `beam.com` sets `BEAM_HOST=browser`;
+  (`beam.com --target wasm32`), where `beam.com` sets
+  `BEAM_HOST=browser`;
 - on a computer with `BOIDS_FORKS=code`
   (`BOIDS_FORKS=code mix run --no-halt`).
 
@@ -2367,7 +2387,7 @@ mix assets.deploy   # with --minify: for a release
 ```
 
 `mix test` runs `mix assets.build` first. The build of beam.com
-(`npm run build`, and `beam.com --page` for GitHub Pages) runs
+(`npm run build`, and `beam.com --target wasm32` for GitHub Pages) runs
 `mix assets.deploy` after `mix compile`, so `app.com` has the CSS.
 
 **A NIF or a file.** tailwind.com is a NIF when the `beam.com` of the
