@@ -284,6 +284,76 @@
   })();
 
   // Caterpillar Drop
+  Object.assign(Boids.shapes, {
+    // The gardener, from above: a straw hat, the shoulders and a watering
+    // can that points the way of the drops. The size of the boid is 1 while
+    // the gardener is safe after a bite: it blinks.
+    gardener: function (ctx, boid, s, c, now) {
+      if (boid.size > 0 && Math.floor(now / 150) % 2 === 1) { ctx.globalAlpha = 0.35; }
+      ctx.rotate(-boid.angle);
+      ctx.fillStyle = c.shade;
+      ctx.beginPath(); ctx.ellipse(s * 0.15, s * 0.2, s * 0.8, s * 1.0, 0, 0, 2 * Math.PI); ctx.fill();
+      // The can and its spout.
+      ctx.fillStyle = c.rock; ctx.strokeStyle = c.edge; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.rect(s * 0.2, s * 0.3, s * 0.55, s * 0.45); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, s * 0.12); ctx.strokeStyle = c.rock;
+      ctx.beginPath(); ctx.moveTo(s * 0.7, s * 0.45); ctx.lineTo(s * 1.25, s * 0.2); ctx.stroke();
+      // The shoulders and the arms.
+      ctx.fillStyle = c.warm; ctx.strokeStyle = c.edge; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(-s * 0.1, 0, s * 0.42, s * 0.82, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      // The straw hat.
+      ctx.fillStyle = c.gold;
+      ctx.beginPath(); ctx.arc(-s * 0.05, 0, s * 0.62, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = c.fur; ctx.globalAlpha *= 0.5;
+      ctx.beginPath(); ctx.arc(-s * 0.05, 0, s * 0.36, 0, 2 * Math.PI); ctx.fill();
+    },
+
+    // A segment of a caterpillar, from above: a round body with short legs
+    // that move. A head has eyes and two feelers.
+    caterpillar: function (ctx, boid, s, c, now) {
+      var head = boid.kind.name === "heads", r = s * (head ? 1.08 : 0.98);
+      var step = Math.sin(now * 0.02 + boid.number) * r * 0.25;
+      ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1.2, r * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(step, -r * 0.7); ctx.lineTo(step, -r * 1.15);
+      ctx.moveTo(-step, r * 0.7); ctx.lineTo(-step, r * 1.15);
+      ctx.stroke();
+      ctx.fillStyle = c[boid.kind.color]; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.beginPath(); ctx.ellipse(-r * 0.15, -r * 0.3, r * 0.5, r * 0.28, 0, 0, 2 * Math.PI); ctx.fill();
+      if (!head) {
+        ctx.fillStyle = c.gold;
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.22, 0, 2 * Math.PI); ctx.fill();
+        return;
+      }
+      ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(1, r * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.6, -r * 0.35); ctx.quadraticCurveTo(r * 1.3, -r * 0.5, r * 1.45, -r * 0.95);
+      ctx.moveTo(r * 0.6, r * 0.35); ctx.quadraticCurveTo(r * 1.3, r * 0.5, r * 1.45, r * 0.95);
+      ctx.stroke();
+      [-1, 1].forEach(function (side) {
+        ctx.fillStyle = c.wool;
+        ctx.beginPath(); ctx.arc(r * 0.45, side * r * 0.38, r * 0.26, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = c.ink;
+        ctx.beginPath(); ctx.arc(r * 0.55, side * r * 0.38, r * 0.13, 0, 2 * Math.PI); ctx.fill();
+      });
+    },
+
+    // A drop of water: round at the front, thin at the back.
+    drop: function (ctx, boid, s, c) {
+      ctx.rotate(-boid.angle);
+      ctx.beginPath();
+      ctx.moveTo(-s * 2.2, 0);
+      ctx.quadraticCurveTo(-s * 0.2, -s * 1.1, s * 0.6, -s * 0.6);
+      ctx.arc(s * 0.2, 0, s * 0.72, -Math.PI / 2.4, Math.PI / 2.4);
+      ctx.quadraticCurveTo(-s * 0.2, s * 1.1, -s * 2.2, 0);
+      ctx.fillStyle = c.cool; ctx.fill();
+      ctx.fillStyle = c.water;
+      ctx.beginPath(); ctx.arc(s * 0.35, -s * 0.25, s * 0.22, 0, 2 * Math.PI); ctx.fill();
+    }
+  });
 
   // Crab Crossing
 
