@@ -174,8 +174,8 @@ such a field is "sphere tracing".
   around the cells that changed: one rectangle for each group of cells
   that are far from the others. One cell takes about 0.1 ms in a grid
   of 200 x 200 cells and 0.2 ms in a grid of 1 million cells, and a
-  door of 80 cells 0.15 ms to 0.4 ms. The time does not grow with the
-  number of the walls of the grid.
+  door of 80 cells 0.15 ms to 0.4 ms. In a larger grid, only the copy
+  of the two binaries takes more time.
 - **A change that brings a terrain that the grid did not have,** or
   that removes the last cell of a terrain, gives new numbers to all the
   cells: about 2 ms for 1 million cells. A door between a wall and an
