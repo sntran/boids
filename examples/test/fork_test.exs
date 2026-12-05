@@ -378,10 +378,17 @@ defmodule BoidsExamples.ForkTest do
         assert within(2000, fn -> Map.has_key?(game(scene), :sense) end)
         assert game(scene).sense == %{tilt: %{x: 0.0, y: 0.0, from: :mouse}, device: :computer, motion: :wait}
 
-        tap = %{"kind" => "tap", "count" => 2, "point" => [40.5, 10], "side" => "left"}
-        press = %{"kind" => "press", "down" => true, "side" => "right", "point" => nil, "id" => "key"}
-        message = %{"sense" => %{"tilt" => [0.5, -0.25, "motion"], "device" => "phone", "motion" => "on"}}
-        Fork.input(scene, Map.put(message, "events", [tap, press]))
+        # The message as the socket gives it: JSON, decoded with
+        # :json.decode/1. A key gives a press with no point (null).
+        message =
+          :json.decode(~S"""
+          {"sense": {"tilt": [0.5, -0.25, "motion"], "device": "phone", "motion": "on"},
+           "events": [{"kind": "tap", "count": 2, "point": [40.5, 10], "side": "left"},
+                      {"kind": "press", "down": true, "side": "right", "point": null, "id": "key"}]}
+          """)
+
+        [tap, _press] = message["events"]
+        Fork.input(scene, message)
         tilt = %{x: 0.5, y: -0.25, from: :motion}
 
         assert within(2000, fn -> game(scene).events != [] end)
@@ -418,6 +425,8 @@ defmodule BoidsExamples.ForkTest do
       assert %{tilt: %{x: 0.5, y: 0.5, from: :keys}, aim: {10.0, 20.0}} = values.(good)
       # A number out of its range, or a large integer: clamped.
       assert values.(%{"tilt" => [5, -1.0e300, nil]}).tilt == %{x: 1.0, y: -1.0, from: :mouse}
+      # A tilt with no input yet: JSON null, as the socket gives it.
+      assert values.(%{"tilt" => [0.25, 0, :null]}).tilt == %{x: 0.25, y: 0.0, from: :mouse}
       assert values.(%{"tilt" => [10 ** 40, 0, "keys"]}).tilt.x == 1.0
       # A point out of the box: clamped. A stick longer than 1: length 1.
       assert values.(%{"aim" => [-20, 900]}).aim == {0.0, 50.0}

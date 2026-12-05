@@ -292,8 +292,11 @@ defmodule BoidsExamples.Fork.Sense do
 
   def values(_message, before, _sense, _box), do: before
 
+  # The socket decodes the page with :json.decode/1, which gives the atom
+  # null for a JSON null: a tilt with no input yet, or an event of a key
+  # (no point).
   defp value(:tilt, [x, y, from], before, _box) when is_number(x) and is_number(y) do
-    from = if from == nil, do: get_in(before, [:tilt, :from]) || :mouse, else: Map.get(@texts, from)
+    from = if from in [nil, :null], do: get_in(before, [:tilt, :from]) || :mouse, else: Map.get(@texts, from)
     if from in @froms, do: {:ok, %{x: clamp(x, -1.0, 1.0), y: clamp(y, -1.0, 1.0), from: from}}, else: :error
   end
 
@@ -359,7 +362,7 @@ defmodule BoidsExamples.Fork.Sense do
 
   defp event(_event, _use, _box), do: :error
 
-  defp field(:point, nil, _box), do: {:ok, :undefined}
+  defp field(:point, point, _box) when point in [nil, :null], do: {:ok, :undefined}
   defp field(:point, point, box), do: point(point, box)
   defp field(:count, n, _box) when is_number(n), do: {:ok, round(clamp(n, 1, 10))}
   defp field(:side, side, _box) when side in ["left", "right"], do: {:ok, @texts[side]}
