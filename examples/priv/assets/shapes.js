@@ -522,6 +522,162 @@
   });
 
   // Ark Arena
+  // The rover, its sight, the hordes, the goats and the shockwaves. The
+  // size of the rover is its hull (the pips on its deck), and 10 more
+  // while it is safe after a hit (it blinks). boid.most is the most hits
+  // that the hull takes (3 if the page does not give it). The hull turns
+  // to the way of the rover on the screen, and the turret to the aim
+  // (boid.angle). The size of a splitter is its size, 1 to 3. The size of
+  // a shockwave is its radius now, in the units of the size of its kind.
+  (function () {
+    // The hulls of the rovers, by the number of the boid: the direction of
+    // the last move. A hull that is not drawn for half a second goes.
+    var bodies = {}, swept = 0;
+
+    function bodyOf(boid, now) {
+      if (now - swept > 1000) {
+        Object.keys(bodies).forEach(function (n) { if (now - bodies[n].seen > 500) { delete bodies[n]; } });
+        swept = now;
+      }
+      var body = bodies[boid.number];
+      if (!body) { body = bodies[boid.number] = {x: boid.x, y: boid.y, angle: 0}; }
+      body.seen = now;
+      var dx = boid.x - body.x, dy = boid.y - body.y;
+      if (dx * dx + dy * dy > 0.25) { body.angle = Math.atan2(dy, dx); }
+      body.x = boid.x; body.y = boid.y;
+      return body.angle;
+    }
+
+    // The pixels of one unit of the world for the size of a kind: a phone
+    // in portrait draws the boids larger (the boost of the scene).
+    function boost() {
+      var scene = window.Boids.scenes && window.Boids.scenes[0];
+      return (scene && scene.view().boost) || 1;
+    }
+
+    // The rover: a hull on two tracks, in the direction of its move, and a
+    // turret with a barrel, in the direction of the aim. The pips on the
+    // deck are the hits that the hull can take. It blinks while it is safe.
+    function rover(ctx, boid, s, c, now) {
+      var angle = bodyOf(boid, now), safe = boid.size >= 10, left = boid.size % 10, most = boid.most || 3;
+      if (safe && Math.floor(now / 110) % 2 === 1) { ctx.globalAlpha = 0.35; }
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.fillStyle = c.edge;
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-s * 0.95, side * s * 0.62 - s * 0.2, s * 1.9, s * 0.4, s * 0.15) : ctx.rect(-s * 0.95, side * s * 0.62 - s * 0.2, s * 1.9, s * 0.4); ctx.fill();
+      });
+      ctx.fillStyle = c.cool;
+      ctx.beginPath(); ctx.ellipse(0, 0, s * 0.9, s * 0.62, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.lineWidth = Math.max(1, s * 0.08); ctx.strokeStyle = c.panel; ctx.stroke();
+      for (var k = 0; k < most; k++) {
+        ctx.fillStyle = k < left ? c.panel : c.edge;
+        ctx.beginPath(); ctx.arc(-s * 0.55, (k - (most - 1) / 2) * s * 0.32, s * 0.1, 0, 2 * Math.PI); ctx.fill();
+      }
+      ctx.restore();
+      ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.ink; ctx.lineWidth = s * 0.26; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 1.25, 0); ctx.stroke();
+      ctx.lineCap = "butt";
+      ctx.fillStyle = c.ink;
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.34, 0, 2 * Math.PI); ctx.fill();
+    }
+
+    // The sight: a ring with four ticks.
+    function sight(ctx, boid, s, c) {
+      ctx.strokeStyle = c.cool; ctx.globalAlpha = 0.7; ctx.lineWidth = Math.max(1.2, s * 0.12);
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.7, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath();
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { ctx.moveTo(d[0] * s * 0.45, d[1] * s * 0.45); ctx.lineTo(d[0] * s, d[1] * s); });
+      ctx.stroke();
+    }
+
+    // A grunt: a blob with spikes that move, and two eyes to its way.
+    function grunt(ctx, boid, s, c, now) {
+      var n = boid.number, spikes = 9;
+      ctx.rotate(-boid.angle);
+      ctx.beginPath();
+      for (var k = 0; k <= 2 * spikes; k++) {
+        var a = k * Math.PI / spikes, r = (k % 2 ? 0.72 : 1) * s * (1 + 0.06 * Math.sin(now * 0.012 + n + k));
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.fillStyle = c.warm; ctx.fill();
+      ctx.fillStyle = c.panel;
+      [-1, 1].forEach(function (side) { ctx.beginPath(); ctx.arc(s * 0.35, side * s * 0.25, s * 0.16, 0, 2 * Math.PI); ctx.fill(); });
+    }
+
+    // A runner: a thin body with a streak behind it, and legs that run.
+    function runner(ctx, boid, s, c, now) {
+      var swing = Math.sin(now * 0.03 + boid.number) * s * 0.45;
+      ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.plum; ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(s * 0.1, 0); ctx.lineTo(s * 0.1 + swing, s * 0.7);
+      ctx.moveTo(s * 0.1, 0); ctx.lineTo(s * 0.1 - swing, -s * 0.7);
+      ctx.stroke();
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath(); ctx.moveTo(-s * 0.6, 0); ctx.lineTo(-s * 1.6, 0); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.lineCap = "butt";
+      ctx.fillStyle = c.plum;
+      ctx.beginPath(); ctx.moveTo(s * 1.05, 0); ctx.lineTo(-s * 0.7, s * 0.38); ctx.lineTo(-s * 0.45, 0); ctx.lineTo(-s * 0.7, -s * 0.38); ctx.closePath(); ctx.fill();
+    }
+
+    // A splitter: a blob of jelly, larger for a larger size, with one core
+    // for each part of its size.
+    function splitter(ctx, boid, s, c, now) {
+      var size = Math.max(1, boid.size), r = s * (0.6 + 0.5 * size), n = boid.number;
+      ctx.beginPath();
+      for (var k = 0; k <= 24; k++) {
+        var a = k * Math.PI / 12, w = 1 + 0.07 * Math.sin(now * 0.006 + n + a * 3);
+        ctx.lineTo(Math.cos(a) * r * w, Math.sin(a) * r * w);
+      }
+      ctx.fillStyle = c.leaf; ctx.globalAlpha = 0.8; ctx.fill();
+      ctx.globalAlpha = 1; ctx.lineWidth = Math.max(1, s * 0.12); ctx.strokeStyle = c.leaf; ctx.stroke();
+      ctx.fillStyle = c.panel;
+      for (var j = 0; j < size; j++) {
+        var b = j * 2 * Math.PI / size + now * 0.001, d = size > 1 ? r * 0.4 : 0;
+        ctx.beginPath(); ctx.arc(Math.cos(b) * d, Math.sin(b) * d, s * 0.28, 0, 2 * Math.PI); ctx.fill();
+      }
+    }
+
+    // A goat: a woolly body, a head with two horns, and legs that trot.
+    function goat(ctx, boid, s, c, now) {
+      var trot = Math.sin(now * 0.02 + boid.number) * s * 0.2;
+      ctx.fillStyle = c.shade;
+      ctx.beginPath(); ctx.ellipse(s * 0.1, s * 0.15, s * 0.9, s * 0.6, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.fur; ctx.lineWidth = Math.max(1, s * 0.13); ctx.lineCap = "round";
+      ctx.beginPath();
+      [[0.35, 1], [-0.4, -1]].forEach(function (leg) {
+        ctx.moveTo(leg[0] * s, -s * 0.3); ctx.lineTo(leg[0] * s + leg[1] * trot, -s * 0.62);
+        ctx.moveTo(leg[0] * s, s * 0.3); ctx.lineTo(leg[0] * s - leg[1] * trot, s * 0.62);
+      });
+      ctx.stroke();
+      ctx.fillStyle = c.wool;
+      ctx.beginPath(); ctx.ellipse(-s * 0.05, 0, s * 0.72, s * 0.45, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.lineWidth = Math.max(1, s * 0.07); ctx.strokeStyle = c.fur; ctx.stroke();
+      ctx.fillStyle = c.fur;
+      ctx.beginPath(); ctx.ellipse(s * 0.78, 0, s * 0.3, s * 0.22, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(1, s * 0.08);
+      ctx.beginPath(); ctx.moveTo(s * 0.7, -s * 0.12); ctx.quadraticCurveTo(s * 0.45, -s * 0.3, s * 0.4, -s * 0.12);
+      ctx.moveTo(s * 0.7, s * 0.12); ctx.quadraticCurveTo(s * 0.45, s * 0.3, s * 0.4, s * 0.12); ctx.stroke();
+      ctx.lineCap = "butt";
+    }
+
+    // A shockwave: a ring with the radius of the moment, that fades at its
+    // largest. unit is the pixels of one unit of the world.
+    function shockwave(ctx, boid, s, c) {
+      var unit = s / boost() / boid.kind.size, r = boid.size * boid.kind.size * unit;
+      if (r <= 0) { return; }
+      var g = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r);
+      g.addColorStop(0, "rgba(255, 255, 255, 0)"); g.addColorStop(1, "rgba(255, 255, 255, 0.25)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = c.cool; ctx.lineWidth = Math.max(2, unit * 0.9);
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.stroke();
+    }
+
+    Object.assign(Boids.shapes, {rover: rover, rover_sight: sight, grunt: grunt, runner: runner, splitter: splitter, goat: goat, shockwave: shockwave});
+  })();
 
   // Spin Well
 
