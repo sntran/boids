@@ -2,7 +2,10 @@ defmodule BoidsExamples.Fork.Director do
   @moduledoc """
   The process of the game of a fork: at each tick, it calls the step
   funs of the script with the tick and the state of the game, then gives
-  the new state to the boids (in `Seen`) and to the page (the view).
+  the new state to the boids (in `Seen`) and to the page (the view). The
+  tick has the keys and the pointer of the page, and the values and the
+  events of the gestures and the motion (`BoidsExamples.Fork.Sense`):
+  each event comes in one tick only.
 
   The budget of a step of the game: 2,000,000 reductions and 500 ms, and
   32 MB of memory. A step that goes over, or that gives an error, stops
@@ -10,7 +13,7 @@ defmodule BoidsExamples.Fork.Director do
   line.
   """
 
-  alias BoidsExamples.Fork.{Allow, Eval, Warden}
+  alias BoidsExamples.Fork.{Allow, Eval, Sense, Warden}
 
   @doc "Start the game of a fork. The process stops with the world."
   def start(session, steps, game), do: spawn(fn -> init(session, steps, game) end)
@@ -22,7 +25,8 @@ defmodule BoidsExamples.Fork.Director do
     Process.monitor(space.owner)
     now = System.monotonic_time(:millisecond)
     Process.send_after(self(), :tick, BoidsExamples.Scene.tick())
-    loop(%{space: space, table: table, budget: budget, steps: steps, game: game, start: now, last: now})
+    state = %{space: space, table: table, budget: budget, steps: steps, game: game, start: now, last: now, seen: 0}
+    loop(state)
   end
 
   defp loop(%{space: %{owner: owner}} = state) do
@@ -42,13 +46,16 @@ defmodule BoidsExamples.Fork.Director do
   defp step(%{table: table, budget: budget} = state) do
     now = System.monotonic_time(:millisecond)
     [{:input, keys, pointer}] = :ets.lookup(table, :input)
+    {sense, events, seen} = Sense.read(table, state.seen)
 
     tick = %{
       world: state.space,
       dt: min((now - state.last) / 1000, 0.25),
       time: (now - state.start) / 1000,
       keys: keys,
-      pointer: pointer
+      pointer: pointer,
+      sense: sense,
+      events: events
     }
 
     {:reductions, before} = Process.info(self(), :reductions)
@@ -75,7 +82,7 @@ defmodule BoidsExamples.Fork.Director do
       true ->
         :ets.insert(table, {:game, game})
         Warden.view(table, game)
-        %{state | game: game, last: now}
+        %{state | game: game, last: now, seen: seen}
     end
   end
 
