@@ -2755,3 +2755,11 @@ and the CSS:
 no mixin and no function left after the optimizer, the steps of the
 scale of the text, no class that no page uses, and no `<style>` in a
 page (`test/styles_test.exs`).
+
+The tests of the games and of the forks wait for the boids in real
+time: all the tests take more than 20 minutes on one runner of CI. CI
+runs them in 3 parts, each on a runner of its own. To run one part:
+
+```sh
+MIX_TEST_PARTITION=1 mix test --partitions 3
+```
