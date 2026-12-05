@@ -119,8 +119,10 @@ ok = boids:set_grid(World, land, Land),
   none` sees through all the walls: a bird over the town sees the
   people in the houses. A wall of the grid of another kind does not hide a boid
   either.
-- **Obstacles do not hide boids.** An obstacle does not stop a boid:
-  only the rule `avoid` steers around it.
+- **An obstacle with a terrain hides too.** A rock hides the boids
+  behind it, and smoke dims the sight: see "Obstacles with a terrain".
+  An obstacle with no terrain (`boids:set_obstacle/4`) hides nothing,
+  and stops no boid: only the rule `avoid` steers around it.
 - A boid in a blocked cell (a door closed on it) looks from the nearest
   walkable place, where it goes at the start of its movement. With
   `wrap`, the line goes to the nearest position of the other boid, also
@@ -250,6 +252,73 @@ Beer and Lambert for light in water and in smoke. The number of steps
 to the nearest wall is a distance field, and a line that goes along it
 in large steps is the "sphere tracing" of the programs that draw
 pictures.
+
+### Obstacles with a terrain
+
+A cell is a good wall for a thing that is large and does not move. A
+door that opens, a cart that moves, a cloud of smoke that grows and a
+puddle are small things that change. Each of them is an obstacle of the
+world with a terrain (`boids:set_obstacle/5`): a circle with the keys
+of the terrain of a cell, and no new grid.
+
+```erlang
+%% A rock: it stops the boids of the land, and it hides the boids behind it.
+ok = boids:set_obstacle(World, rock, {40, 20}, 3.0, #{blocked => true, grid => land}),
+%% Smoke: it stops no boid. A line through its center loses 70 % of the sight.
+ok = boids:set_obstacle(World, smoke, {60, 20}, 8.0, #{opacity => 0.7}),
+%% A puddle of mud: a boid in it has half of its speed.
+ok = boids:set_obstacle(World, mud, {20, 20}, 6.0, #{speed => 0.5, grid => land}),
+%% A door: your code removes the obstacle to open it.
+ok = boids:set_obstacle(World, door, {50, 40}, 1.0, #{blocked => true}),
+ok = boids:remove_obstacle(World, door).
+```
+
+- **The walk.** A boid does not go into a blocked obstacle. It slides
+  along the round edge, in the same step as along the edges of the
+  cells: the first contact of the line of its movement stops it. A
+  boid in the circle (a door that closes on it) goes to the nearest
+  place of the edge at the start of its next step.
+- **The sight.** A line through the center of an obstacle with the
+  opacity `O` keeps `1 - O` of the sight, and a shorter line through
+  the circle keeps more: `(1 - O) ^ (L / D)` for the length `L` in a
+  circle of the diameter `D`. This is the law of the cells, with the
+  diameter as the side of one cell. The parts of the cells and of the
+  obstacles of a line are multiplied.
+- **The ground.** The `speed` and the `traction` of each obstacle that
+  has the boid in its circle multiply those of the cell of the boid.
+- **The key `grid`.** With `grid => Name` in its terrain, the obstacle
+  is on that land: it acts only on the boids with the option `grid` of
+  that name. A bird with `grid => none` flies over the rock, and sees
+  over it. With no such key, the obstacle acts on all the boids, also
+  on those with no grid. A world with no grid can thus have rocks and
+  smoke.
+- **The rule `avoid`** steers a boid around each obstacle that acts on
+  it. A boid with no such rule touches a rock, and slides around it.
+- **A change** is `boids:set_obstacle/5` again: a new center, a new
+  radius or a new terrain. The world sends one small fact to each node,
+  and not a grid.
+- **The cost.** A boid gets only the obstacles near it (see "The
+  world" in [A world of boids](world.md)). With no obstacle with a
+  terrain near a boid, its step costs the same as before. An obstacle
+  with an opacity near a boid costs one line for each neighbor that is
+  farther than the edge of the obstacle: about 0.15 µs for each line
+  and each obstacle. One rock or one cloud of smoke near a boid with 14
+  neighbors added 1.6 to 2.0 µs to a step of 5.0 µs. In a world of
+  1,000 boids among rooms, a step of all the boids (`boids:step/2`)
+  took 13.6 ms with no obstacle, 14.7 ms with 100 obstacles with no
+  terrain, 15.3 ms with 100 rocks and 15.5 ms with 100 clouds of smoke
+  (the radius 1.5, the median of 7 runs, and the runs differ by about
+  0.7 ms).
+- **The bytes for a node.** The fact of an obstacle with a terrain is
+  about 200 bytes. A door as a cell is a new grid for each node: 4 KB
+  for a grid of 60 x 60 cells, and 1,180 KB for a grid of 1,024 x 1,024
+  cells.
+- **The limits.** A field of directions (`boids_field`) does not see an
+  obstacle: a boid that follows a field slides around a small rock, but
+  it can stop behind a large one. The rule `walls` does not see an
+  obstacle either: use the rule `avoid`. Use cells for the large things
+  that do not move, and obstacles for the few things that move or
+  change.
 
 ### A wall has no height
 

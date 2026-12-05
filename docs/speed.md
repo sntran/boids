@@ -53,10 +53,11 @@ obstacle.
 
 - The tables of a world are local to a node. A world on several nodes
   has a part on each node (see [A world on several nodes](nodes.md)).
-- An obstacle is a circle or a sphere, and a force keeps the boids
-  away from it (the rule `avoid`): it is not a hard limit. A wall is a
-  blocked cell of a grid (a square or a hexagon), which is a hard limit
-  (see [The walls of a world](walls.md)). There are no polygons: a shape that is
+- An obstacle is a circle or a sphere. With no terrain, a force keeps
+  the boids away from it (the rule `avoid`): it is not a hard limit.
+  With the terrain `blocked => true` (`boids:set_obstacle/5`), it is a
+  hard limit, as a wall: a blocked cell of a grid (a square or a
+  hexagon, see [The walls of a world](walls.md)). There are no polygons: a shape that is
   not made of cells becomes cells when the grid is made
   (`boids_grid:new/1` with a function). The hexagons of a grid are
   regular.

@@ -260,7 +260,7 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 -export([new/1, from_rows/2, is_grid/1, shape/1]).
 -export([size/1, cell_size/1, origin/1, bounds/1]).
 -export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2]).
--export([terrain/2, terrains/1, set_terrain/3, set_cost/3, ground/2]).
+-export([terrain/1, terrain/2, terrains/1, set_terrain/3, set_cost/3, ground/2]).
 -export([steps/2, hit/3, hit/4, clarity/3, clarity/4, clearance/3]).
 -export([nearest/2, nearest/3, walls/3, walls/4]).
 -export([ways/3]).
@@ -647,8 +647,26 @@ terrains"). A cell outside the grid is a wall.
 -spec terrain(grid(), cell()) -> terrain().
 terrain(Grid, Cell) ->
     case at(Grid, Cell) of
-        outside -> terrain(?WALL);
-        Ix -> terrain(kind_at(?LAND(Grid), Ix))
+        outside -> described(?WALL);
+        Ix -> described(kind_at(?LAND(Grid), Ix))
+    end.
+
+-doc """
+Check a terrain, and give it with all its keys: a key that the terrain
+does not have gets its default (see "The terrains"). A bad terrain
+gives the error `badarg`.
+
+```erlang
+#{blocked := true, opacity := 1.0, cost := infinity} = boids_grid:terrain(#{blocked => true}),
+#{blocked := false, speed := 0.5, cost := 2.0} = boids_grid:terrain(#{speed => 0.5}).
+```
+""".
+-spec terrain(terrain() | [{atom(), term()}]) -> terrain().
+terrain(Terrain) ->
+    try kind(Terrain) of
+        Kind -> described(Kind)
+    catch
+        error:_ -> error(badarg)
     end.
 
 -doc """
@@ -658,9 +676,10 @@ Count}]`, in the order of the grid. Each terrain has a cell.
 -spec terrains(grid()) -> [{terrain(), pos_integer()}].
 terrains(Grid) ->
     #land{terrains = Terrains, counts = Counts} = ?LAND(Grid),
-    lists:zip([terrain(Kind) || Kind <- tuple_to_list(Terrains)], tuple_to_list(Counts)).
+    lists:zip([described(Kind) || Kind <- tuple_to_list(Terrains)], tuple_to_list(Counts)).
 
-terrain({Blocked, Cost, Speed, Traction, Opacity, Data}) ->
+%% The terrain of a kind, as a map.
+described({Blocked, Cost, Speed, Traction, Opacity, Data}) ->
     #{blocked => Blocked, opacity => Opacity, speed => Speed, traction => Traction, cost => Cost, data => Data}.
 
 -doc """
@@ -748,7 +767,10 @@ kind(Terrain0) ->
     Cost = maps:get(cost, Terrain, 1 / Speed),
     Traction = maps:get(traction, Terrain, 1.0),
     Opacity = maps:get(opacity, Terrain, opacity(Blocked)),
-    true = is_cost(Speed) andalso is_cost(Cost) andalso boids_vec:is_size(Traction),
+    %% The terrain of a blocked cell has the cost infinity (terrain/2):
+    %% it is a good terrain to give.
+    true = is_cost(Cost) orelse {Blocked, Cost} =:= {true, infinity},
+    true = is_cost(Speed) andalso boids_vec:is_size(Traction),
     true = is_number(Opacity) andalso Opacity >= 0 andalso Opacity =< 1,
     Data = maps:get(data, Terrain, undefined),
     case Blocked of

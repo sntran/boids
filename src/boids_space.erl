@@ -21,7 +21,8 @@ can be out of the box.
 
 ## The obstacles
 
-An obstacle has one row, and a second grid of cells is the index of the
+An obstacle has one row, with its terrain when it has one
+(`set_obstacle/5`, `boids_body`). A second grid of cells is the index of the
 obstacles: an obstacle is in each cell that it touches, and in each
 coarse cell (8 cells long on each side) that it touches. A boid gets
 only the obstacles near it (`obstacles/3`), with a read of the coarse
@@ -67,7 +68,7 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
 -export([lookup/2, owner/2, servers/1, near/3, seen/4, all/1, ordered/1, order/2, count/1, dim/1, fit/2, offset/3]).
 -export([relate/4, related/3, related_to/3, relations/2]).
 -export([show/2, nodes/1, set_nodes/2, home/2, place/3]).
--export([env/1, env/3, obstacles/1, obstacles/3, set_obstacle/4, remove_obstacle/2, set_time_scale/2]).
+-export([env/1, env/3, obstacles/1, obstacles/3, set_obstacle/4, set_obstacle/5, remove_obstacle/2, set_time_scale/2]).
 -export([set_grid/3, remove_grid/2, grid/2, set_field/3, remove_field/2, field/2]).
 -export([named/2, named/3, forget/1]).
 
@@ -122,7 +123,7 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     %% sees through cells with an opacity: less than 1.
     clarity => float()
 }.
--type obstacle() :: #{id := term(), pos := vec(), radius := number()}.
+-type obstacle() :: #{id := term(), pos := vec(), radius := number(), terrain => boids_body:terrain()}.
 -type env() :: #{
     bounds := {vec(), vec()} | undefined,
     wrap := boolean(),
@@ -178,8 +179,9 @@ new(Opts) ->
     ets:insert(Meta, [{nodes, [node()]}, {order, 0}]),
     %% The facts of the world, which only the owner writes: the scale of
     %% the time, one row for each obstacle ({{obstacle, Id}, Pos,
-    %% Radius}), the version of the obstacles, and one row for each
-    %% grid ({{grid, Name}, Grid}).
+    %% Radius, Terrain}, with the terrain none for an obstacle that has
+    %% none), the version of the obstacles, and one row for each grid
+    %% ({{grid, Name}, Grid}).
     Facts = ets:new(boids_facts, [set, protected, {read_concurrency, true}]),
     ets:insert(Facts, [{time_scale, 1.0}, {obstacle_version, 0}]),
     %% The number of the changes of the facts that a process keeps (the
@@ -563,7 +565,11 @@ env(Space = #{bounds := Bounds, wrap := Wrap, facts := Facts}, Pos, Reach) ->
         time_scale => ets:lookup_element(Facts, time_scale, 2)
     }.
 
--doc "All the obstacles of the space, in the order of their ids.".
+-doc """
+All the obstacles of the space, in the order of their ids: maps with
+`id`, `pos` and `radius`. An obstacle of `set_obstacle/5` also has the
+key `terrain`, with all the keys of its terrain (`boids_body`).
+""".
 -spec obstacles(space()) -> [obstacle()].
 obstacles(#{facts := Facts}) ->
     [obstacle(Row) || Row <- all_obstacles(Facts)].
@@ -608,7 +614,7 @@ obstacles(Space = #{facts := Facts, obstacle_cells := Cells}, Pos, Reach) when i
 %% The rows of all the obstacles, in the order of their ids. A row that
 %% a write changes during the read is in the result one time.
 all_obstacles(Facts) ->
-    lists:sort(ets:match_object(Facts, {{obstacle, '_'}, '_', '_'})).
+    lists:sort(ets:match_object(Facts, {{obstacle, '_'}, '_', '_', '_'})).
 
 %% The ids of the obstacles in the cells to the distance Reach from Pos,
 %% and of the large obstacles, in their order. False when a read of all
@@ -644,18 +650,30 @@ coarse(Space = #{cell_size := Size}) ->
 
 %% True when the obstacle of a row is at the distance Reach or less
 %% from Pos, with a center of the same size.
-reaches(Space, Pos, Reach, {{obstacle, _Id}, At, Radius}) when tuple_size(At) =:= tuple_size(Pos) ->
+reaches(Space, Pos, Reach, {{obstacle, _Id}, At, Radius, _Terrain}) when tuple_size(At) =:= tuple_size(Pos) ->
     Limit = Reach + Radius,
     boids_vec:norm2(offset(Space, Pos, At)) =< Limit * Limit;
 reaches(_Space, _Pos, _Reach, _Row) ->
     false.
 
-obstacle({{obstacle, Id}, Pos, Radius}) ->
-    #{id => Id, pos => Pos, radius => Radius}.
+obstacle({{obstacle, Id}, Pos, Radius, none}) ->
+    #{id => Id, pos => Pos, radius => Radius};
+obstacle({{obstacle, Id}, Pos, Radius, Terrain}) ->
+    #{id => Id, pos => Pos, radius => Radius, terrain => Terrain}.
 
 -doc """
-Add an obstacle, or change it: a circle (a sphere in 3D) with the center
-`Pos`. Call it again to move the obstacle.
+Add an obstacle with no terrain, or change it: a circle (a sphere in
+3D) with the center `Pos`. Only the rule `avoid` sees such an obstacle.
+See `set_obstacle/5`.
+""".
+-spec set_obstacle(space(), term(), vec(), number()) -> ok.
+set_obstacle(Space, Id, Pos, Radius) ->
+    write_obstacle(Space, Id, Pos, Radius, none).
+
+-doc """
+Add an obstacle with a terrain, or change it: a circle (a sphere in 3D)
+with the center `Pos`, and the keys of a body (`boids_body`). Call it
+again to move the obstacle, or to change its radius or its terrain.
 
 Only the owner of the space calls this function: in a world, the
 process of the world (`boids_world:set/3`). Another process gets the
@@ -664,23 +682,26 @@ the writes of the obstacles come one after the other.
 
 A center that is not a vector, or that does not have the size of the
 vectors of the space, gives the error `badarg`. So does a radius that is
-not a number of 0 or more.
+not a number of 0 or more, and a bad terrain.
 
 The obstacle goes into the cells that it touches. The write adds the
 new cells, then changes the row, then removes the old cells.
 """.
--spec set_obstacle(space(), term(), vec(), number()) -> ok.
-set_obstacle(Space = #{facts := Facts, obstacle_cells := Cells}, Id, Pos, Radius) ->
+-spec set_obstacle(space(), term(), vec(), number(), boids_body:terrain() | map() | [{atom(), term()}]) -> ok.
+set_obstacle(Space, Id, Pos, Radius, Terrain) ->
+    write_obstacle(Space, Id, Pos, Radius, boids_body:terrain(Terrain)).
+
+write_obstacle(Space = #{facts := Facts, obstacle_cells := Cells}, Id, Pos, Radius, Terrain) ->
     Size = dim(Space),
     Good =
         boids_vec:is_vec(Pos) andalso boids_vec:is_size(Radius) andalso
             (Size =:= undefined orelse Size =:= tuple_size(Pos)),
     Good orelse error(badarg),
     New = obstacle_cells(Space, Pos, Radius),
-    Old = [Cell || {_, At, R} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
+    Old = [Cell || {_, At, R, _} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
     write_obstacles(Facts, fun() ->
         ets:insert(Cells, [{Cell, Id} || Cell <- New -- Old]),
-        ets:insert(Facts, {{obstacle, Id}, Pos, Radius}),
+        ets:insert(Facts, {{obstacle, Id}, Pos, Radius, Terrain}),
         [ets:delete_object(Cells, {Cell, Id}) || Cell <- Old -- New]
     end).
 
@@ -690,7 +711,7 @@ for `set_obstacle/4`.
 """.
 -spec remove_obstacle(space(), term()) -> ok.
 remove_obstacle(Space = #{facts := Facts, obstacle_cells := Cells}, Id) ->
-    Old = [Cell || {_, At, R} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
+    Old = [Cell || {_, At, R, _} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
     write_obstacles(Facts, fun() ->
         ets:delete(Facts, {obstacle, Id}),
         [ets:delete_object(Cells, {Cell, Id}) || Cell <- Old]

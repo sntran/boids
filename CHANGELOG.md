@@ -56,6 +56,18 @@ loads as before.
   changes the limits of the speed of a boid in it, and ice the force of
   its rules (`boids_grid:ground/2`). The cost of a terrain for a way is
   `1 / speed` when you give no cost.
+- An obstacle with a terrain (`boids:set_obstacle/5`, `boids_body`): a
+  circle, or a sphere, with the keys of the terrain of a cell. A rock
+  (`blocked => true`) stops a boid, which slides along its round edge,
+  and hides the boids behind it. Smoke (an opacity) dims the sight: a
+  line through its center keeps `1 - opacity`. A puddle (`speed`,
+  `traction`) changes the movement of a boid in it. With the key
+  `grid`, the obstacle acts only on the boids of that land. A boid with
+  no grid obeys the other obstacles, so a world with no grid can have
+  rocks and smoke. A door, or a thing that moves, is one small fact for
+  each node, and not a new grid. `boids:populate/3` puts no boid in a
+  blocked obstacle. `boids_grid:terrain/1` checks a terrain and gives
+  it with all its keys.
 - A grid keeps the list of its terrains, and the number of the terrain
   of each cell in 1 to 32 bits. It also keeps one byte for each cell:
   the number of steps to the nearest blocked cell, and to the nearest

@@ -1416,6 +1416,27 @@ defmodule BoidsSplitTest do
       assert facts(a, world) == facts(b, world)
     end
 
+    test "the other node sees the terrain of an obstacle", %{nodes: nodes} do
+      %{world: world, small: a, large: b} = world(nodes)
+      # When the call returns, the other node has the obstacle with its terrain: no wait.
+      assert call(a, :boids, :set_obstacle, [world, :door, {10.0, 10.0}, 3.0, %{blocked: true, grid: :land}]) ==
+               :ok
+
+      door = call(a, :boids, :obstacles, [world])
+      assert [%{id: :door, radius: 3.0, terrain: %{blocked: true, opacity: 1.0, grid: :land}}] = door
+      assert call(b, :boids, :obstacles, [world]) == door
+      assert [{{:obstacle, :door}, {{10.0, 10.0}, 3.0, %{blocked: true, grid: :land}}, _}] = facts(b, world)
+      # A bad terrain is an error on its node, and no change on each node.
+      assert catch_error(call(b, :boids, :set_obstacle, [world, :door, {1.0, 1.0}, 1.0, %{opacity: 2}])) ==
+               :badarg
+
+      assert call(a, :boids, :obstacles, [world]) == door
+      # A change of the other node: the door has no terrain now.
+      assert call(b, :boids, :set_obstacle, [world, :door, {10.0, 10.0}, 3.0]) == :ok
+      assert call(a, :boids, :obstacles, [world]) == [%{id: :door, pos: {10.0, 10.0}, radius: 3.0}]
+      assert facts(a, world) == facts(b, world)
+    end
+
     test "merge/2 gives facts with their versions to all the nodes", %{nodes: nodes} do
       %{world: world, small: a, large: b, ns: na} = world(nodes)
       :ok = call(a, :boids, :set_obstacle, [world, :rock, {5.0, 5.0}, 1.0])

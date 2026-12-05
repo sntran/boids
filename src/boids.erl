@@ -81,7 +81,7 @@ and a force is in units for each second for each second.
 -export([add/2, populate/3, remove/2, update/3, boid/2, whereis/2, nodes/1, timeout/0, mark_time/0]).
 -export([add_rule/3, delete_rule/3, which_rules/2]).
 -export([snapshot/1, snapshot/2, ordered/2, lookup/2, near/3, count/1, count/2]).
--export([set_obstacle/4, remove_obstacle/2, obstacles/1, set_time_scale/2]).
+-export([set_obstacle/4, set_obstacle/5, remove_obstacle/2, obstacles/1, set_time_scale/2]).
 -export([set_grid/3, remove_grid/2, grid/2, set_field/3, remove_field/2, field/2]).
 -export([step/2, step/3, part/2]).
 -export([export/1, export/2, import/2, saved/2]).
@@ -262,10 +262,11 @@ each boid gets a random direction, and a random speed between its
 `min_speed` and its `max_speed`. With `seed`, the boid number N gets the
 seed `seed + N`.
 
-With the option `grid` (`boids_boid`), each position is a place
-where the boid can walk: an open cell of its grid. When 1,000 random
-positions of the area give no such place, the result is `{error,
-{not_walkable, Area}}`.
+Each position is a place where the boid can walk: an open cell of its
+grid (the option `grid` of `boids_boid`), out of the blocked obstacles
+that act on the boid (`set_obstacle/5`). When 1,000 random positions of
+the area give no such place, the result is `{error, {not_walkable,
+Area}}`.
 """.
 -spec populate(world(), non_neg_integer(), options()) -> {ok, [term()]} | {error, term()}.
 populate(World, Count, Opts0) when is_integer(Count), Count >= 0 ->
@@ -278,8 +279,8 @@ populate(World, Count, Opts0) when is_integer(Count), Count >= 0 ->
         {Area, Template, boids_boid:new(BoidOpts#{pos => Min})}
     of
         {{Min1, Max1}, Template1, Sample} ->
-            Grid = limit(Space, Sample),
-            Random = fun() -> random(Min1, Max1, Template1, Sample, Grid) end,
+            Sight = (maps:with([bounds, wrap], Space))#{grids => limit(Space, Sample)},
+            Random = fun() -> random(Min1, Max1, Template1, Sample, {Space, Sight}) end,
             populate(Space, boids_world:boid_sup(Space), 1, Count, Template1, Random, [])
     catch
         error:{bad_option, _} = Reason -> {error, Reason}
@@ -305,18 +306,18 @@ area({Min, Max}) when tuple_size(Min) =:= tuple_size(Max), tuple_size(Min) =:= 2
 area(Area) ->
     error({bad_option, {area, Area}}).
 
-%% The grid that limits a boid in a world, or none.
+%% The grid that limits a boid in a world, as the key grids of Seen.
 limit(Space, #{grid := Name}) when Name =/= none ->
     case boids_space:grid(Space, Name) of
-        {ok, Grid} -> Grid;
-        error -> none
+        {ok, Grid} -> #{Name => Grid};
+        error -> #{}
     end;
 limit(_Space, _Boid) ->
-    none.
+    #{}.
 
-random(Min, Max, Template, #{min_speed := Slow, max_speed := Fast}, Grid) ->
+random(Min, Max, Template, Sample = #{min_speed := Slow, max_speed := Fast}, Walls) ->
     maybe
-        {ok, Pos} ?= spot(Min, Max, Grid, ?SPOTS),
+        {ok, Pos} ?= spot(Min, Max, Sample, Walls, ?SPOTS),
         case Template of
             #{vel := _} ->
                 {ok, #{pos => Pos}};
@@ -326,12 +327,16 @@ random(Min, Max, Template, #{min_speed := Slow, max_speed := Fast}, Grid) ->
         end
     end.
 
-%% A random position where the boid can walk, in Tries tries at most.
-spot(Min, Max, Grid, Tries) ->
+%% A random position where the boid can walk, in Tries tries at most:
+%% in an open cell of its grid, and in no blocked obstacle that acts on
+%% it.
+spot(Min, Max, Sample, Walls = {Space, Sight}, Tries) ->
     Pos = boids_vec:random_in(Min, Max),
-    case Grid =:= none orelse boids_grid:walkable(Grid, Pos) of
+    %% The obstacles that have the position in their circle.
+    Seen = Sight#{obstacles => boids_space:obstacles(Space, Pos, 0)},
+    case boids_boid:walkable(Sample#{pos := Pos}, Seen) of
         true -> {ok, Pos};
-        false when Tries > 1 -> spot(Min, Max, Grid, Tries - 1);
+        false when Tries > 1 -> spot(Min, Max, Sample, Walls, Tries - 1);
         false -> {error, {not_walkable, {Min, Max}}}
     end.
 
@@ -616,15 +621,19 @@ Add an obstacle to a world, or change it: a circle (a sphere in
 3D) with the center `Pos`. The boids with the rule `avoid` move around
 it. Call this function again to move the obstacle.
 
+The obstacle has no terrain: it stops no boid, and it hides none. Only
+the rule `avoid` sees it. `set_obstacle/5` gives a terrain to an
+obstacle.
+
 The process of the world writes the obstacle: this function sends it
 one message, and waits for its answer. A center or a radius that is not
 good gives the error `badarg`.
 
 The obstacles, the scale of the time, the grids and the fields are the
 facts of a world. In a world on several nodes, a change of a fact is
-for all the nodes (`set_obstacle/4`, `remove_obstacle/2`,
-`set_time_scale/2`, `set_grid/3`, `remove_grid/2`, `set_field/3`,
-`remove_field/2`):
+for all the nodes (`set_obstacle/4`, `set_obstacle/5`,
+`remove_obstacle/2`, `set_time_scale/2`, `set_grid/3`, `remove_grid/2`,
+`set_field/3`, `remove_field/2`):
 
 - When the result is `ok`, each node that has a connection to this node
   has the change.
@@ -647,6 +656,57 @@ for all the nodes (`set_obstacle/4`, `remove_obstacle/2`,
 -spec set_obstacle(world(), term(), vec(), number()) -> ok | {error, timeout}.
 set_obstacle(World, Id, Pos, Radius) ->
     set(World, {obstacle, Id}, {Pos, Radius}).
+
+-doc """
+Add an obstacle with a terrain to a world, or change it: a body
+(`boids_body`). `Terrain` has the keys of the terrain of a cell
+(`blocked`, `opacity`, `speed`, `traction` and `data`), and the key
+`grid`. Thus a thing that moves or changes is one obstacle, with no new
+grid:
+
+```erlang
+%% A rock: it stops the boids of the land, and it hides the boids behind it.
+ok = boids:set_obstacle(World, rock, {40, 20}, 3.0, #{blocked => true, grid => land}),
+%% Smoke: it stops no boid. A line through its center loses 70 % of the sight.
+ok = boids:set_obstacle(World, smoke, {60, 20}, 8.0, #{opacity => 0.7}),
+%% A puddle of mud: a boid in it has half of its speed.
+ok = boids:set_obstacle(World, mud, {20, 20}, 6.0, #{speed => 0.5, grid => land}),
+%% A door: your code removes the obstacle to open it.
+ok = boids:set_obstacle(World, door, {50, 40}, 1.0, #{blocked => true}),
+ok = boids:remove_obstacle(World, door).
+```
+
+- **The walk.** A boid does not go into a blocked obstacle: it slides
+  along its round edge, as along the edge of a blocked cell. A boid that
+  is in the circle (a door that closes on it) goes to the nearest place
+  of its edge at the start of its next step.
+- **The sight.** An obstacle with an opacity dims the sight of a boid,
+  or stops it: see "The sight through a body" in `boids_body`.
+- **The ground.** The `speed` and the `traction` of each obstacle that
+  has the boid in its circle multiply those of its cell.
+- **The key `grid`.** With `grid => Name`, the obstacle is on that land:
+  it acts only on the boids with the option `grid` of that name, also
+  for the rule `avoid`. A bird with `grid => none` flies over it. With
+  no such key, the obstacle acts on all the boids.
+- **The rule `avoid`** steers a boid around each obstacle that acts on
+  it, with a terrain or with none. A boid with no such rule touches a
+  rock, and slides around it.
+- **A change** is this function again, with a new center, radius or
+  terrain. The world sends one small fact to each node, not a grid.
+
+A field of directions (`boids_field`) does not see an obstacle: a boid
+that follows a field slides around a small rock, but it can stop behind
+a large one. Use cells for the large things that do not move, and
+obstacles for the few things that move or change.
+
+The process of the world writes the obstacle, on all the nodes of the
+world, as for `set_obstacle/4`. A bad center, radius or terrain gives
+the error `badarg`.
+""".
+-spec set_obstacle(world(), term(), vec(), number(), boids_body:terrain() | map() | [{atom(), term()}]) ->
+    ok | {error, timeout}.
+set_obstacle(World, Id, Pos, Radius, Terrain) ->
+    set(World, {obstacle, Id}, {Pos, Radius, Terrain}).
 
 -doc "Remove an obstacle from a world, on all its nodes: see `set_obstacle/4`.".
 -spec remove_obstacle(world(), term()) -> ok | {error, timeout}.
@@ -765,7 +825,9 @@ field(World, Name) ->
 
 -doc """
 All the obstacles of a world, in the order of their ids: a list of maps
-with `id`, `pos` and `radius`. A boid gets only the obstacles near it
+with `id`, `pos` and `radius`. An obstacle of `set_obstacle/5` also has
+the key `terrain`: a map with all the keys of its terrain
+(`boids_body`). A boid gets only the obstacles near it
 (`boids_boid:reach/1`).
 
 This function reads the tables of this node with no message. Each node
@@ -1403,14 +1465,15 @@ plan(Space, Boid, Dt) ->
 -doc """
 The neighbors that a boid sees now in its world, the nearest first. The
 walls of the grid of the boid (the option `grid`) hide the boids behind
-them.
+them, and so do the obstacles with an opacity (`set_obstacle/5`).
 """.
 -spec sense(boids_space:space(), boids_boid:boid()) -> [boids_space:neighbor()].
 sense(Space = #{bounds := Bounds, wrap := Wrap}, Boid = #{pos := Pos, perception := Perception}) ->
     %% The process dictionary keeps the grid between two steps, as for
     %% plan/4.
     #{grids := Grids} = boids_space:named(Space, boids_boid:named(Boid)),
-    boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception), #{grids => Grids, bounds => Bounds, wrap => Wrap}).
+    Sight = #{grids => Grids, bounds => Bounds, wrap => Wrap, obstacles => boids_space:obstacles(Space, Pos, Perception)},
+    boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception), Sight).
 
 -doc """
 As `plan/3`, with the neighbors of `sense/2`: for a process that looks

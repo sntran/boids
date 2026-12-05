@@ -206,8 +206,18 @@ boid with `grid => Name` can be only in the open cells of that grid.
   the start of its next step (`boids_grid:nearest/2`), and makes its
   step from there. So does a boid that starts in a blocked cell. When
   the grid has no open cell, the boid has no limit.
+- **A blocked obstacle** (`boids:set_obstacle/5` with `blocked =>
+  true`) is a wall with a round edge: a boid slides along it in the
+  same step as along the cells, and the first contact of the line of
+  its movement stops it. Such an obstacle acts on a boid with no grid
+  too, unless its terrain has the key `grid`: then it acts only on the
+  boids of that land. A boid in a blocked obstacle goes to the nearest
+  place of its edge at the start of its next step. With `step/4` of
+  this module, give the obstacles in `Seen`: `#{obstacles =>
+  boids:obstacles(World)}`.
 - **Two dimensions.** A grid has two dimensions. A boid with three
-  dimensions and a `grid` other than `none` is a bad option.
+  dimensions and a `grid` other than `none` is a bad option. An
+  obstacle is a sphere in a world with three dimensions.
 - **With `wrap`,** the cells are at their positions in the box: a boid
   that crosses a side of the box meets the walls of the opposite side.
 - **The rule `walls`.** The limit only stops a movement into a wall. The
@@ -240,9 +250,16 @@ terrain, and each terrain has an opacity (see "The terrains" in
 A door that is open for the boid is open for its sight too. The rules,
 `handle_sense/2` and `handle_decide/2` get only the neighbors that the
 boid sees: thus `separation`, `cohesion`, `flee` with `{group, Group}`
-and the other rules do not act through a wall. Obstacles do not hide
-boids: they do not stop a boid either, and only the rule `avoid` steers
-around them.
+and the other rules do not act through a wall.
+
+- **The obstacles.** An obstacle with a terrain that has an opacity
+  (`boids:set_obstacle/5`) stops or dims the sight as a cell does, for
+  each boid that it acts on: a rock hides the boids behind it, and
+  smoke dims the sight (see "The sight through a body" in
+  `boids_body`). The clarity of a line is the product of the parts of
+  its cells and of its obstacles. An obstacle with no terrain
+  (`boids:set_obstacle/4`) hides nothing, and stops no boid: only the
+  rule `avoid` steers around it.
 
 - **Only the grid of the boid.** A boid with `grid => none`, or with
   a name that has no grid, sees through all the walls: a bird over the
@@ -263,10 +280,12 @@ around them.
   it in which no cell dims its sight, `boids_grid:clearance/3`), and
   one line through the grid for each neighbor in the angle of the boid
   that is farther than that distance. See "The sight" in the guide
-  "Walls" for the measurements.
+  "Walls" for the measurements. A boid looks only at the obstacles to
+  the distance `reach/1` from it: with no such obstacle with an
+  opacity, the obstacles of the world cost nothing.
 - **All the steps.** `gen_boid`, `boids:step/2` and `boids:sense/2` use
-  the grid. `perceive/2` has no grid: give the grid in `Seen` to
-  `perceive/3`.
+  the grid and the obstacles. `perceive/2` has no grid and no obstacle:
+  give them in `Seen` to `perceive/3`.
 - **A wall has no height.** A cell stops or dims the sight from the
   ground up, for all the boids and from all the places: a boid in a
   wall of the grid of the boid that looks (a bird over the wall) is
@@ -295,14 +314,18 @@ The terrain of the cell of a boid also changes its movement
 - **The ways:** the cost of a terrain is `1 / speed` when you give no
   cost. A field of directions (`boids_field`) then goes around the mud
   when the way around takes less time.
-- **A boid with `grid => none`** has no ground: a bird flies over
-  the mud. A grid in which no terrain has a speed or a traction costs
-  no read.
+- **A boid with `grid => none`** has no ground of cells: a bird flies
+  over the mud. A grid in which no terrain has a speed or a traction
+  costs no read.
+- **An obstacle** with a `speed` or a `traction` in its terrain
+  (`boids:set_obstacle/5`) is ground too: a puddle, a sheet of ice. For
+  a boid in its circle, its numbers multiply those of the cell. Give
+  the key `grid` to its terrain, and a bird flies over it.
 """.
 
 -export([new/1, update/2, options/1, entry/1, to_map/1]).
 -export([add_rule/2, delete_rule/2, which_rules/1]).
--export([perceive/2, perceive/3, reach/1, named/1, forces/3, force/3, integrate/4, step/4]).
+-export([perceive/2, perceive/3, reach/1, named/1, forces/3, force/3, integrate/4, step/4, walkable/2]).
 
 -export_type([boid/0, rule/0, name/0, target/0, seen/0]).
 
@@ -584,8 +607,9 @@ is_distance(N) -> N =:= infinity orelse boids_vec:is_size(N).
 %% --- One step --------------------------------------------------------
 
 -doc """
-As `perceive/3`, with no walls: the boid sees through the walls of its
-grid. Give the grid in `Seen` to `perceive/3`.
+As `perceive/3`, with no walls and no obstacles: the boid sees through
+the walls of its grid. Give the grid and the obstacles in `Seen` to
+`perceive/3`.
 """.
 -spec perceive(boid(), [boids_space:neighbor()]) -> [boids_space:neighbor()].
 perceive(Boid, Near) ->
@@ -599,8 +623,10 @@ the option `grid` sees through the cells of its grid (the key
 `grids` of `Seen`, with `wrap` and `bounds`): it does not see a boid
 behind a wall, and it sees a boid behind cells with an opacity only to
 the distance `perception * Clarity`. Such a neighbor has the key
-`clarity` (see "The sight"). With `max_neighbors`, the boid sees only
-the nearest of the boids that it sees.
+`clarity` (see "The sight"). The obstacles with an opacity that act on
+the boid (the key `obstacles` of `Seen`) hide and dim in the same way.
+With `max_neighbors`, the boid sees only the nearest of the boids that
+it sees.
 """.
 -spec perceive(boid(), [boids_space:neighbor()], seen()) -> [boids_space:neighbor()].
 perceive(Boid = #{id := Id, pos := Pos, vel := Vel, fov := Fov, max_neighbors := Max}, Near, Seen) ->
@@ -618,6 +644,22 @@ perceive(Boid = #{id := Id, pos := Pos, vel := Vel, fov := Fov, max_neighbors :=
         _ -> lists:sublist(Visible, Max)
     end.
 
+%% What dims the sight of a boid: the cells of its grid (eye/3), and
+%% the obstacles with an opacity that act on it, as the circles of
+%% boids_body:clarity/3. Each of the two has a distance from the eye in
+%% which it dims nothing: Free for the cells, and Clear for the
+%% circles. With no grid, the eye is at the position of the boid.
+sight(Boid, Seen, Pos) ->
+    Veils = [
+        {Center, Radius, Opacity}
+     || #{pos := Center, radius := Radius, terrain := #{opacity := Opacity}} <- bodies(Boid, Seen), Opacity > 0, Radius > 0
+    ],
+    case {eye(Boid, Seen, Pos), Veils} of
+        {none, []} -> none;
+        {none, _} -> {none, box(Seen), Pos, infinity, Veils, boids_body:free(Pos, Veils)};
+        {{Grid, Box, Eye, Free}, _} -> {Grid, Box, Eye, Free, Veils, boids_body:free(Eye, Veils)}
+    end.
+
 %% The cells that dim the sight of a boid: its grid, the box of wrap,
 %% the place of its eye, and the distance from the eye in which no cell
 %% dims the sight (boids_grid:clearance/3). A boid in a blocked cell (a
@@ -625,7 +667,7 @@ perceive(Boid = #{id := Id, pos := Pos, vel := Vel, fov := Fov, max_neighbors :=
 %% goes at the start of its movement: the distances of its neighbors
 %% are not from that place, so the distance is 0. In a grid with no
 %% open cell, no wall hides a boid.
-sight(Boid, Seen, Pos) ->
+eye(Boid, Seen, Pos) ->
     case grid(Boid, Seen) of
         none ->
             none;
@@ -642,19 +684,42 @@ sight(Boid, Seen, Pos) ->
             end
     end.
 
-%% The neighbors that a boid sees through the cells of its grid. A
-%% neighbor nearer than the clear distance needs no line. For the
-%% others, the line goes from the eye to the neighbor: with wrap, to
-%% its nearest position (its offset), and the line continues at the
-%% opposite side of the box. The boid sees a neighbor to the distance
-%% perception * Clarity: a wall (0.0) hides it at each distance.
-through(Neighbors, {Grid, Box, Eye, Free}, Pos, Perception) ->
+%% The obstacles of Seen with a terrain that act on a boid, each at the
+%% nearest of its positions (with wrap). A boid does not see an obstacle
+%% with a center of another size.
+bodies(Boid = #{pos := Pos}, Seen) ->
+    [
+        Obstacle#{pos := seen_at(Seen, Pos, At)}
+     || Obstacle = #{pos := At, terrain := Terrain} <- maps:get(obstacles, Seen, []),
+        tuple_size(At) =:= tuple_size(Pos),
+        on_land(Terrain, Boid)
+    ].
+
+%% An obstacle with the key grid in its terrain is on that land: it
+%% acts only on a boid with that grid.
+on_land(#{grid := Name}, #{grid := Own}) -> Name =:= Own;
+on_land(_Terrain, _Boid) -> true.
+
+%% True when an obstacle acts on a boid. An obstacle with no terrain
+%% acts on all the boids.
+acts(#{terrain := Terrain}, Boid) -> on_land(Terrain, Boid);
+acts(_Obstacle, _Boid) -> true.
+
+%% The neighbors that a boid sees through the cells of its grid and
+%% through the obstacles. A neighbor nearer than the two clear
+%% distances needs no line. For the others, the line goes from the eye
+%% to the neighbor: with wrap, to its nearest position (its offset),
+%% and the line continues at the opposite side of the box. The boid
+%% sees a neighbor to the distance perception * Clarity: a wall or a
+%% rock (0.0) hides it at each distance.
+through(Neighbors, {Grid, Box, Eye, Free, Veils, Clear}, Pos, Perception) ->
     lists:filtermap(
         fun
-            (#{dist := Dist}) when Dist =< Free ->
+            (#{dist := Dist}) when Dist =< Free, Dist =< Clear ->
                 true;
             (N = #{dist := Dist, offset := Offset}) ->
-                case boids_grid:clarity(Grid, Eye, boids_vec:add(Pos, Offset), Box) of
+                To = boids_vec:add(Pos, Offset),
+                case clarity(Grid, Box, Eye, To, Dist =< Free, Veils, Dist =< Clear) of
                     1.0 -> true;
                     Clarity when Dist =< Perception * Clarity -> {true, N#{clarity => Clarity}};
                     _Dim -> false
@@ -662,6 +727,21 @@ through(Neighbors, {Grid, Box, Eye, Free}, Pos, Perception) ->
         end,
         Neighbors
     ).
+
+%% The part of the sight that stays along a line: through the cells of
+%% a grid, and through the circles of the obstacles. A line shorter
+%% than the clear distance of the cells needs no read of a cell
+%% (Free), and a line shorter than that of the circles needs no
+%% circle (Clear).
+clarity(_Grid, _Box, Eye, To, true, Veils, false) ->
+    boids_body:clarity(Eye, To, Veils);
+clarity(Grid, Box, Eye, To, false, _Veils, true) ->
+    boids_grid:clarity(Grid, Eye, To, Box);
+clarity(Grid, Box, Eye, To, false, Veils, false) ->
+    case boids_grid:clarity(Grid, Eye, To, Box) of
+        Clarity when Clarity > 0 -> Clarity * boids_body:clarity(Eye, To, Veils);
+        Hidden -> Hidden
+    end.
 
 in_view(#{dist := Dist}, _Heading, _Cos) when Dist == 0 -> true;
 in_view(#{offset := Offset, dist := Dist}, Heading, Cos) -> boids_vec:dot(Heading, Offset) / Dist >= Cos.
@@ -762,28 +842,47 @@ Move a boid for `Dt` seconds with a force. The speed stays in the limits
 of the boid. With `wrap` in `Seen`, the position stays in the box.
 
 A boid with the option `grid` does not go into a blocked cell of
-its grid (the key `grids` of `Seen`): it slides along the edge. See
-"The places where a boid can walk". The terrain of its cell multiplies
-the force (the traction) and the limits of the speed: see "The ground".
+its grid (the key `grids` of `Seen`): it slides along the edge. A boid
+does not go into a blocked obstacle that acts on it either (the key
+`obstacles` of `Seen`). See "The places where a boid can walk". The
+terrain of its cell, and of each obstacle that has the boid in its
+circle, multiplies the force (the traction) and the limits of the
+speed: see "The ground".
 """.
 -spec integrate(boid(), vec(), seen(), number()) -> boid().
 integrate(Boid, _Force, _Seen, Dt) when Dt =< 0 ->
     Boid;
 integrate(Boid = #{pos := Pos, vel := Vel, mass := Mass, min_speed := Min, max_speed := Max}, Force, Seen, Dt) ->
-    case grid(Boid, Seen) of
-        none ->
+    case {grid(Boid, Seen), bodies(Boid, Seen)} of
+        {none, []} ->
             Vel1 = speed(boids_vec:add(Vel, boids_vec:scale(Force, Dt / Mass)), Min, Max),
             Boid#{pos := place(Seen, boids_vec:add(Pos, boids_vec:scale(Vel1, Dt))), vel := Vel1};
-        Grid ->
-            %% The ground of the cell of the boid: its traction is the
-            %% part of the force that moves the boid, and its speed
-            %% changes the limits of the speed of the boid.
-            {Speed, Traction} = boids_grid:ground(Grid, Pos),
+        {Grid, Bodies} ->
+            %% The ground of the boid: its traction is the part of the
+            %% force that moves the boid, and its speed changes the
+            %% limits of the speed of the boid.
+            {Speed, Traction} = ground(Grid, Bodies, Pos),
             Push = boids_vec:scale(Force, Traction * Dt / Mass),
             Vel1 = speed(boids_vec:add(Vel, Push), Min * Speed, Max * Speed),
-            {Pos1, Vel2} = slide(Grid, box(Seen), Pos, boids_vec:scale(Vel1, Dt), Vel1, ?CONTACTS),
+            Walls = {Grid, box(Seen), circles(Bodies)},
+            {Pos1, Vel2} = slide(Walls, Pos, boids_vec:scale(Vel1, Dt), Vel1, ?CONTACTS),
             Boid#{pos := place(Seen, Pos1), vel := Vel2}
     end.
+
+%% The ground at a position: the terrain of the cell of a grid, and the
+%% terrain of each obstacle that has the position in its circle.
+ground(none, Bodies, Pos) ->
+    boids_body:ground(Pos, Bodies);
+ground(Grid, [], Pos) ->
+    boids_grid:ground(Grid, Pos);
+ground(Grid, Bodies, Pos) ->
+    {Speed, Traction} = boids_grid:ground(Grid, Pos),
+    {Faster, Grip} = boids_body:ground(Pos, Bodies),
+    {Speed * Faster, Traction * Grip}.
+
+%% The circles of the blocked obstacles: the walls with a round edge.
+circles(Bodies) ->
+    [{Center, Radius} || #{pos := Center, radius := Radius, terrain := #{blocked := true}} <- Bodies, Radius > 0].
 
 %% The grid that limits a boid: the grid of Seen with the name of its
 %% option grid, or none.
@@ -794,31 +893,52 @@ grid(_Boid, _Seen) -> none.
 box(#{wrap := true, bounds := Bounds}) -> Bounds;
 box(_Seen) -> none.
 
-%% Move from From by Move in a grid. At a blocked cell, the boid slides
-%% along the edge: the movement and the velocity lose their part into
-%% the edge, and the rest of the movement continues from the contact.
-%% In a corner, the movement has nothing left. After the last contact
-%% that a step permits, the boid stays at that contact.
-slide(Grid, Box, From, Move, Vel, Contacts) ->
+%% Move from From by Move between the walls of a boid: {Grid, Box,
+%% Circles}, with the grid of the boid (or none), the box of wrap, and
+%% the circles of the blocked obstacles. At a blocked cell or a blocked
+%% obstacle, the boid slides along the edge: the movement and the
+%% velocity lose their part into the edge, and the rest of the movement
+%% continues from the contact. In a corner, the movement has nothing
+%% left. After the last contact that a step permits, the boid stays at
+%% that contact.
+%%
+%% A boid in a blocked cell or in a blocked obstacle (a door closed on
+%% it, or it started there) goes to the nearest walkable place, and
+%% makes its step from there.
+slide(Walls, From, Move, Vel, Contacts) ->
     To = boids_vec:add(From, Move),
-    case Contacts > 0 andalso boids_grid:hit(Grid, From, To, Box) of
+    case Contacts > 0 andalso contact(Walls, From, To) of
         none ->
             {To, Vel};
+        {inside, Place} ->
+            slide(Walls, Place, Move, Vel, Contacts - 1);
         {At, Normal} ->
-            slide(Grid, Box, At, without(boids_vec:sub(To, At), Normal), without(Vel, Normal), Contacts - 1);
-        inside ->
-            out(Grid, Box, From, Move, Vel, Contacts);
+            slide(Walls, At, without(boids_vec:sub(To, At), Normal), without(Vel, Normal), Contacts - 1);
         false ->
             {From, Vel}
     end.
 
-%% A boid in a blocked cell: a door closed on it, or it started there.
-%% It goes to the nearest walkable place, and makes its step from there.
-%% In a grid with no open cell, it has no limit.
-out(Grid, Box, From, Move, Vel, Contacts) ->
-    case boids_grid:nearest(Grid, From, Box) of
-        none -> {boids_vec:add(From, Move), Vel};
-        Place -> slide(Grid, Box, Place, Move, Vel, Contacts - 1)
+%% The first contact of the line from From to To with a wall of a boid:
+%% none, {At, Normal}, or {inside, Place} with the nearest walkable
+%% place for a line that starts in a wall. A circle stops the line
+%% only before its contact with a cell. A grid with no open cell is no
+%% limit.
+contact({none, _Box, Circles}, From, To) ->
+    boids_body:hit(From, To, Circles);
+contact({Grid, Box, Circles}, From, To) ->
+    case boids_grid:hit(Grid, From, To, Box) of
+        none ->
+            boids_body:hit(From, To, Circles);
+        inside ->
+            case boids_grid:nearest(Grid, From, Box) of
+                none -> boids_body:hit(From, To, Circles);
+                Place -> {inside, Place}
+            end;
+        Edge = {At, _Normal} ->
+            case boids_body:hit(From, At, Circles) of
+                none -> Edge;
+                Nearer -> Nearer
+            end
     end.
 
 %% A vector with no part into an edge (Normal has the length 1). A part
@@ -835,6 +955,22 @@ speed(Vel, Min, Max) ->
 
 place(#{wrap := true, bounds := {Min, Max}}, Pos) -> boids_vec:wrap(Pos, Min, Max);
 place(_Seen, Pos) -> Pos.
+
+-doc """
+True when a boid can be at its position: in an open cell of its grid
+(the key `grids` of `Seen`), and in no blocked obstacle that acts on it
+(the key `obstacles` of `Seen`). A boid with no grid, in a world with no
+blocked obstacle, can be at each position. `boids:populate/3` uses this
+function.
+""".
+-spec walkable(boid(), seen()) -> boolean().
+walkable(Boid = #{pos := Pos}, Seen) ->
+    Open =
+        case grid(Boid, Seen) of
+            none -> true;
+            Grid -> boids_grid:walkable(Grid, Pos)
+        end,
+    Open andalso boids_body:hit(Pos, Pos, circles(bodies(Boid, Seen))) =:= none.
 
 -doc """
 One step of a boid: the force of its rules, then the movement for `Dt`
@@ -883,10 +1019,11 @@ apply_rule(wander, Opts, B = #{pos := Pos}, _Ns, Seen, Memory, Name) ->
     Point = wander_point(Point0, boids_vec:scale(boids_vec:random_unit(Dim), Step)),
     {boids_steer:wander(B, Point, maps:get(distance, Opts, 2.0), maps:get(radius, Opts, 1.0)), Point};
 apply_rule(avoid, Opts, B = #{pos := Pos, vel := Vel, perception := Perception}, _Ns, Seen, _Memory, _Name) ->
-    %% A boid does not see an obstacle with a center of another size.
+    %% A boid does not see an obstacle with a center of another size,
+    %% and not an obstacle of another land.
     Obstacles = [
         O#{pos := seen_at(Seen, Pos, At)}
-     || O = #{pos := At} <- maps:get(obstacles, Seen, []), tuple_size(At) =:= tuple_size(Pos)
+     || O = #{pos := At} <- maps:get(obstacles, Seen, []), tuple_size(At) =:= tuple_size(Pos), acts(O, B)
     ],
     Ahead = boids_vec:norm(Vel) * maps:get(lookahead, Opts, 1.0),
     boids_steer:avoid(B, Obstacles, Ahead, maps:get(clearance, Opts, Perception / 10));

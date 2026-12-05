@@ -221,7 +221,7 @@ boids of the world perceive, and that is not a boid:
 | Key | Value |
 |---|---|
 | `time_scale` | The scale of the time: a number from 0 to 1.0e100. |
-| `{obstacle, Id}` | An obstacle: `{Pos, Radius}`, or `none` to remove it. |
+| `{obstacle, Id}` | An obstacle: `{Pos, Radius}`, `{Pos, Radius, Terrain}` for an obstacle with a terrain (`boids_body`), or `none` to remove it. |
 | `{grid, Name}` | A grid of `boids_grid`, or `none` to remove it. |
 | `{field, Name}` | A field of `boids_field`, or `none` to remove it. |
 
@@ -240,7 +240,7 @@ connection again. With no answer of a node in the time limit
 the change, and the node that is slow gets it later.
 
 `boids:set_time_scale/2`, `boids:set_obstacle/4`,
-`boids:remove_obstacle/2`, `boids:set_grid/3`, `boids:remove_grid/2`,
+`boids:set_obstacle/5`, `boids:remove_obstacle/2`, `boids:set_grid/3`, `boids:remove_grid/2`,
 `boids:set_field/3` and `boids:remove_field/2` use this function.
 """.
 -spec set(
@@ -819,6 +819,7 @@ unrelate(Id, State = #{space := Space, links := Links0}) ->
 write(Space, time_scale, Scale) -> boids_space:set_time_scale(Space, Scale);
 write(Space, {obstacle, Id}, none) -> boids_space:remove_obstacle(Space, Id);
 write(Space, {obstacle, Id}, {Pos, Radius}) -> boids_space:set_obstacle(Space, Id, Pos, Radius);
+write(Space, {obstacle, Id}, {Pos, Radius, Terrain}) -> boids_space:set_obstacle(Space, Id, Pos, Radius, Terrain);
 write(Space, {grid, Name}, none) -> boids_space:remove_grid(Space, Name);
 write(Space, {grid, Name}, Grid) -> boids_space:set_grid(Space, Name, Grid);
 write(Space, {field, Name}, none) -> boids_space:remove_field(Space, Name);

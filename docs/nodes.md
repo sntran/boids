@@ -40,7 +40,8 @@ world on one node has no border and sends no message.
   the boids of all the nodes, from each node. With a last argument
   `local`, they are about the boids of this node only.
 - **The obstacles, the scale of the time, the grids and the fields are
-  on all the nodes.** `set_obstacle/4`, `remove_obstacle/2`,
+  on all the nodes.** `set_obstacle/4`, `set_obstacle/5`,
+  `remove_obstacle/2`,
   `set_time_scale/2`, `set_grid/3`, `remove_grid/2`, `set_field/3` and
   `remove_field/2` change the world on each node: a rock is a rock for
   each boid, a wall is a wall on each node, a way is the same way on
@@ -65,7 +66,8 @@ ok = boids:update(sky, Id, #{max_speed => 5}),
   call later. With no connection to the node, the boid is not found.
 - `step/2` does not wait for a node that has no connection: it makes
   the step on the other nodes.
-- `set_obstacle/4`, `remove_obstacle/2`, `set_time_scale/2`,
+- `set_obstacle/4`, `set_obstacle/5`, `remove_obstacle/2`,
+  `set_time_scale/2`,
   `set_grid/3`, `remove_grid/2`, `set_field/3` and `remove_field/2`
   change the world on all its nodes.
   When the result is `ok`, each node that has a connection to this node

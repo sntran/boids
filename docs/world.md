@@ -17,6 +17,11 @@ are on [The walls of a world](walls.md).
   `boids:set_obstacle/4`. Call it again to move the obstacle. The
   process of the world writes it, so the call is one message and its
   answer. `boids:obstacles/1` gives all the obstacles of the world.
+- Such an obstacle stops no boid: the rule `avoid` steers around it.
+  With a terrain (`boids:set_obstacle/5`), an obstacle is a body: a
+  rock stops a boid and hides the boids behind it, smoke dims the
+  sight, and a puddle makes a boid slow. See "Obstacles with a
+  terrain" in [The walls of a world](walls.md).
 - A boid gets only the obstacles that it can reach in this step: those
   to the distance `boids_boid:reach/1` from it, which is the largest of
   its `perception` and of `max_speed * lookahead + clearance` (the

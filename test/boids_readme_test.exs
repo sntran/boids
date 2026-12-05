@@ -126,6 +126,34 @@ defmodule BoidsReadmeTest do
     assert :boids.which_rules(world, id) == {:ok, [:arrive, {:seek, :home}]}
   end
 
+  # The code of the docs of boids:set_obstacle/5, and of docs/walls.md,
+  # "Obstacles with a terrain".
+  test "the obstacles with a terrain", %{world: world} do
+    assert :boids.set_obstacle(world, :rock, {40, 20}, 3.0, %{blocked: true, grid: :land}) == :ok
+    assert :boids.set_obstacle(world, :smoke, {60, 20}, 8.0, %{opacity: 0.7}) == :ok
+    assert :boids.set_obstacle(world, :mud, {20, 20}, 6.0, %{speed: 0.5, grid: :land}) == :ok
+    assert :boids.set_obstacle(world, :door, {50, 40}, 1.0, %{blocked: true}) == :ok
+    assert :boids.remove_obstacle(world, :door) == :ok
+    obstacles = :boids.obstacles(world)
+    assert Enum.sort(Enum.map(obstacles, & &1.id)) == [:mud, :rock, :smoke]
+    seen = %{obstacles: obstacles}
+
+    # The rock stops a boid of the land, and a bird flies over it.
+    walker = :boids_boid.new(%{pos: {30, 20}, vel: {10, 0}, grid: :land, rules: []})
+    assert_vec(:boids_boid.step(walker, [], seen, 1.0).pos, {37.0, 20.0}, 1.0e-4)
+    bird = :boids_boid.new(%{pos: {30, 20}, vel: {10, 0}, rules: []})
+    assert :boids_boid.step(bird, [], seen, 1.0).pos == {40.0, 20.0}
+    # In the mud, a boid of the land has half of its speed.
+    slow = :boids_boid.step(%{walker | pos: {20.0, 20.0}}, [], seen, 0.1)
+    assert slow.vel == {5.0, 0.0}
+
+    # The smoke: a boid sees a neighbor in it, and no neighbor behind it.
+    eye = :boids_boid.new(%{pos: {50, 20}, perception: 40})
+    near = for {id, pos} <- [in: {55, 20}, behind: {70, 20}], do: neighbor({50, 20}, pos, nil, %{id: id})
+    assert Enum.map(:boids_boid.perceive(eye, near, seen), & &1.id) == [:in]
+    assert Enum.map(:boids_boid.perceive(eye, near), & &1.id) == [:in, :behind]
+  end
+
   # The code of docs/boid.md, "A rule of your own".
   test "a rule of your own", %{world: world} do
     gravity = fn _boid, _neighbors, _seen -> {0, -9.81} end

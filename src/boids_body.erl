@@ -1,0 +1,272 @@
+-module(boids_body).
+-moduledoc """
+A body: a circle with a terrain. In a world with three dimensions, a
+body is a sphere.
+
+A cell of a grid has a terrain: the properties that stop a boid, dim
+its sight and change its speed (see "The terrains" in `boids_grid`). A
+body gives the same properties to a thing that is not a cell: an
+obstacle of a world (`boids:set_obstacle/5`). Thus a rock, a door,
+smoke and a puddle are obstacles, with no new grid.
+
+```erlang
+%% A rock: it stops a boid, and it hides the boids behind it.
+Rock = boids_body:terrain(#{blocked => true}),
+#{blocked := true, opacity := 1.0} = Rock,
+%% A line into the rock has a contact at its edge.
+{{X, Y}, {1.0, 0.0}} = boids_body:hit({0.0, 0.0}, {10.0, 0.0}, [{{5.0, 0.0}, 2.0}]),
+true = X < 3.0 andalso X > 2.99 andalso Y == 0.0,
+%% Smoke: a line through its center keeps 30 % of the sight.
+true = abs(boids_body:clarity({0.0, 0.0}, {10.0, 0.0}, [{{5.0, 0.0}, 2.0, 0.7}]) - 0.3) < 1.0e-9.
+```
+
+## The keys of a body
+
+| Key | Default | Description |
+|---|---|---|
+| `blocked` | `false` | `true`: a boid cannot be in the circle. |
+| `opacity` | `1.0` for a blocked body, `0.0` for an open one | The part of the sight that a line through the center of the circle removes: from 0 (clear) to 1 (a rock). See "The sight through a body". |
+| `speed` | `1.0` | In the circle, the limits of the speed of a boid are multiplied by this number, which is more than 0. |
+| `traction` | `1.0` | In the circle, the force of the rules of a boid is multiplied by this number, which is 0 or more. |
+| `cost` | `1 / speed` | No effect: a field of directions does not see a body. The key is here so that the terrain of a cell is a good terrain for a body. |
+| `data` | `undefined` | A term of yours: a name, a color. The library does not read it. |
+| `grid` | (none) | The name of a grid of the world. The body is then on that land: it acts only on the boids with the option `grid` of that name. With no such key, the body acts on all the boids. |
+
+For a blocked body, `speed` and `traction` have no effect: no boid is
+in it.
+
+## The sight through a body
+
+A line through the center of a body with the opacity `O` keeps `1 - O`
+of the sight. A shorter line through the circle keeps more: a line of
+the length `L` in a circle of the diameter `D` keeps `(1 - O) ^ (L / D)`.
+This is the law of the cells of a grid, with the diameter as the side
+of one cell (see "The sight through the cells" in `boids_grid`). The
+parts of all the bodies and all the cells of a line are multiplied.
+
+- **A rock** (the opacity 1) hides each boid behind it: a line that
+  goes into the circle has the clarity 0.0. A line that only touches
+  the circle stays clear.
+- **Smoke** (an opacity between 0 and 1) dims the sight: a boid sees a
+  neighbor only to the distance `perception * clarity`. A boid in the
+  smoke sees a near neighbor, and not a far one.
+
+The functions of this module have no state. `boids_boid` calls them for
+the obstacles near a boid.
+""".
+
+-export([terrain/1]).
+-export([hit/3, clarity/3, free/2, ground/2]).
+
+-export_type([terrain/0, circle/0, veil/0]).
+
+-type vec() :: boids_vec:vec().
+-type terrain() :: #{
+    blocked := boolean(),
+    opacity := float(),
+    speed := float(),
+    traction := float(),
+    cost := float() | infinity,
+    data := term(),
+    grid => term()
+}.
+-type circle() :: {Center :: vec(), Radius :: number()}.
+-type veil() :: {Center :: vec(), Radius :: number(), Opacity :: number()}.
+
+%% The part of a radius between a contact with a circle and the edge of
+%% that circle: the boid stays out of the circle.
+-define(GAP, 1.0e-6).
+
+-doc """
+Check the terrain of a body, and give it with all its keys (see "The
+keys of a body"): a map, or a list of `{Key, Value}`. A bad terrain
+gives the error `badarg`. So does the name `none` for the key `grid`,
+and a grid or a function as that name.
+""".
+-spec terrain(map() | [{atom(), term()}]) -> terrain().
+terrain(Terrain0) ->
+    try
+        Terrain = boids_boid:to_map(Terrain0),
+        Land = boids_grid:terrain(maps:remove(grid, Terrain)),
+        case Terrain of
+            #{grid := Name} ->
+                false = Name =:= none orelse boids_grid:is_grid(Name) orelse is_function(Name),
+                Land#{grid => Name};
+            _ ->
+                Land
+        end
+    catch
+        error:_ -> error(badarg)
+    end.
+
+-doc """
+The first contact of the line from `From` to `To` with a circle of the
+list `Circles`: `none`, or `{At, Normal}`. `At` is the last point of the
+line before the circle, a very short distance from its edge, and
+`Normal` is a vector of length 1 into the circle: the direction from
+`At` to the center. This is the result of `boids_grid:hit/3`, for a
+wall with a round edge.
+
+`From` in a circle gives `{inside, Place}`: `Place` is the point of the
+edge of that circle that is the nearest to `From`, a very short
+distance out of the circle. With `From` at the center, `Place` is on
+the side where the line comes from. A line that only touches a circle
+has no contact, and a circle with the radius 0 stops no line.
+""".
+-spec hit(vec(), vec(), [circle()]) -> none | {inside, vec()} | {vec(), vec()}.
+hit(_From, _To, []) ->
+    none;
+hit(From, To, Circles) ->
+    Move = boids_vec:sub(To, From),
+    first(Circles, From, Move, boids_vec:norm2(Move), none).
+
+%% Best is the nearest contact before this circle: {T, Center, Radius},
+%% where T is the part of the line before the contact.
+first([{Center, Radius} | Circles], From, Move, Length2, Best) ->
+    Out = boids_vec:sub(From, Center),
+    Outside = boids_vec:norm2(Out) - Radius * Radius,
+    Along = boids_vec:dot(Out, Move),
+    Root = Along * Along - Length2 * Outside,
+    if
+        Outside < 0 ->
+            {inside, edge(Center, Radius, Out, Move)};
+        Along < 0, Root > 0 ->
+            %% The line goes to the circle, and into it.
+            T = (-Along - math:sqrt(Root)) / Length2,
+            first(Circles, From, Move, Length2, nearer(T, Center, Radius, Best));
+        true ->
+            first(Circles, From, Move, Length2, Best)
+    end;
+first([], _From, _Move, _Length2, none) ->
+    none;
+first([], From, Move, _Length2, {T, Center, Radius}) ->
+    Touch = boids_vec:add(From, boids_vec:scale(Move, T)),
+    Normal = boids_vec:normalize(boids_vec:sub(Center, Touch)),
+    {boids_vec:sub(Center, boids_vec:scale(Normal, Radius * (1 + ?GAP))), Normal}.
+
+%% A contact after the end of the line is no contact.
+nearer(T, _Center, _Radius, Best) when T > 1 -> Best;
+nearer(T, _Center, _Radius, Best = {Least, _, _}) when Least =< T -> Best;
+nearer(T, Center, Radius, _Best) -> {T, Center, Radius}.
+
+%% The point of the edge of a circle nearest to a point in it (Out is
+%% the vector from the center to that point), a very short distance out
+%% of the circle. From the center, each direction is as near: the point
+%% is on the side where the movement Move comes from, or along x when
+%% there is no movement.
+edge(Center, Radius, Out, Move) ->
+    Direction =
+        case {boids_vec:norm2(Out) > 0, boids_vec:norm2(Move) > 0} of
+            {true, _} -> boids_vec:normalize(Out);
+            {false, true} -> boids_vec:normalize(boids_vec:neg(Move));
+            {false, false} -> setelement(1, boids_vec:zero(boids_vec:dim(Center)), 1.0)
+        end,
+    boids_vec:add(Center, boids_vec:scale(Direction, Radius * (1 + ?GAP))).
+
+-doc """
+The part of the sight that stays along the line from `From` to `To`
+through the circles `Veils` (`{Center, Radius, Opacity}`): from 1.0
+(no circle dims the line) to 0.0. See "The sight through a body".
+
+Multiply the result by `boids_grid:clarity/4` for the cells of the
+same line.
+""".
+-spec clarity(vec(), vec(), [veil()]) -> float().
+clarity(_From, _To, []) ->
+    1.0;
+clarity({Fx, Fy}, {Tx, Ty}, Veils) ->
+    Mx = float(Tx - Fx),
+    My = float(Ty - Fy),
+    clear2(Veils, float(Fx), float(Fy), Mx, My, Mx * Mx + My * My, 1.0);
+clarity({Fx, Fy, Fz}, {Tx, Ty, Tz}, Veils) ->
+    Mx = Tx - Fx,
+    My = Ty - Fy,
+    Mz = Tz - Fz,
+    clear3(Veils, {Fx, Fy, Fz}, {Mx, My, Mz}, float(Mx * Mx + My * My + Mz * Mz), 1.0).
+
+%% A boid looks along one line for each neighbor that it sees: the
+%% function for two dimensions makes no tuple, and its numbers are
+%% floats.
+clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity) when
+    Clarity > 0, is_float(Fx), is_float(Fy), is_float(Mx), is_float(My), is_float(Length2), is_float(Clarity)
+->
+    Ox = Fx - Cx,
+    Oy = Fy - Cy,
+    Part = part(Ox * Mx + Oy * My, Ox * Ox + Oy * Oy - Radius * Radius, Length2, Radius, Opacity),
+    clear2(Veils, Fx, Fy, Mx, My, Length2, Clarity * Part);
+clear2(_Veils, _Fx, _Fy, _Mx, _My, _Length2, Clarity) ->
+    Clarity.
+
+clear3([{Center, Radius, Opacity} | Veils], From, Move, Length2, Clarity) when Clarity > 0 ->
+    Out = boids_vec:sub(From, Center),
+    Part = part(float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, Radius, Opacity),
+    clear3(Veils, From, Move, Length2, Clarity * Part);
+clear3(_Veils, _From, _Move, _Length2, Clarity) ->
+    Clarity.
+
+%% The part of the sight that one circle keeps. Along is the product of
+%% the vector from the center to the start of the line with the vector
+%% of the line, Outside is the square of the distance from the center
+%% to the start less the square of the radius, and Length2 is the
+%% square of the length of the line.
+part(Along, Outside, Length2, Radius, Opacity) when is_float(Along), is_float(Outside), is_float(Length2) ->
+    Root = Along * Along - Length2 * Outside,
+    case Root > 0 of
+        true ->
+            Half = math:sqrt(Root),
+            %% The parts of the line where it comes into the circle, and
+            %% where it goes out of it.
+            In = max(0.0, (-Along - Half) / Length2),
+            End = min(1.0, (-Along + Half) / Length2),
+            case {End > In, 1 - Opacity} of
+                %% A rock: the line stops in it.
+                {true, +0.0} -> 0.0;
+                {true, Keep} -> math:pow(Keep, (End - In) * math:sqrt(Length2) / (2 * Radius));
+                %% The circle is before the start of the line, or after its end.
+                {false, _} -> 1.0
+            end;
+        %% The line does not come into the circle, or it has no length.
+        false ->
+            1.0
+    end.
+
+-doc """
+A distance around the position `Pos` in which no circle of the list is:
+the least distance to the edge of a circle, or 0.0 for a position in a
+circle. With no circle, the result is `infinity`. Each term of the list
+is a tuple that starts with a center and a radius.
+
+A line from `Pos` that is shorter than this distance touches no circle:
+one result is for many lines, as with `boids_grid:clearance/3`.
+""".
+-spec free(vec(), [circle() | veil()]) -> float() | infinity.
+free(Pos, Circles) ->
+    lists:foldl(
+        fun(Circle, Free) ->
+            min(Free, max(0.0, boids_vec:dist(Pos, element(1, Circle)) - element(2, Circle)))
+        end,
+        infinity,
+        Circles
+    ).
+
+-doc """
+The speed and the traction of the ground at a position, from the
+obstacles `Obstacles` (maps with `pos`, `radius` and `terrain`, as
+`boids:obstacles/1` gives them): `{Speed, Traction}`. The result is
+the product of the keys `speed` and `traction` of each obstacle that
+has the position in its circle, and `{1.0, 1.0}` with no such
+obstacle. Multiply it with `boids_grid:ground/2` for the cell of the
+same position.
+""".
+-spec ground(vec(), [#{pos := vec(), radius := number(), terrain := terrain(), _ => _}]) -> {float(), float()}.
+ground(Pos, Obstacles) ->
+    lists:foldl(
+        fun(#{pos := Center, radius := Radius, terrain := #{speed := Speed, traction := Traction}}, Ground = {S, T}) ->
+            case boids_vec:dist2(Pos, Center) < Radius * Radius of
+                true -> {S * Speed, T * Traction};
+                false -> Ground
+            end
+        end,
+        {1.0, 1.0},
+        Obstacles
+    ).
