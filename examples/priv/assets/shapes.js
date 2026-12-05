@@ -416,6 +416,110 @@
   });
 
   // Hill Fort
+  // The tanks and the shells. A kind with a name that starts with
+  // "player" is a tank of a player, a kind with "wreck" in its name is a
+  // wreck, and each other kind of a tank is the enemy. A tank of a player
+  // turns as a whole; a tank of the enemy turns its turret (boid.angle),
+  // and its hull follows its way on the screen. The size of a tank of a
+  // player is its armor, and 4 more while it is safe: a ring that blinks.
+  // The size of a tank of the enemy is 1 for a leader (a flag), 2 for a
+  // leader that took a hit (and smoke), and 0 for another tank.
+  var STEEL = "#33364d";
+  // The hulls of the tanks of the enemy, by the number of the boid. A
+  // hull that is not drawn for half a second goes.
+  var hulls = {}, swept = 0;
+
+  function hullOf(boid, now) {
+    if (now - swept > 1000) {
+      Object.keys(hulls).forEach(function (n) { if (now - hulls[n].seen > 500) { delete hulls[n]; } });
+      swept = now;
+    }
+    var h = hulls[boid.number];
+    if (!h) { h = hulls[boid.number] = { x: boid.x, y: boid.y, angle: boid.angle }; }
+    h.seen = now;
+    var dx = boid.x - h.x, dy = boid.y - h.y;
+    if (dx * dx + dy * dy > 4) {
+      var want = Math.atan2(-dy, dx), d = want - h.angle;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      h.angle += d * 0.35; h.x = boid.x; h.y = boid.y;
+    }
+    return h.angle;
+  }
+
+  Object.assign(Boids.shapes, {
+    tank: function (ctx, boid, size, c, now) {
+      var s = size * 0.85, kind = boid.kind, wreck = /wreck/.test(kind.name), enemy = !wreck && !/^player/.test(kind.name);
+      var fill = c[kind.color] || c.ink;
+      var hull = enemy ? hullOf(boid, now) : boid.angle;
+      ctx.save();
+      ctx.rotate(-hull);
+      ctx.fillStyle = c.shade; ctx.fillRect(-s * 0.85, -s * 0.7, s * 1.9, s * 1.55);
+      // The tracks, with marks that move.
+      var run = (now * 0.02) % (s * 0.3);
+      [-1, 1].forEach(function (side) {
+        ctx.fillStyle = wreck ? c.edge : STEEL;
+        ctx.fillRect(-s * 0.95, side * s * 0.62 - s * 0.2, s * 1.9, s * 0.4);
+        ctx.strokeStyle = c.rock; ctx.lineWidth = 1;
+        for (var m = -s * 0.95 + run; m < s * 0.95; m += s * 0.3) {
+          ctx.beginPath(); ctx.moveTo(m, side * s * 0.62 - s * 0.18); ctx.lineTo(m, side * s * 0.62 + s * 0.18); ctx.stroke();
+        }
+      });
+      ctx.fillStyle = wreck ? c.rock : fill;
+      ctx.fillRect(-s * 0.8, -s * 0.46, s * 1.6, s * 0.92);
+      ctx.strokeStyle = c.edge; ctx.lineWidth = 1.5; ctx.strokeRect(-s * 0.8, -s * 0.46, s * 1.6, s * 0.92);
+      ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(-s * 0.8, -s * 0.46, s * 1.6, s * 0.16);
+      ctx.restore();
+      if (wreck) {
+        // Smoke from a wreck.
+        for (var p = 0; p < 3; p++) {
+          var t = ((now / 1200) + p / 3) % 1;
+          ctx.fillStyle = "rgba(60, 60, 70, " + (0.45 * (1 - t)) + ")";
+          circle(ctx, Math.sin(p * 2 + now * 0.002) * s * 0.3, -t * s * 2.2, s * (0.3 + 0.4 * t)); ctx.fill();
+        }
+        return;
+      }
+      ctx.save();
+      ctx.rotate(-boid.angle);
+      ctx.fillStyle = STEEL; ctx.fillRect(s * 0.15, -s * 0.11, s * 1.15, s * 0.22);
+      ctx.fillStyle = fill; circle(ctx, 0, 0, s * 0.42); ctx.fill();
+      ctx.strokeStyle = c.edge; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = "rgba(22, 24, 43, 0.25)"; circle(ctx, -s * 0.08, 0, s * 0.2); ctx.fill();
+      // The leader of a squad has a flag at the back of its turret.
+      if (enemy && boid.size > 0) {
+        var flap = Math.sin(now * 0.012 + boid.number) * s * 0.12;
+        ctx.strokeStyle = c.ink; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(-s * 0.3, 0); ctx.lineTo(-s * 0.95, 0); ctx.stroke();
+        ctx.fillStyle = c.wool; ctx.beginPath(); ctx.moveTo(-s * 0.95, 0); ctx.lineTo(-s * 1.35, s * 0.32 + flap); ctx.lineTo(-s * 0.75, s * 0.28); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = c.edge; ctx.lineWidth = 1; ctx.stroke();
+      }
+      ctx.restore();
+      // A leader that took a hit, and a tank of a player with one part of
+      // its armor, smoke.
+      if ((enemy && boid.size === 2) || (!enemy && boid.size % 4 === 1)) {
+        for (var q = 0; q < 2; q++) {
+          var u = ((now / 900) + q / 2) % 1;
+          ctx.fillStyle = "rgba(70, 70, 80, " + (0.4 * (1 - u)) + ")";
+          circle(ctx, -s * 0.2, -u * s * 1.8, s * (0.2 + 0.3 * u)); ctx.fill();
+        }
+      }
+      // A new tank of a player is safe for some time: a ring that blinks.
+      if (!enemy && boid.size >= 4 && Math.floor(now / 160) % 2 === 0) {
+        ctx.strokeStyle = fill; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+        circle(ctx, 0, 0, s * 1.45); ctx.stroke(); ctx.setLineDash([]);
+      }
+    },
+
+    // A shell: a hot core, and a short trail behind it.
+    shell: function (ctx, boid, size, c) {
+      var fill = c[boid.kind.color] || c.ink;
+      ctx.rotate(-boid.angle);
+      var g = ctx.createLinearGradient(-size * 4, 0, 0, 0);
+      g.addColorStop(0, "rgba(255, 255, 255, 0)"); g.addColorStop(1, fill);
+      ctx.fillStyle = g; ctx.fillRect(-size * 4, -size * 0.35, size * 4, size * 0.7);
+      ctx.fillStyle = fill; circle(ctx, 0, 0, size * 0.6); ctx.fill();
+      ctx.fillStyle = "#fff6d0"; circle(ctx, size * 0.1, 0, size * 0.3); ctx.fill();
+    }
+  });
 
   // Ark Arena
 

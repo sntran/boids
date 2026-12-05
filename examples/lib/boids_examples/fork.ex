@@ -54,7 +54,7 @@ defmodule BoidsExamples.Fork do
 
   @pages "https://sntran.github.io/boids/"
 
-  @shapes ~w(bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling firefly person child leaf spark dart dot hex rock mouse cat skiff swift quill ship piece gardener caterpillar drop crab)
+  @shapes ~w(bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling firefly person child leaf spark dart dot hex rock mouse cat skiff swift quill ship piece gardener caterpillar drop crab tank shell)
   @colors ~w(ink warm cool rock wool fur gold leaf plum edge shade panel)
   @grounds [:none, :grass, :water, :sand, :floor, :night]
   @keys %{"up" => :up, "down" => :down, "left" => :left, "right" => :right, "a" => :a, "b" => :b}
