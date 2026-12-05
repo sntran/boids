@@ -158,19 +158,18 @@ Look = fun(#{world := W, time := T}, G = #{flocks := Fs}) ->
     Bs = boids:snapshot(W),
     G#{time := T, boids => Bs, flocks := maps:with([K || #{data := #{flock := K}} <- Bs], Fs)}
 end,
-%% Gun: the sight goes to the aim (on a phone, after the calibration) or
+%% Gun: the sight goes to the aim (the mouse, or a phone with motion) or
 %% to a tap, and the arrows move it; face down, it stays. A tap or A
 %% fires. Two fingers, B, or face down and up again loads.
 Gun = fun(#{world := W, sense := #{aim := Now, face := Face, device := Dev, motion := Mo}, events := Es, keys := Keys, dt := Dt},
-        G0 = #{keys := Was, calibrated := Cal0, aim := Old, seen := Seen0}) ->
-    Aimed = Dev =:= computer orelse (Mo =:= on andalso Cal0),
+        G0 = #{keys := Was, aim := Old, seen := Seen0}) ->
+    Aimed = Dev =:= computer orelse Mo =:= on,
     {Sight1, Fire, Loads, G1} = lists:foldl(
         fun(#{kind := tap, count := C}, {S, Fi, L, G}) when C >= 2 -> {S, Fi, L + 1, G};
            (#{kind := tap, point := P}, {S, Fi, L, G}) when Aimed; P =:= undefined -> {S, [sight | Fi], L, G};
            (#{kind := tap, point := P}, {_, Fi, L, G}) -> {P, [P | Fi], L, G};
            (#{kind := face, down := true}, {S, Fi, L, G}) -> {S, Fi, L, G#{flipped := true}};
            (#{kind := face, down := false}, {S, Fi, L, G = #{flipped := true}}) -> {S, Fi, L + 1, G#{flipped := false}};
-           (#{kind := calibrate}, {S, Fi, L, G}) -> {S, Fi, L, G#{calibrated := true}};
            (_, Acc) -> Acc
         end, {Old, [], 0, G0}, Es),
     On = fun(K) -> length([x || K1 <- Keys, K1 =:= K]) end,
@@ -254,5 +253,5 @@ end,
               data => #{aim => {80.0, 45.0}, size => Shots}}],
   game => #{time => 0.0, phase => play, round => 1, t0 => 0.0, next => 1.0, bonus => maps:get(bonus, hd(Rounds)), count => 0, flocks => #{},
         score => 0, points => 0, ammo => Shots, fired => 0, hits => 0, aim => {80.0, 45.0}, seen => {80.0, 45.0}, keys => [],
-        flipped => false, calibrated => false, watch => 0.0, decoy => maps:get(every, hd(Rounds)), marks => Fair},
+        flipped => false, watch => 0.0, decoy => maps:get(every, hd(Rounds)), marks => Fair},
   step => [Look, Gun, Sky, Clock, End]}.

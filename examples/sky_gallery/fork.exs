@@ -367,11 +367,11 @@ look = fn %{world: w, time: t}, g ->
   %{g | flocks: Map.take(g.flocks, for(%{data: %{flock: k}} <- boids, do: k))}
 end
 
-# Gun: the sight goes to the aim (on a phone, after the calibration) or
+# Gun: the sight goes to the aim (the mouse, or a phone with motion) or
 # to a tap, and the arrows move it; face down, it stays. A tap or A
 # fires. Two fingers, B, or face down and up again loads.
 gun = fn %{world: w, sense: %{aim: now, face: face} = s, events: events, keys: keys, dt: dt}, g0 ->
-  aimed = s.device == :computer or (s.motion == :on and g0.calibrated)
+  aimed = s.device == :computer or s.motion == :on
 
   {sight, fire, loads, g} =
     Enum.reduce(events, {g0.aim, [], 0, g0}, fn
@@ -380,7 +380,6 @@ gun = fn %{world: w, sense: %{aim: now, face: face} = s, events: events, keys: k
       %{kind: :tap, point: p}, {_, fi, l, g} -> {p, [p | fi], l, g}
       %{kind: :face, down: true}, {at, fi, l, g} -> {at, fi, l, %{g | flipped: true}}
       %{kind: :face, down: false}, {at, fi, l, %{flipped: true} = g} -> {at, fi, l + 1, %{g | flipped: false}}
-      %{kind: :calibrate}, {at, fi, l, g} -> {at, fi, l, %{g | calibrated: true}}
       _, acc -> acc
     end)
 
@@ -584,7 +583,6 @@ end
     seen: {80.0, 45.0},
     keys: [],
     flipped: false,
-    calibrated: false,
     watch: 0.0,
     decoy: hd(rounds).every,
     marks: fair
