@@ -69,15 +69,16 @@
   </footer>
 </div>
 <script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
 <script>
   var el = function (id) { return document.getElementById(id); };
 
   // The look of the damage. The size of the ship in a moment is its
   // shield, and the moment has the count of the hits and the place where
-  // the ship blew up. The page draws the ship and its pieces (the option
-  // shapes of Boids.scene), the smoke under the boids (beneath), and the
-  // sparks, the flashes and the rings of fire over them (above). All the
-  // points are in pixels of the world.
+  // the ship blew up. The ship and its pieces are shapes of shapes.js
+  // (the option shapes of Boids.scene). The page draws the smoke under
+  // the boids (beneath), and the sparks, the flashes and the rings of
+  // fire over them (above). All the points are in pixels of the world.
   var more = {thrust: false, safe: false, hits: 0, wreck: false};
   var hits = null;          // the hits of the moment before, or null before the first moment
   var ship = null;          // the ship in the last frame
@@ -128,29 +129,14 @@
     for (var i = 0; i < 6; i++) { puff(x, y, 90, 1500 + Math.random() * 700, 20, 75, 150, 0.35, now); }
   }
 
-  // The hull of the ship, with its nose at +x.
-  function hull(ctx, s) {
-    ctx.beginPath();
-    ctx.moveTo(s, 0); ctx.lineTo(-s * 0.8, s * 0.6); ctx.lineTo(-s * 0.4, 0); ctx.lineTo(-s * 0.8, -s * 0.6);
-    ctx.closePath();
-  }
-
-  function crack(ctx, s, points, color) {
-    ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.5, s * 0.09); ctx.lineJoin = "round";
-    ctx.beginPath();
-    points.forEach(function (p, i) { ctx[i ? "lineTo" : "moveTo"](p[0] * s, p[1] * s); });
-    ctx.stroke();
-  }
-
-  // The ship. Its size in the moment is its shield: 3 parts, or 0 for a
-  // wreck, which the page does not show. An arc around the ship shows each
-  // part of the shield. Each lost part shows more damage: first a darker
-  // hull, a burn, a crack and thin smoke; then a dark wing, a second crack,
-  // a fire with embers, and thick smoke. While the ship is safe, it blinks.
-  function drawShip(ctx, boid, s, c, now) {
+  // The ship of shapes.js, with the state of the moment: its size gets 4
+  // more while the ship is safe and 8 more while its engine pushes, and
+  // the time of the last hit. Each lost part of the shield makes smoke
+  // behind the ship: thin smoke, then thick smoke with embers.
+  function drawShip(ctx, boid, s, c, now, view) {
     ship = boid;
     if (boid.size <= 0) { return; }
-    var lost = 3 - boid.size, dark = "rgba(26, 12, 6, 0.85)";
+    var lost = 3 - boid.size;
     // The point at the back of the ship, in pixels of the world.
     var back = [boid.x - Math.cos(boid.angle) * s * 0.6, boid.y + Math.sin(boid.angle) * s * 0.6];
     if (lost > 0 && now - puffAt > (lost > 1 ? 50 : 120)) {
@@ -159,64 +145,17 @@
       else { puff(back[0], back[1], 30, 800, s * 0.2, s * 0.6, 175, 0.3, now); }
       if (lost > 1 && Math.random() < 0.2) { burst(back[0], back[1], 1, 60, 180, 250, 500, ["#ffb347"], now); }
     }
-    // The ship blinks after the flash of the hit.
-    var since = now - hitAt;
-    if (more.safe && since > 300 && Math.floor(now / 125) % 2 === 1) { ctx.globalAlpha = 0.3; }
-    ctx.strokeStyle = "rgba(190, 228, 255, 0.6)"; ctx.lineWidth = Math.max(1.5, s * 0.12);
-    for (var k = 0; k < boid.size; k++) {
-      ctx.beginPath(); ctx.arc(0, 0, s * 1.6, k * 2 * Math.PI / 3 + 0.3, (k + 1) * 2 * Math.PI / 3 - 0.3); ctx.stroke();
-    }
-    ctx.rotate(-boid.angle);
-    var f = 0.75 + 0.25 * Math.sin(now * 0.037) + 0.15 * Math.sin(now * 0.113);
-    if (more.thrust) {
-      ctx.fillStyle = c.gold;
-      ctx.beginPath(); ctx.moveTo(-s * 0.45, s * 0.25); ctx.lineTo(-s * (1.1 + 0.3 * f), 0); ctx.lineTo(-s * 0.45, -s * 0.25); ctx.fill();
-    }
-    if (lost >= 2) {
-      // A fire from the dark wing, which trails behind the ship.
-      ctx.fillStyle = "#ff7a22";
-      ctx.beginPath(); ctx.ellipse(-s * (0.75 + 0.2 * f), s * 0.36, s * (0.45 + 0.15 * f), s * 0.15 * f, 0, 0, 2 * Math.PI); ctx.fill();
-      ctx.fillStyle = "#ffe08a";
-      ctx.beginPath(); ctx.ellipse(-s * 0.62, s * 0.34, s * 0.22 * f, s * 0.08 * f, 0, 0, 2 * Math.PI); ctx.fill();
-    }
-    hull(ctx, s);
-    ctx.fillStyle = c.warm; ctx.fill();
-    if (lost >= 1) {
-      ctx.fillStyle = "rgba(26, 12, 6, " + 0.18 * lost + ")"; ctx.fill();
-      ctx.fillStyle = "rgba(26, 12, 6, 0.5)";
-      ctx.beginPath(); ctx.ellipse(-s * 0.4, -s * 0.3, s * 0.26, s * 0.15, -0.6, 0, 2 * Math.PI); ctx.fill();
-      crack(ctx, s, [[0.3, -0.04], [0.05, -0.18], [-0.12, -0.14], [-0.5, -0.42]], dark);
-    }
-    if (lost >= 2) {
-      ctx.save(); hull(ctx, s); ctx.clip();
-      ctx.fillStyle = dark;
-      ctx.beginPath(); ctx.moveTo(0.1 * s, 0.05 * s); ctx.lineTo(-s, s * 0.8); ctx.lineTo(-s, 0); ctx.closePath(); ctx.fill();
-      ctx.restore();
-      crack(ctx, s, [[0.6, 0.02], [0.35, 0.14], [0.15, 0.08], [-0.05, 0.3]], dark);
-    }
-    // The flash of a hit.
-    if (since >= 0 && since < 240) { hull(ctx, s); ctx.fillStyle = "rgba(255, 255, 255, " + (1 - since / 240) + ")"; ctx.fill(); }
+    var size = boid.size + (more.safe ? 4 : 0) + (more.thrust ? 8 : 0);
+    Boids.shapes.ship(ctx, Object.assign({}, boid, {size: size, hit: hitAt}), s, c, now, view);
   }
 
-  // A piece of the ship: a shard of the hull that turns. It is hot at
-  // first, it leaves thin smoke, and it fades at the end of its life
-  // (`boid.size`: the tenths of its life that are left).
-  function drawPiece(ctx, boid, s, c, now) {
+  // A piece of the ship, from shapes.js. It leaves thin smoke while it is
+  // hot (`boid.size`: the tenths of its life that are left).
+  function drawPiece(ctx, boid, s, c, now, view) {
     var left = Math.max(0, Math.min(1, boid.size / 10)), n = boid.number;
     var r = s * (0.7 + (n % 5) * 0.15);
     if (left > 0.3 && now - (trails[n] || 0) > 80) { trails[n] = now; puff(boid.x, boid.y, 20, 700, r * 0.2, r * 0.9, 165, 0.35 * left, now); }
-    ctx.globalAlpha = Math.min(1, left * 3);
-    if (left > 0.5) {
-      var g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
-      g.addColorStop(0, "rgba(255, 170, 70, " + (left - 0.5) * 1.6 + ")"); g.addColorStop(1, "rgba(255, 120, 40, 0)");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, 2 * Math.PI); ctx.fill();
-    }
-    ctx.rotate(n % 7 + now * 0.003 * (n % 2 ? 1 : -1) * (1 + n % 3));
-    ctx.beginPath();
-    ctx.moveTo(r, 0); ctx.lineTo(-r * 0.6, r * (0.45 + (n % 3) * 0.15)); ctx.lineTo(-r * (0.3 + (n % 4) * 0.15), -r * 0.6);
-    ctx.closePath();
-    ctx.fillStyle = c.warm; ctx.fill();
-    ctx.lineWidth = Math.max(1.2, r * 0.16); ctx.strokeStyle = left > 0.5 ? "#ffd36b" : "rgba(26, 12, 6, 0.8)"; ctx.stroke();
+    Boids.shapes.piece(ctx, boid, s, c, now, view);
   }
 
   // The smoke, under the boids.

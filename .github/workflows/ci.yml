@@ -90,15 +90,49 @@ jobs:
       - run: rebar3 xref
       - run: rebar3 dialyzer
 
-  # The examples (examples/): the games, the site that shows them with
-  # the README and the pages of docs/, the build of the file that runs on
+  # The tests of the examples (examples/): the games, their code forks,
+  # and the site that shows them with the README and the pages of docs/.
+  # The tests start each game with the library of this commit, so a change
+  # of the library that breaks an example fails here. Many tests wait for
+  # the boids in real time, thus the tests are in 3 parts, each on a
+  # runner of its own (mix test --partitions: each part has a third of the
+  # test files).
+  examples-tests:
+    name: Examples (tests, part ${{ matrix.part }} of 3)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: examples
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+      - name: Get the dependencies
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          mix deps.get
+      # mix test makes the CSS of the site first (mix assets.build, with
+      # tailwind.com: examples/README.md, "The styles").
+      - name: Run the tests
+        env:
+          MIX_TEST_PARTITION: ${{ matrix.part }}
+        run: mix test --partitions 3
+
+  # The site of the examples: the build of the file that runs on
   # Cloudflare Workers (at the root, as Workers Builds makes it), and the
-  # check of each page on a phone. The tests start each game with the
-  # library of this commit, so a change of the library that breaks an
-  # example fails here. Workers Builds of Cloudflare deploys the site
-  # (examples/README.md, "Deploy it to Cloudflare Workers").
+  # check of each page on a phone. Workers Builds of Cloudflare deploys
+  # the site (examples/README.md, "Deploy it to Cloudflare Workers").
   examples:
-    name: Examples (tests of each game, build of app.com, pages on a phone)
+    name: Examples (build of app.com, pages on a phone)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -118,11 +152,11 @@ jobs:
           mix deps.get
       - name: Check the format
         run: mix format --check-formatted
-      # mix test makes the CSS of the site first (mix assets.build, with
-      # tailwind.com: examples/README.md, "The styles"). The build of
+      # The CSS of the site for the check of the pages (mix assets.build,
+      # with tailwind.com: examples/README.md, "The styles"). The build of
       # app.com makes it again, minified (mix assets.deploy).
-      - name: Run the tests
-        run: mix test
+      - name: Make the CSS of the site
+        run: mix assets.build
       # package.json, wrangler.jsonc and worker.js are at the root:
       # beam.com builds the app of examples/ into app.com at the root.
       - name: Build app.com

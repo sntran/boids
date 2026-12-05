@@ -2093,8 +2093,8 @@ keys.
 A visitor can fork a game into the playground: the core of the game as
 a script in Erlang or in Elixir, which the visitor reads, changes and
 runs. The button Fork is on the page of each game with a fork, and on
-its card in `/examples`. Hedge Run, Swoop Wing and Night Fold have a
-fork. The model is the restricted shell of
+its card in `/examples`. Each game has a fork (see
+[The forks of the games](#the-forks-of-the-games)). The model is the restricted shell of
 [BEAM.com](https://github.com/sntran/BEAM.com)
 (`examples/worker/src/worker_shell.erl`): `erl_eval` evaluates the code,
 and an allowlist checks each call.
@@ -2112,30 +2112,57 @@ and an allowlist checks each call.
   | `box`, `wrap`, `ground` | The world: `{Width, Height}` (each from 40 to 400), `true` for a world that wraps, and the ground of the page |
   | `kinds` | How the page draws the boids: `#{name, shape, color, size}`. The page draws a boid with the kind of `kind` in its data, else with the kind of the name of its group |
   | `boids` | The boids at the start: the options of `boids_boid`, with rules that can be funs, and `kind`, `decide` (`fun(Seen, Boid) -> Boid`, before the forces) and `act` (`fun(Boid) -> Boid`, after the movement) |
-  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`), the fields (`boids_field`), the obstacles and the relations of the world |
+  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`, of squares or of hexagons), the fields (`boids_field`), the obstacles and the relations of the world |
+  | `draw` | `#{Grid => Color}`: the color of the blocked cells of a grid on the page (default `leaf`), or `none` for a grid that the page does not draw |
   | `paths`, `zones`, `keys` | For the page: lines, zones, and the labels of the actions A and B |
   | `game`, `step` | The state of the game, and a fun (or a list of small funs) `fun(Tick, Game) -> Game` for each step of the game: the score, the waves, a win and a loss |
+  | `sense` | The gestures and the motion that the fork uses: see [Gestures and motion in a fork](#gestures-and-motion-in-a-fork) |
 
-  `Tick` has the world, the seconds, the keys that are down (`up`,
-  `down`, `left`, `right`, `a`, `b`) and the pointer. The boids see the
-  game, the keys and the pointer in `Seen`. The page shows the keys
-  `readings`, `message`, `marks` and `zones` of the game.
+  The shapes of `kinds` are the shapes of `scene.js` (`bird`, `sheep`,
+  `dog`, `wolf`, `fish`, `shark`, `deer`, `fox`, `bee`, `beetle`, `ant`,
+  `duck`, `duckling`, `firefly`, `person`, `child`, `leaf`, `spark`,
+  `dart`, `dot`, `hex`, `rock`) and the shapes of the games in
+  `shapes.js`: Hedge Run (`mouse`, `cat`), Swoop Wing (`skiff`, `swift`,
+  `quill`), Rock Patrol (`ship`, `piece`), Caterpillar Drop (`gardener`,
+  `caterpillar`, `drop`), Crab Crossing (`crab`), Hill Fort (`tank`,
+  `shell`), Ark Arena (`rover`, `rover_sight`, `grunt`, `runner`,
+  `splitter`, `goat`, `shockwave`), Spin Well (`lantern`, `crawler`,
+  `bat`), Sky Gallery (`drone`, `lead_drone`, `racer`, `decoy`,
+  `gunsight`), Bloom Guard (`raincloud`, `shower`, `locust`), Flock Wall
+  (`bough`, `seed`, `starling`) and Swarm Table (`ball`, `flipper`,
+  `plunger`, `wasp`). The colors are `ink`, `warm`, `cool`, `rock`,
+  `wool`, `fur`, `gold`, `leaf`, `plum`, `edge`, `shade` and `panel`.
+  Another name gives `dart` or `ink`.
+
+  `Tick` is `#{world, dt, time, keys, pointer, sense, events}`: the
+  world, the seconds of the step and from the start, the keys that are
+  down (`up`, `down`, `left`, `right`, `a`, `b`), the pointer, and the
+  values and the events of the gestures and the motion. The boids see
+  the game, the keys, the pointer and the values of `sense` in `Seen`.
+  The page shows the keys `readings`, `message`, `marks` and `zones` of
+  the game.
 - **The player still plays a fork:** a boid of the script reads the keys
   in a rule or in `decide` (the mouse of Hedge Run, the dog of Night
   Fold, the ship of Swoop Wing). The keys come from the keyboard, from
   the keys on the field of a phone, from a controller (`gamepad.js`),
-  and the pointer from the mouse or a finger on the field. The motion
-  layer (`sense.js`) is not in this branch.
+  and the pointer from the mouse or a finger on the field. A fork with
+  the key `sense` also gets the motion of the phone and the gestures of
+  `sense.js`. As on the page of its game, the field of a phone then shows
+  no keys: the gestures play the fork there.
 - **The page** sends `{"scene": {"code": TEXT, "language": "erlang"}}`
   to the socket of the playground, and `{"stop": true}`. The server
   evaluates the code, checks the spec, and starts the world of the fork
   ([`fork.ex`](lib/boids_examples/fork.ex)). A fork gives the page data
   only, and no HTML and no script: the page draws the boids with the
   shapes of `scene.js` and of [`shapes.js`](priv/assets/shapes.js) (the
-  shapes of Hedge Run and Swoop Wing, which their pages use too), the
-  grids of squares, the paths and the marks, and puts each text in the
-  page as text. An error has its line: the page shows "Line 12: ...",
-  with a button that selects that line of the code.
+  shapes of the games, which their pages use too), the grids, the paths and the marks, and puts each text in the
+  page as text. A grid of squares or of hexagons (pointy or flat) shows
+  its blocked cells, and a shade for each cell with a cost of 2 or more.
+  When a step of the game changes a grid of the world
+  (`boids:set_grid/3`), the next moment gives the new grids to the page
+  (`h.grids`). On a phone in portrait, the world of a fork turns as the
+  world of a game does. An error has its line: the page shows "Line 12:
+  ...", with a button that selects that line of the code.
 - **The processes of a fork:** the world, a boid process for each boid
   ([`fork/boid.ex`](lib/boids_examples/fork/boid.ex)), the game
   ([`fork/director.ex`](lib/boids_examples/fork/director.ex)), and the
@@ -2281,15 +2308,15 @@ of a link of another person, and the budgets keep the page alive.
 A fork can: make a world with its grids, fields, obstacles and
 relations; start boids whose rules, decisions and acts are funs; read
 the world and change it (fields, grids, relations, the boids, the time)
-in its steps; start boids in its steps (`boids:add/2`); read the keys
-and the pointer; give the page readings, a message, marks and zones.
+in its steps; start boids in its steps (`boids:add/2`); read the keys,
+the pointer, and the gestures and the motion of a phone; give the page
+readings, a message, marks, zones and grids.
 
 A fork cannot: define a module, load or compile code, read or write a
 file, use the network, send a message or start a process, read or
 change another world, make an atom from a text, make a struct, use the
 process dictionary, give the page HTML or a script, or run on the site
-on Workers. A grid of hexagons runs, but the page draws only a grid of
-squares.
+on Workers.
 
 The limits that stay:
 
@@ -2305,6 +2332,175 @@ The limits that stay:
   the restricted shell of BEAM.com: this is why a fork runs only in the
   VM of its visitor.
 
+### Gestures and motion in a fork
+
+A fork with the key `sense` gets the inputs of
+[`sense.js`](priv/assets/sense.js) (see [Gestures and motion](#gestures-and-motion)):
+the tilt, the heading, the aim, a shake and face down of a phone, and the
+gestures on the field (a tap with a count of fingers, a hold, a press, a
+drag, a flick, a pinch, a twist, the spin, a pull, and two sticks). Each
+input also has a way with the mouse and the keys of a computer.
+
+- **The key `sense`** is data only, as the options of `sense.js`. The
+  playground makes the functions of the layer.
+
+  ```erlang
+  sense => #{use => #{tilt => <<"steer the ship">>, tap => [<<"drop a seed">>, <<"drop 3 seeds">>]},
+             motion => false,
+             spin => #{center => {80, 45}},
+             sticks => #{from => ship},
+             codes => #{shake => [<<"KeyB">>]}}
+  ```
+
+  `use` has the inputs of the fork and what each one does: a text, two
+  texts for `tap` (one finger and two fingers) and for `sticks` (the
+  left stick and the right stick), or `false` for an input with events
+  and no line in the help of the controls (or `use` is a list of the
+  names). `motion => false`: the fork uses no motion of the phone. The
+  center of `spin` and the point `from` of the sticks are a point
+  `{X, Y}`, or the name of a kind (the first boid of that kind).
+  `codes` gives other keys of the keyboard to an input (the codes of
+  `KeyboardEvent.code`).
+- **The page** loads `sense.js` for a fork with `sense`, shows the help
+  of the controls, and sends the values and the events of the inputs of
+  the fork: at most one message for each moment, only when a value
+  changed or an event came. A point is a point of the world, also when
+  the world turns on a phone in portrait.
+
+  ```json
+  {"sense": {"tilt": [0.5, -0.2, "motion"], "device": "phone", "motion": "on"},
+   "events": [{"kind": "tap", "count": 1, "point": [40.5, 22.0], "side": "left"}]}
+  ```
+
+  A page has one layer of `sense.js`, for one sense. When the visitor
+  runs a fork with another sense (or with none) after a fork with
+  `sense`, the page loads again with the code (in the storage of the
+  session), and runs it.
+- **The server does not trust the data of the page**
+  ([`fork/sense.ex`](lib/boids_examples/fork/sense.ex)). It keeps only
+  the inputs of the fork, numbers that are finite (JSON has no other
+  numbers) and in their ranges (it clamps a number out of its range),
+  points in the box of the world (clamped), and the texts of a fixed
+  list (no other text becomes an atom). A value with a bad part does not
+  change. An event with a bad field, or of an input that the fork does
+  not use, goes away. A message has 16 events at most, and the table of
+  the fork keeps the last 64 events for the step of the game.
+- **What the fork gets:** `Tick` has `sense` (the values) and `events`
+  (the events since the last step of the game, oldest first: each event
+  comes in one tick only). `Seen` of a boid has `sense` (the values
+  only). Each fork with `sense` gets the values `device` and `motion`,
+  and the events `motion` and `calibrate`.
+
+  | Value | What |
+  |---|---|
+  | `tilt` | `#{x => X, y => Y, from => From}`: X and Y from -1 to 1, From `motion`, `mouse`, `keys` or `stick` |
+  | `heading`, `spin` | An angle in radians |
+  | `aim` | A point `{X, Y}` of the world |
+  | `face` | `up` or `down` |
+  | `sticks` | `#{left => #{x, y, down}, right => #{x, y, down}}`: each vector has the length 1 or less |
+  | `device` | `phone` or `computer` |
+  | `motion` | `wait`, `ask`, `on`, `denied`, `none` or `off` |
+
+  An event is a map with its `kind` and its fields, for example
+  `#{kind => tap, count => 2, point => {40.5, 22.0}, side => left}` or
+  `#{kind => flick, velocity => {VX, VY}, speed => S, point => P}`.
+  `BoidsExamples.Fork.Sense.fields/0` gives the fields of each kind. A
+  point that the page does not have is `undefined`.
+
+An example: tilt the phone (or press the arrows, or move the mouse on
+the field) to steer the ship, and tap the field to drop a seed.
+
+```erlang
+%% A small fork with the gestures and the motion: tilt the phone (or
+%% press the arrows, or move the mouse on the field) to steer the ship,
+%% and tap the field to drop a seed.
+Tilt = fun(#{vel := V}, _Near, #{sense := #{tilt := #{x := X, y := Y}}, dt := Dt}) ->
+               boids_vec:scale(boids_vec:sub({X * 30.0, Y * 30.0}, V), 1 / max(Dt, 0.02))
+       end,
+Drop = fun(#{world := W, events := Events}, G = #{seeds := N}) ->
+               Taps = [P || #{kind := tap, point := P} <- Events, P =/= undefined],
+               [boids:add(W, #{group => seeds, pos => P, max_speed => 0.0}) || P <- Taps],
+               G#{seeds := N + length(Taps), readings => [{<<"Seeds">>, N + length(Taps)}]}
+       end,
+#{box => {160, 90}, ground => grass,
+  kinds => [#{name => ship, shape => dart, color => warm, size => 3.0},
+            #{name => seeds, shape => leaf, color => leaf, size => 1.5}],
+  sense => #{use => #{tilt => <<"steer the ship">>, tap => <<"drop a seed">>}},
+  boids => [#{id => ship, group => ship, pos => {80.0, 45.0}, max_speed => 30.0, max_force => 600,
+              rules => [{Tilt, 1.0}]}],
+  game => #{seeds => 0},
+  step => Drop}.
+```
+
+The same fork in Elixir:
+
+```elixir
+# A small fork with the gestures and the motion: tilt the phone (or
+# press the arrows, or move the mouse on the field) to steer the ship,
+# and tap the field to drop a seed.
+tilt = fn %{vel: v}, _near, %{sense: %{tilt: %{x: x, y: y}}, dt: dt} ->
+  :boids_vec.scale(:boids_vec.sub({x * 30.0, y * 30.0}, v), 1 / max(dt, 0.02))
+end
+
+drop = fn %{world: w, events: events}, %{seeds: n} = g ->
+  taps = for %{kind: :tap, point: p} <- events, p != :undefined, do: p
+  for p <- taps, do: :boids.add(w, %{group: :seeds, pos: p, max_speed: 0.0})
+  %{g | seeds: n + length(taps)} |> Map.put(:readings, [{"Seeds", n + length(taps)}])
+end
+
+%{
+  box: {160, 90},
+  ground: :grass,
+  kinds: [
+    %{name: :ship, shape: :dart, color: :warm, size: 3.0},
+    %{name: :seeds, shape: :leaf, color: :leaf, size: 1.5}
+  ],
+  sense: %{use: %{tilt: "steer the ship", tap: "drop a seed"}},
+  boids: [%{id: :ship, group: :ship, pos: {80.0, 45.0}, max_speed: 30.0, max_force: 600, rules: [{tilt, 1.0}]}],
+  game: %{seeds: 0},
+  step: drop
+}
+```
+
+`test/fork_test.exs` checks a fork with `sense` in the two languages:
+the values in `Tick` and in `Seen`, the events in one tick only, and
+each kind of bad message of a page.
+
+### The forks of the games
+
+Each fork is shorter than the module of its game, and shows how the
+game uses the library. A fork plays with the keys, the pointer and the
+gestures of its game. It does the work of the messages of the game in
+its steps, because a fork sends no messages.
+
+| Game | What its fork shows |
+|---|---|
+| Ant Trail | The scent as a map of cells in the state of the game: an ant with food marks it, and an ant that searches follows it with the rule `flow`. A, B and an arrow put food, a rock and rain at the pointer. The layout is a variable of the script. |
+| Ark Arena | A rover that two sticks drive and aim (W, A, S, D and the mouse on a computer) against waves of grunts, runners and splitters, the goats to save, and a shockwave at a shake of the phone (or Space). |
+| Bloom Guard | A rain cloud that rolls as a trackball, with a rule of its own (a drag and a flick of a finger, or the mouse and the arrows), the showers of a tap (two fingers for a large one, a pinch for the size), and swarms of locusts that dive at the beds, scatter from a shower (`flee`), form again (`cohesion`, `arrive`) and dive again. |
+| Caterpillar Drop | A chain of segments with `leader` on the relation `follows`, heads that crawl with a rule that is a fun and turn at stones and leaves, and steps for the drops, the score, the lives and the 5 gardens. |
+| Crab Crossing | A race of your crab against 2 crabs of the computer across 6 lanes of fish (`flow`, `contain`, `dodge`). The game on the site is one world for all the visitors; a fork runs in your own VM. |
+| Deep Reef | You are the predator of a reef: schools of fish with `evade`, and a step that finds the schools with `boids:flocks/2`. |
+| Duckling Line | The chain of `follows` relations: a duckling asks to join or to leave in its data, and a step of the game makes the relation, counts the breaks and gives the stars. B starts the next of 4 ponds. |
+| Exit Plan | Pillars and signs in a hall before the alarm, the rules of the doors and of the signs, the people that a dense crowd hurts, and 5 levels with 0 to 3 stars. |
+| Firefly Field | The clock of each firefly, the nudge of the flashes of its neighbors, a lantern that the arrows or the pointer move, and the steps that find one flash of all the field. |
+| Flock Lab | The 8 levels, with the program of each level as a list of blocks that become the rules of the sheep (or of the dog), and the stars. B shows the program as text; the script is the editor. |
+| Flock Wall | A wall of birds that hold their places with `arrive`, and scatter at a hit with `flee`, `separation`, `alignment` and `cohesion`; a ball with a rule of its own for its spin; and a paddle that the tilt of the phone moves (or the mouse, or the arrows). A tap launches the ball, and a flick curves it. |
+| Hedge Run | You are a mouse in a maze of hedges, and four cats hunt you, each in its own way. After a berry, the cats run from you. |
+| Hill Fort | Squads of tanks with leaders come through a maze of hexagons whose walls cost, and break walls on their way to the keep. One player (the game has two). |
+| Hive Guard | Guard bees at the pointer for nectar (A a scout, B a soldier). The beetles walk the path with `follow`, and the bees `pursue` them. |
+| Last Seen | The thief (you), the witnesses that tell the police the color of the coat, the radio to the nearest officer, and the officers that search and chase. |
+| Living Land | Grazers and hunters eat, have young with changed genes, and die. The keys change the food, the rain, the rocks and the animals. The land is smaller than in the game (140 × 80, 60 animals at most). |
+| Long Flight | The deck of rules of the flock, the cards that add a rule or change the birds, the hawks, and the lands with more rocks and hawks. B puts the last rule first. |
+| Night Fold | You are a sheepdog: bring the sheep into the fold before the night, when the wolves take the sheep that are outside. |
+| Quiet Herd | The fear of each deer as rules and a state, the wave of fear from deer to deer, the alarm, and the guards that hunt the fox (you). |
+| Rock Patrol | The ship with a rule `Engine` that reads the keys and an autopilot of library rules, the queen and her drones with `leader` on the relation `guards`, and steps for the shots, the shield, the wreck and the hive. |
+| Sky Gallery | Balloon drones over a fair that dodge the sight: point the phone (or the mouse) to aim, tap to fire, and tap with two fingers or turn the phone face down and up to load. |
+| Spin Well | A lantern on the rim of a well: a finger in a circle around the well, or a turn of the phone, moves it, and a finger that holds (or Space) shoots down the lane at the beetles and the bats. |
+| Swarm Table | A pinball table: a ball with a simpler physics (a rule `slope` and a contact with each wall near it), the flippers at a press of a half of the field, the plunger at a pull, a nudge at a shake (a tilt after three), and three swarms of wasps that wander, scatter from the ball and build their nests again. |
+| Swoop Wing | Wings of swifts fly in along curved paths to a formation, then dive at your ship behind their leader. A wing with no leader scatters. |
+| Tag Yard | The tag goes in the data of the children, the rules of a child change with its role, and B starts a round of the other mode (Classic or Freeze). |
+
 ### Add the fork of a game
 
 1. Write `fork.erl` in the folder of the game: the expressions of a
@@ -2313,7 +2509,10 @@ The limits that stay:
    decisions as funs, and a small step fun for each part of its logic.
    Use the keys and the shapes of the game: a shape that the page of
    the game draws goes into `priv/assets/shapes.js`, and the page of the
-   game takes it from there.
+   game takes it from there. A game that uses `sense.js` gives the same
+   inputs in the key `sense`. In the code that runs for each neighbor,
+   use small funs and `maps:get/2` (`Map.get/2` in Elixir): see
+   [Measurements](#measurements).
 2. Write `fork.exs`: the same script in Elixir. `mix format` formats it.
 3. Compile: `use BoidsExamples.Game` finds the two files. The button
    Fork shows on the page of the game and on its card, and the
@@ -2346,12 +2545,63 @@ and the game of Hedge Run:
 - A step of the game of Swoop Wing (11 boids, each step reads all the
   boids several times) takes about 180,000 reductions, and of Night Fold
   (15 boids) 39,000 to 43,000. The budget is 2,000,000.
+- Hill Fort, with 2 squads (7 boids): a step of the game takes about
+  108,000 reductions in Erlang and 144,000 in Elixir (about 180,000 when
+  a squad comes or a wall breaks, and the fields are made again). A tank
+  of the enemy is the busiest boid: 24,000 reductions for a step in
+  Erlang, 28,000 in Elixir. A tank thinks (its mode and the point of its
+  turret: the sight lines to your tank, to its leader and to the keep)
+  at one step of 3 only: at each step, it took 68,000.
 - An edit of a weight changes the boids: the warden of Hedge Run, with
   `follow` 4.0, walks 12 to 13 units on its loop in 1.5 seconds; with
   `follow` 0.0, it does not move (`test/fork_test.exs` checks it in the
   two languages, and a check in Chromium measured 12.3 and 0.0).
 - A link of Share for the fork of Hedge Run in Elixir has about 5,800
   characters.
+
+The other forks (the reductions change with the load of the machine,
+thus the numbers are approximate):
+
+| Game | A step of the game (Erlang, Elixir) | The busiest boid (Erlang, Elixir) | The script (Erlang, Elixir) | An edit of a weight |
+|---|---|---|---|---|
+| Ant Trail (40 ants) | 104,000, 107,000; about 190,000 more at the fade of the scent, one time each second | An ant: 29,000, 32,000 | 15,572, 12,391 bytes | `ToFood` 3.0 to 0.0: the mean distance of 6 ants to the food after 0.8 s is 1.4 to 1.6, and 5.4 to 10.4 |
+| Ark Arena | 143,000, 152,000 | A goat: 35,000, 50,000 | 19,096, 17,860 bytes | `pursue` of a grunt 3.0 to 0.0: 4 grunts come 10.0 nearer to the rover in 1.5 s, and 0.03 |
+| Bloom Guard | 357,000 to 366,000 (about 880,000 in a crowded wave) | The cloud: 17,000 | 19,453, 17,668 bytes | `seek` of a locust 3.0 to 0.0: a swarm goes about 36 in 3 s, and 10.5 to 14 |
+| Caterpillar Drop | 27,000 to 133,000; 70,000 to 121,000 | A drop: 25,000, 27,000 | 15,474, 14,148 bytes | `leader` 10.0 to 0.0: the head to the second segment, 2.6 to 3.7, and 20.8 to 26.4 |
+| Crab Crossing | 65,000 to 70,000 | A crab of the computer: 44,000, 45,000 | 9,800, 8,978 bytes | `Legs` 1.0 to 0.0: a crab of the computer goes 9.9 to 10.2 in 1.5 s, and 0.0 |
+| Deep Reef | 27,000 | The predator: 19,000, 21,000 | 9,005, 7,570 bytes | `evade` 3.2 to 0.0: the spread of a school 1 s after the predator comes into it, 4.6 to 4.8, and 1.8 to 1.9 |
+| Duckling Line | 57,000, 66,000 | A duckling: 21,000, 26,000 | 14,962, 12,571 bytes | `leader` 2.0 to 0.0: a duckling of the line moves 6.7 to 7.0 in 2 s, and 0.0 |
+| Exit Plan | 87,000, 97,000 while the people go out | A person: 35,000 | 16,501, 13,442 bytes | The rule of the doors 2.0 to 0.0: 9 to 13 people safe 7 s after the alarm, and 0 |
+| Firefly Field | 77,000, 98,000 | A firefly: 18,000, 22,000 | 13,996, 11,487 bytes | `Lantern` 1.6 to 0.0: the swarm is 12.4 to 13.2 from the lantern 6 s after it moves, and 29.9 to 40.5 |
+| Flock Lab | 21,000 to 39,000; 25,000 to 59,000 (200,000 to 360,000 when a level starts) | The dog: 5,600, 6,200 | 18,797, 17,762 bytes | The flag 3 to 0: the sheep walk 13.3 in 2 s, and 0.0 |
+| Flock Wall | 134,000, 126,000 at most | The ball: 78,000 | 19,902, 19,086 bytes | `arrive` of a bird 3.0 to 0.0: the birds are 3.0 to 3.3 from the middle of the wall after 2.5 s, and 35.5 to 36.4 |
+| Hill Fort (2 squads) | 108,000, 144,000 | A tank of the enemy: 24,000, 28,000 | 19,495, 19,287 bytes | `flow` 3.0 to 0.0: the leader goes about 12 in 2 s, and 2.0 |
+| Hive Guard | 36,000, 41,000 (117,000 with 12 bees at wave 8) | A bee: 14,000 to 20,000 | 12,135, 9,562 bytes | `follow` 2.0 to 0.0: a beetle is 0.45 from the path, and 17 |
+| Last Seen | 44,000, 57,000 (about 850,000 when a level starts) | An officer: 24,000 | 19,129, 18,155 bytes | `Legs` 1.0 to 0.0: the thief walks about 5 in 1.5 s, and less than 0.5 |
+| Living Land | 94,000 (145,000 at most) | An animal: 16,000 | 16,392, 13,332 bytes | The gene of food 1.5 to 0.0: a grazer eats the food 5 away, and does not move to it |
+| Long Flight | 34,000 to 40,000; 54,000 | A hawk: 2,600, 3,700 | 14,647, 12,670 bytes | `flow` 1.0 to 0.0: the mean speed to the exit, 7.1, and 5.0 |
+| Quiet Herd | 29,000, 31,000 | A deer: 22,000 to 29,000; 32,000 to 33,000 | 15,294, 13,072 bytes | `Legs` 1.0 to 0.0: the fox walks about 7 in 1.5 s, and about 0 |
+| Rock Patrol | 103,000 to 300,000; 147,000 to 309,000 (with fights) | The ship: 43,000, 38,000 | 16,564, 15,607 bytes | `Engine` 1.0 to 0.0: the ship goes 27 to 28 in 1.5 s with up, and 0.0 |
+| Sky Gallery | 175,000 to 190,000 (390,000 to 490,000 in round 4, with about 45 boids) | A leader: 54,000, 36,000 | 19,708, 19,101 bytes | `flee` of a drone 3.0 to 0.0: a drone goes 2.7 farther from a shot that misses in 0.4 s, and 0.0 |
+| Spin Well | 245,000, 258,000 | A bat: 25,000; the lantern: 29,000 | 19,834, 19,341 bytes | `follow` of a leader 3.0 to 0.0: the leader climbs 6.0 up its lane in 1.5 s, and 0.0 |
+| Swarm Table (40 boids) | 380,000 to 510,000; 260,000 to 415,000 | The ball: 47,000 to 94,000 | 19,862, 18,880 bytes | The rule `slope` 1.0 to 0.0: the ball falls 24.5 in 1 s, and 0.0 |
+| Tag Yard | 36,000 to 39,000; 48,000 to 49,000 | A child: 19,000 to 20,000; 26,000 to 27,000 | 19,085, 15,027 bytes | `Escape` 2.0 to 0.0: 4 runners go 9.8 to 10.2 away from "it" in 1.5 s, and −0.8 to 3.4 |
+
+- The steps of all the forks are far under the budgets. A new boid
+  costs about 21,000 reductions: when a level of Last Seen starts, its
+  step of the game takes about 850,000. A fork that adds many boids in
+  one step can go over the budget of a step of the game (2,000,000).
+- The cost of code in the restricted evaluation is not the cost of
+  compiled code. A pattern of a map costs about 500 reductions for each
+  key, and the access `map.key` in Elixir about 550, but `maps:get/2` and
+  `Map.get/2` about 100. A call in a fun costs more when the fun has
+  more variables. With small funs and `maps:get/2` in the code for each
+  neighbor, a step of a child of Tag Yard went from 58,000 reductions
+  to 19,000.
+- A script has 20,000 bytes at most. The scripts of Ark Arena, Bloom
+  Guard, Flock Wall, Hill Fort, Last Seen, Sky Gallery, Spin Well, Swarm
+  Table and Tag Yard (in Erlang, and some in Elixir) have more than
+  19,000 bytes: an addition to them can need a shorter part.
 
 The VM in WebAssembly has no JIT: there, each number of time is larger,
 but the reductions are the same.
@@ -2535,3 +2785,11 @@ and the CSS:
 no mixin and no function left after the optimizer, the steps of the
 scale of the text, no class that no page uses, and no `<style>` in a
 page (`test/styles_test.exs`).
+
+The tests of the games and of the forks wait for the boids in real
+time: all the tests take more than 20 minutes on one runner of CI. CI
+runs them in 3 parts, each on a runner of its own. To run one part:
+
+```sh
+MIX_TEST_PARTITION=1 mix test --partitions 3
+```

@@ -16,8 +16,9 @@ defmodule BoidsExamples.Fork.Boid do
   - `act`: a fun `fun(Boid) -> Boid`, after the movement (`handle_act/1`).
 
   `Seen` has what the library gives (see `gen_boid`), and `game` (the
-  state of the game), `keys` (the keys of the page that are down) and
-  `pointer`.
+  state of the game), `keys` (the keys of the page that are down),
+  `pointer`, and `sense` (the values of the gestures and the motion, see
+  `BoidsExamples.Fork.Sense`).
 
   The budgets of a step: a step (from the sense to the act, with the
   rules) uses 200,000 reductions and 200 ms at most, the process 16 MB
@@ -110,7 +111,8 @@ defmodule BoidsExamples.Fork.Boid do
     :ets.insert(table, {{:step, self()}, System.monotonic_time(:microsecond), reductions})
     [{:game, game}] = :ets.lookup(table, :game)
     [{:input, keys, pointer}] = :ets.lookup(table, :input)
-    {:ok, Map.merge(seen, %{game: game, keys: keys, pointer: pointer}), boid}
+    [{:sense, sense}] = :ets.lookup(table, :sense)
+    {:ok, Map.merge(seen, %{game: game, keys: keys, pointer: pointer, sense: sense}), boid}
   end
 
   @impl true

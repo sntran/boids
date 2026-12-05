@@ -333,6 +333,254 @@ defmodule BoidsExamples.ForkTest do
     end
   end
 
+  describe "the gestures and the motion" do
+    alias BoidsExamples.Fork.Sense
+
+    # A fork with sense: a boid keeps the values of Seen in its data, and
+    # the game keeps the values and all the events of the ticks.
+    @sense_erlang ~S"""
+    Keep = fun(#{sense := S}, B) -> B#{data := #{kind => a, sense => S}} end,
+    Log = fun(#{sense := S, events := E}, G) -> G#{sense => S, events => maps:get(events, G) ++ E} end,
+    #{box => {100, 50}, kinds => [#{name => a}],
+      sense => #{use => #{tilt => <<"move">>, tap => [<<"a dot">>, <<"two dots">>], press => false}},
+      boids => [#{id => one, pos => {50.0, 25.0}, decide => Keep}],
+      game => #{events => []}, step => Log}.
+    """
+
+    @sense_elixir ~S"""
+    keep = fn %{sense: s}, b -> %{b | data: %{kind: :a, sense: s}} end
+    log = fn %{sense: s, events: e}, g -> %{g | events: g.events ++ e} |> Map.put(:sense, s) end
+
+    %{
+      box: {100, 50},
+      kinds: [%{name: :a}],
+      sense: %{use: %{tilt: "move", tap: ["a dot", "two dots"], press: false}},
+      boids: [%{id: :one, pos: {50.0, 25.0}, decide: keep}],
+      game: %{events: []},
+      step: log
+    }
+    """
+
+    defp game(scene) do
+      [{:game, game}] = :ets.lookup(scene.session.table, :game)
+      game
+    end
+
+    for {language, code} <- [{"erlang", @sense_erlang}, {"elixir", @sense_elixir}] do
+      @code code
+      test "a fork with sense gets the values and the events in Tick, and the values in Seen, in #{language}" do
+        scene = started(unquote(language), @code)
+        header = Scene.header(scene)
+        assert %{use: %{tilt: "move", tap: ["a dot", "two dots"], press: false}, motion: true} = header.sense
+        assert is_binary(IO.iodata_to_binary(:json.encode(header)))
+
+        # Before the first message: the values at rest.
+        assert within(2000, fn -> Map.has_key?(game(scene), :sense) end)
+        assert game(scene).sense == %{tilt: %{x: 0.0, y: 0.0, from: :mouse}, device: :computer, motion: :wait}
+
+        # The message as the socket gives it: JSON, decoded with
+        # :json.decode/1. A key gives a press with no point (null).
+        message =
+          :json.decode(~S"""
+          {"sense": {"tilt": [0.5, -0.25, "motion"], "device": "phone", "motion": "on"},
+           "events": [{"kind": "tap", "count": 2, "point": [40.5, 10], "side": "left"},
+                      {"kind": "press", "down": true, "side": "right", "point": null, "id": "key"}]}
+          """)
+
+        [tap, _press] = message["events"]
+        Fork.input(scene, message)
+        tilt = %{x: 0.5, y: -0.25, from: :motion}
+
+        assert within(2000, fn -> game(scene).events != [] end)
+        assert game(scene).sense == %{tilt: tilt, device: :phone, motion: :on}
+
+        assert within(2000, fn ->
+                 match?({:ok, %{data: %{sense: %{tilt: ^tilt, device: :phone}}}}, :boids.lookup(scene.space, :one))
+               end)
+
+        # Each event comes in one tick only, oldest first.
+        Process.sleep(300)
+
+        assert game(scene).events == [
+                 %{kind: :tap, count: 2, point: {40.5, 10.0}, side: :left},
+                 %{kind: :press, down: true, side: :right, point: :undefined, id: :key}
+               ]
+
+        Fork.input(scene, %{"events" => [%{tap | "count" => 1}]})
+        assert within(2000, fn -> length(game(scene).events) == 3 end)
+        Process.sleep(300)
+        assert length(game(scene).events) == 3 and List.last(game(scene).events).count == 1
+      end
+    end
+
+    test "the server refuses or clamps each bad part of a message of the page" do
+      {:ok, sense} = Sense.spec(%{use: %{tilt: "move", aim: "aim", sticks: false, tap: "fire"}}, [])
+      box = {100, 50}
+      before = Sense.defaults(sense, box)
+      values = fn message -> Sense.values(message, before, sense, box) end
+      events = fn list -> Sense.events(list, sense, box) end
+
+      # Good values.
+      good = %{"tilt" => [0.5, 0.5, "keys"], "aim" => [10, 20], "sticks" => [[1, 0, true], [0, 0, false]]}
+      assert %{tilt: %{x: 0.5, y: 0.5, from: :keys}, aim: {10.0, 20.0}} = values.(good)
+      # A number out of its range, or a large integer: clamped.
+      assert values.(%{"tilt" => [5, -1.0e300, nil]}).tilt == %{x: 1.0, y: -1.0, from: :mouse}
+      # A tilt with no input yet: JSON null, as the socket gives it.
+      assert values.(%{"tilt" => [0.25, 0, :null]}).tilt == %{x: 0.25, y: 0.0, from: :mouse}
+      assert values.(%{"tilt" => [10 ** 40, 0, "keys"]}).tilt.x == 1.0
+      # A point out of the box: clamped. A stick longer than 1: length 1.
+      assert values.(%{"aim" => [-20, 900]}).aim == {0.0, 50.0}
+      assert %{x: x, y: y} = values.(%{"sticks" => [[1, 1, true], [0, 0, false]]}).sticks.left
+      assert_in_delta x * x + y * y, 1.0, 1.0e-9
+      # An input that the fork does not use, and a key that is not an input.
+      assert values.(%{"heading" => 2.0, "face" => "down", "pointer" => [1, 2], "x" => 1}) == before
+      # A text in place of a number, or a text that is not in the list: no change.
+      assert values.(%{"tilt" => ["0.5", 0, "keys"]}) == before
+      assert values.(%{"tilt" => [0.5, 0, "laser"], "device" => "watch", "motion" => "maybe"}) == before
+      assert values.(%{"aim" => [1], "sticks" => [[0, 0, "yes"], [0, 0, false]]}) == before
+      # A message that is not a map.
+      assert values.([1, 2]) == before and values.("tilt") == before
+
+      tap = %{"kind" => "tap", "count" => 1, "point" => [10, 10], "side" => "right"}
+      assert events.([tap]) == [%{kind: :tap, count: 1, point: {10.0, 10.0}, side: :right}]
+      # The always events: motion and calibrate.
+      assert [%{kind: :motion, state: :denied}, %{kind: :calibrate}] =
+               events.([%{"kind" => "motion", "state" => "denied"}, %{"kind" => "calibrate"}])
+
+      # At most 16 events in a message.
+      assert length(events.(List.duplicate(tap, 40))) == 16
+      # A count out of its range, and a point out of the box: clamped.
+      assert [%{count: 10, point: {100.0, +0.0}}] = events.([%{tap | "count" => 99, "point" => [500, -3]}])
+      # A bad field, a field that is not there, or a text that is not in the list: the event is dropped.
+      assert events.([%{tap | "count" => "two"}, Map.delete(tap, "side"), %{tap | "side" => "middle"}]) == []
+      # An event of an input that the fork does not use, of no input, or with no kind.
+      pinch = %{"kind" => "pinch", "phase" => "move", "scale" => 1.1, "change" => 1.1, "point" => nil}
+      assert events.([pinch, %{tap | "kind" => "explode"}, Map.delete(tap, "kind"), "tap", 3]) == []
+      # Events that are not a list.
+      assert events.(%{"0" => tap}) == [] and events.(nil) == []
+    end
+
+    test "a message with a number that is not finite is not JSON, and the server drops it" do
+      {[], state} = Socket.websocket_init("playground")
+      start = IO.iodata_to_binary(:json.encode(%{scene: %{code: @sense_erlang, language: "erlang"}}))
+      assert {[{:text, reply}], %{scene: scene} = state} = Socket.websocket_handle({:text, start}, state)
+      # The fork starts: a reply with "wait" or "error" tells why not.
+      reply = IO.iodata_to_binary(reply)
+      assert %{"start" => _} = :json.decode(reply), reply
+      on_exit(fn -> :boids.stop_world(scene.space) end)
+      [{:sense, before}] = :ets.lookup(scene.session.table, :sense)
+
+      for text <- [~s({"sense": {"tilt": [1e999, 0, "keys"]}}), ~s({"sense": {"tilt": [NaN, 0, "keys"]}})] do
+        assert {[], ^state} = Socket.websocket_handle({:text, text}, state)
+      end
+
+      assert [{:sense, ^before}] = :ets.lookup(scene.session.table, :sense)
+      good = ~s({"sense": {"tilt": [0.25, 0, "keys"]}})
+      assert {[], ^state} = Socket.websocket_handle({:text, good}, state)
+      assert [{:sense, %{tilt: %{x: 0.25}}}] = :ets.lookup(scene.session.table, :sense)
+    end
+
+    test "a bad key sense gives a text, and a fork with no sense gets no values and no events" do
+      bad = [
+        {~S|#{use => #{laser => <<"fire">>}}|, "use has inputs"},
+        {~S|#{use => #{tap => 3}}|, "use has inputs"},
+        {~S|#{use => []}|, "sense is"},
+        {~S|#{use => [tilt], motion => 1}|, "motion in sense is true or false."},
+        {~S|#{use => [spin], spin => #{center => nobody}}|, "center in sense is a point"},
+        {~S|#{use => [sticks], sticks => #{from => {1, 2, 3}}}|, "from in sense is a point"},
+        {~S|#{use => [shake], codes => #{shake => [<<"Key B">>]}}|, "codes in sense"},
+        {~S|#{use => [shake], other => 1}|, "sense has no key other"},
+        {"tilt", "sense is"}
+      ]
+
+      for {sense, text} <- bad do
+        assert {_pid, {:error, error}} = start("erlang", world("[]", "", ", sense => #{sense}"))
+        assert error =~ text, sense
+      end
+
+      sense =
+        ~S|#{use => [spin, sticks], spin => #{center => a}, sticks => #{from => {5, 6}}, codes => #{press => #{left => [], right => [<<"KeyM">>]}}, motion => false}|
+
+      scene = started("erlang", world("[]", "", ", sense => #{sense}"))
+
+      assert Scene.header(scene).sense == %{
+               use: %{spin: :null, sticks: :null},
+               motion: false,
+               spin: %{center: %{kind: "a"}},
+               sticks: %{from: %{point: [5, 6]}},
+               codes: %{press: %{left: [], right: ["KeyM"]}}
+             }
+
+      assert [{:sense, %{spin: +0.0, motion: :off, device: :computer}}] = :ets.lookup(scene.session.table, :sense)
+
+      step = "Step = fun(#\{sense := S, events := E}, G) -> G#\{seen => {S, E}} end,"
+      scene = started("erlang", world("[]", step, ", step => Step"))
+      refute Map.has_key?(Scene.header(scene), :sense)
+      Fork.input(scene, %{"sense" => %{"tilt" => [1, 1, "keys"]}, "events" => [%{"kind" => "calibrate"}]})
+      Process.sleep(300)
+      assert game(scene).seen == {%{}, []}
+    end
+  end
+
+  describe "the grids on the page" do
+    defp rows(scene), do: for(grid <- Scene.header(scene).grids, do: {grid.shape, grid[:offset], grid.rows})
+
+    test "a grid of hexagons goes to the page with its blocked cells and its costs, in Erlang" do
+      code = ~S"""
+      Hexes = boids_grid:set_cost(boids_grid:from_rows(["..#", "#.."], #{shape => {hex, pointy, odd}, cell_size => 6.0}), [{1, 1}], 4),
+      Squares = boids_grid:from_rows(["#."], #{}),
+      Open = fun(#{world := W, time := T}, G) when T > 0.3 ->
+                     boids:set_grid(W, hexes, boids_grid:set_cost(Hexes, [{2, 1}], 9.5)), G;
+                (_T, G) -> G
+             end,
+      #{box => {60, 40}, kinds => [#{name => a}], boids => [],
+        grids => #{hexes => Hexes, squares => Squares, hidden => Squares},
+        draw => #{hexes => rock, hidden => none}, step => Open}.
+      """
+
+      scene = started("erlang", code)
+      header = Scene.header(scene)
+      assert is_binary(IO.iodata_to_binary(:json.encode(header)))
+      # The rows of the text: the top row first.
+      assert rows(scene) == [{"pointy", "odd", ["#4.", "..#"]}, {"square", nil, ["#."]}]
+      assert [%{color: "rock", cell: 6.0, origin: [+0.0, +0.0]}, %{color: "leaf", cell: 1.0}] = header.grids
+
+      # No change: no grids in a moment. The step changes the grid: the
+      # next moment has the new grids, one time.
+      refute Map.has_key?(Fork.more(scene, 4), :h)
+
+      grids =
+        Enum.find_value(1..150, fn _ ->
+          case Fork.more(scene, 3) do
+            %{h: %{grids: grids}} -> grids
+            _ -> Process.sleep(20) && nil
+          end
+        end)
+
+      assert [%{rows: ["#49", "..#"], color: "rock"}, %{rows: ["#."]}] = grids
+      refute Map.has_key?(Fork.more(scene, 4), :h)
+    end
+
+    test "a grid of flat hexagons goes to the page, in Elixir" do
+      code = ~S"""
+      hexes = :boids_grid.from_rows([".#.", "..."], %{shape: {:hex, :flat, :even}, cell_size: 5.0, origin: {2, 3}})
+      %{box: {60, 40}, kinds: [%{name: :a}], boids: [], grids: %{hexes: hexes}}
+      """
+
+      scene = started("elixir", code)
+      assert rows(scene) == [{"flat", "even", ["...", ".#."]}]
+      assert [%{origin: [2.0, 3.0], color: "leaf"}] = Scene.header(scene).grids
+
+      assert {_pid, {:error, text}} =
+               start(
+                 "elixir",
+                 String.replace(code, "grids: %{hexes: hexes}", "grids: %{hexes: hexes}, draw: %{hexes: :pink}")
+               )
+
+      assert text =~ "draw is"
+    end
+  end
+
   describe "the forks of the games" do
     @forks for game <- Game.all(), Fork.scripts(game), do: game
 

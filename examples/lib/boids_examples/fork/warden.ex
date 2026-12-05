@@ -4,7 +4,9 @@ defmodule BoidsExamples.Fork.Warden do
   budgets of its processes.
 
   The table has the state of the game (`game`), the keys and the pointer
-  of the page (`input`), the view for the page (`view`), the boids that
+  of the page (`input`), the values and the events of the gestures and
+  the motion (`sense`, `events`), the key of the grids that the page has
+  (`grids`), the view for the page (`view`), the boids that
   stopped (`stops`), the error of the game (`error`), and a mark for each
   step that runs (`{step, Pid}`, with its start and its reductions).
 
@@ -33,7 +35,17 @@ defmodule BoidsExamples.Fork.Warden do
 
   defp init(caller, ref, %{owner: owner}) do
     table = :ets.new(:boids_fork, [:set, :public, read_concurrency: true, write_concurrency: true])
-    :ets.insert(table, [{:stops, []}, {:error, nil}, {:view, view(%{})}, {:game, %{}}, {:input, [], :undefined}])
+
+    :ets.insert(table, [
+      {:stops, []},
+      {:error, nil},
+      {:view, view(%{})},
+      {:game, %{}},
+      {:input, [], :undefined},
+      {:sense, %{}},
+      {:events, 0, []}
+    ])
+
     Process.monitor(owner)
     send(caller, {ref, table})
     Process.send_after(self(), :check, @check)

@@ -18,7 +18,8 @@ defmodule BoidsExamples.Fork do
   | `ground` | `grass`, `water`, `sand`, `floor`, `night` or `none` |
   | `kinds` | How the page draws the boids: `#{name => N, shape => S, color => C, size => Z}`. A boid has the kind of `kind` in its data, else the kind with the name of its group (necessary) |
   | `boids` | The boids at the start: the options of `boids_boid`, and `kind`, `decide` and `act` (see `BoidsExamples.Fork.Boid`) (necessary) |
-  | `grids` | `#{Name => Grid}`: grids of `boids_grid`. The page draws a grid of squares |
+  | `grids` | `#{Name => Grid}`: grids of `boids_grid`, of squares or of hexagons. The page draws each grid: its blocked cells, and a shade for a cost of 2 or more |
+  | `draw` | `#{Name => Color}`: the color of the blocked cells of a grid on the page (default `leaf`), or `none`: the page does not draw that grid |
   | `fields` | `#{Name => Field}`: fields of `boids_field`, or funs |
   | `obstacles` | `[{X, Y, Radius}]` |
   | `relations` | `[{From, Label, To}]`, with the ids of boids |
@@ -26,13 +27,17 @@ defmodule BoidsExamples.Fork do
   | `keys` | `#{a => Label, b => Label}`: the labels of the two actions |
   | `game` | The state of the game at the start: a map, for example `#{score => 0}` |
   | `step` | A fun `fun(Tick, Game) -> Game`, or a list of them: one step of the game, at each tick |
+  | `sense` | The gestures and the motion of the fork: `#{use => #{Input => Purpose}}`, with the options `motion`, `spin`, `sticks` and `codes` (see `BoidsExamples.Fork.Sense`) |
 
-  `Tick` is `#{world, dt, time, keys, pointer}`: the world of the fork, the
-  seconds of the step and from the start, the keys that are down (`up`,
-  `down`, `left`, `right`, `a`, `b`), and the point of the pointer on the
-  field (or `undefined`). The page shows the keys `readings` (a list of
-  `{Label, Value}`), `message`, `marks` (`[{X, Y, Color}]`) and `zones` of
-  the game. The boids see the game and the keys in `Seen`.
+  `Tick` is `#{world, dt, time, keys, pointer, sense, events}`: the world
+  of the fork, the seconds of the step and from the start, the keys that
+  are down (`up`, `down`, `left`, `right`, `a`, `b`), the point of the
+  pointer on the field (or `undefined`), the values of the gestures and
+  the motion, and their events since the last step (oldest first). The
+  page shows the keys `readings` (a list of `{Label, Value}`), `message`,
+  `marks` (`[{X, Y, Color}]`) and `zones` of the game. The boids see the
+  game, the keys, the pointer and the values of `sense` in `Seen`. When a
+  step changes a grid of the world, the page gets the new grid.
 
   ## Where a fork runs
 
@@ -45,11 +50,28 @@ defmodule BoidsExamples.Fork do
   """
   @behaviour BoidsExamples.Scene
 
-  alias BoidsExamples.Fork.{Boid, Director, Eval, Warden}
+  alias BoidsExamples.Fork.{Boid, Director, Eval, Sense, Warden}
 
   @pages "https://sntran.github.io/boids/"
 
-  @shapes ~w(bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling firefly person child leaf spark dart dot hex rock mouse cat skiff swift quill)
+  # The names of the shapes of the page: the shapes of scene.js, then the
+  # shapes of the games in shapes.js, with a line for each game.
+  @shapes ~w(
+    bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling
+    firefly person child leaf spark dart dot hex rock
+    mouse cat
+    skiff swift quill
+    ship piece
+    gardener caterpillar drop
+    crab
+    tank shell
+    rover rover_sight grunt runner splitter goat shockwave
+    lantern crawler bat
+    drone lead_drone racer decoy gunsight
+    raincloud shower locust
+    bough seed starling
+    ball flipper plunger wasp
+  )
   @colors ~w(ink warm cool rock wool fur gold leaf plum edge shade panel)
   @grounds [:none, :grass, :water, :sand, :floor, :night]
   @keys %{"up" => :up, "down" => :down, "left" => :left, "right" => :right, "a" => :a, "b" => :b}
@@ -140,7 +162,14 @@ defmodule BoidsExamples.Fork do
     session = %{world: space, table: table, warden: warden, budgets: budgets()}
     names = %{grids: Map.keys(spec.grids), fields: Map.keys(spec.fields), obstacles: [], labels: []}
     for {kind, list} <- names, do: :ets.insert(table, {{:names, kind}, MapSet.new(list)})
-    :ets.insert(table, [{:game, spec.game}, {:input, [], :undefined}])
+
+    :ets.insert(table, [
+      {:game, spec.game},
+      {:input, [], :undefined},
+      {:sense, Sense.defaults(spec.sense, spec.box)},
+      {:events, 0, []},
+      {:grids, grids_key(Enum.sort(spec.grids))}
+    ])
 
     with :ok <- facts(space, spec),
          :ok <- boids(session, spec.boids),
@@ -156,7 +185,9 @@ defmodule BoidsExamples.Fork do
          director: director,
          kinds: spec.kinds,
          index: Map.new(Enum.with_index(spec.kinds), fn {kind, n} -> {kind.key, n} end),
-         spec: Map.take(spec, [:ground, :grids, :paths, :keys])
+         sense: spec.sense,
+         box: spec.box,
+         spec: Map.take(spec, [:ground, :grids, :draw, :paths, :keys, :sense])
        }}
     else
       {:error, text} ->
@@ -199,26 +230,68 @@ defmodule BoidsExamples.Fork do
 
   @impl true
   def header(%{spec: spec}) do
-    %{
+    header = %{
       ground: if(spec.ground == :none, do: nil, else: Atom.to_string(spec.ground)),
-      grids: for({_name, grid} <- spec.grids, :boids_grid.shape(grid) == :square, do: grid_rows(grid)),
+      grids: grids_view(Enum.sort(spec.grids), spec.draw),
       paths: for(path <- spec.paths, do: for({x, y} <- path, do: [x, y])),
       keys: spec.keys
     }
+
+    if spec.sense, do: Map.put(header, :sense, Sense.header(spec.sense)), else: header
   end
 
-  # A grid for the page: its cell size, its origin, and its rows of text
-  # (# for a blocked cell), the top row first.
-  defp grid_rows(grid) do
+  # The grids for the page, in the order of their names, but the grids
+  # with the color none.
+  defp grids_view(grids, draw) do
+    for {name, grid} <- grids, color = Map.get(draw, name, "leaf"), color != "none", do: grid_view(grid, color)
+  end
+
+  # A grid for the page: its shape, its cell size, its origin, the color
+  # of its blocked cells, and its rows of text, the top row first: # for a
+  # blocked cell, . for a cost less than 1.5, and else the cost (2 to 9,
+  # 9 for a cost of 9 or more). For hexagons, `shape` is pointy or flat,
+  # and `offset` odd or even (see "A grid of hexagons" in boids_grid).
+  defp grid_view(grid, color) do
     {cols, rows} = :boids_grid.size(grid)
     {ox, oy} = :boids_grid.origin(grid)
+    costs = :boids_grid.costs(grid)
 
     text =
       for j <- (rows - 1)..0//-1 do
-        for i <- 0..(cols - 1)//1, into: "", do: if(:boids_grid.blocked(grid, {i, j}), do: "#", else: ".")
+        for <<cost::float-64 <- :binary.part(costs, j * cols * 8, cols * 8)>>, into: "", do: cost_char(cost)
       end
 
-    %{cell: :boids_grid.cell_size(grid), origin: [ox, oy], rows: text}
+    view = %{shape: "square", cell: :boids_grid.cell_size(grid), origin: [ox, oy], rows: text, color: color}
+
+    case :boids_grid.shape(grid) do
+      :square ->
+        view
+
+      {:hex, orientation, offset} ->
+        %{view | shape: Atom.to_string(orientation)} |> Map.put(:offset, Atom.to_string(offset))
+    end
+  end
+
+  defp cost_char(cost) when cost < 0, do: "#"
+  defp cost_char(cost) when cost < 1.5, do: "."
+  defp cost_char(cost), do: Integer.to_string(min(round(cost), 9))
+
+  # A key of the grids of a world: it changes when a grid changes.
+  defp grids_key(grids), do: :erlang.phash2(grids)
+
+  # The grids of the world now, when a step changed one: the names that
+  # the fork wrote (the names of the spec, and of `boids:set_grid/3`).
+  defp new_grids(%{session: %{table: table}, space: space, spec: spec}) do
+    [{_, names}] = :ets.lookup(table, {:names, :grids})
+    grids = for name <- Enum.sort(names), {:ok, grid} <- [:boids.grid(space, name)], do: {name, grid}
+    key = grids_key(grids)
+
+    if [{:grids, key}] == :ets.lookup(table, :grids) do
+      nil
+    else
+      :ets.insert(table, {:grids, key})
+      grids_view(grids, spec.draw)
+    end
   end
 
   @impl true
@@ -235,12 +308,14 @@ defmodule BoidsExamples.Fork do
   # The view of the game (BoidsExamples.Fork.Warden.view/2): the readings,
   # the message, the marks, the zones, and the boids that stopped.
   @impl true
-  def more(%{session: %{table: table}, space: space}, number) do
+  def more(%{session: %{table: table}, space: space} = scene, number) do
     view = Warden.read(table)
     # JSON has null for nothing: the atom null of :json.
     x = %{message: view.message || :null, marks: view.marks, stops: view.stops, error: view.error || :null}
     more = %{r: view.readings, x: x}
     h = if view.zones, do: %{zones: view.zones}, else: %{}
+    grids = new_grids(scene)
+    h = if grids, do: Map.put(h, :grids, grids), else: h
 
     h =
       if rem(number * BoidsExamples.Scene.tick(), 1000) < BoidsExamples.Scene.tick(),
@@ -250,9 +325,14 @@ defmodule BoidsExamples.Fork do
     if h == %{}, do: more, else: Map.put(more, :h, h)
   end
 
-  @doc "The keys (`{\"keys\": [NAME]}`) and the pointer (`{\"point\": [X, Y]}`) of the page."
+  @doc """
+  The keys (`{"keys": [NAME]}`), the pointer (`{"point": [X, Y]}`), and
+  the values and the events of the gestures and the motion
+  (`{"sense": VALUES, "events": [EVENT]}`, see `BoidsExamples.Fork.Sense`)
+  of the page.
+  """
   @impl true
-  def input(%{session: %{table: table}}, message) do
+  def input(%{session: %{table: table}} = scene, message) do
     [{:input, keys, pointer}] = :ets.lookup(table, :input)
 
     case message do
@@ -267,6 +347,7 @@ defmodule BoidsExamples.Fork do
         true
     end
 
+    if scene.sense, do: Sense.write(table, scene.sense, scene.box, message)
     :ok
   end
 
@@ -290,8 +371,10 @@ defmodule BoidsExamples.Fork do
       relations: Map.get(value, :relations, []),
       paths: Map.get(value, :paths, []),
       keys: Map.get(value, :keys, %{}),
+      draw: Map.get(value, :draw, %{}),
       game: Map.get(value, :game, %{}),
-      step: List.wrap(Map.get(value, :step, []))
+      step: List.wrap(Map.get(value, :step, [])),
+      sense: Map.get(value, :sense)
     }
 
     with :ok <- check(spec.ground in @grounds, "ground is one of: #{Enum.join(@grounds, ", ")}."),
@@ -308,9 +391,11 @@ defmodule BoidsExamples.Fork do
          :ok <-
            check(is_list(spec.paths) and Enum.all?(spec.paths, &points?(&1, 2)), "paths is a list of lists of {X, Y}."),
          :ok <- check(is_map(spec.keys), "keys is #{"#"}{a => Label, b => Label}."),
+         {:ok, draw} <- draw_of(spec.draw),
+         {:ok, sense} <- Sense.spec(spec.sense, kinds),
          :ok <-
            check(Enum.all?(spec.step, &is_function(&1, 2)), "step is fun(Tick, Game) -> Game end, or a list of them.") do
-      {:ok, %{spec | kinds: kinds, keys: labels(spec.keys)}}
+      {:ok, %{spec | kinds: kinds, keys: labels(spec.keys), draw: draw, sense: sense}}
     end
   end
 
@@ -318,6 +403,15 @@ defmodule BoidsExamples.Fork do
     do: {:error, "The spec of a fork has box => {Width, Height}, each from 40 to 400."}
 
   def spec(value), do: {:error, "The script gives #{inspect(value, limit: 3)}, and not the map of a fork."}
+
+  # The colors of the grids on the page: a color, or none.
+  defp draw_of(draw) when is_map(draw) do
+    if Enum.all?(draw, fn {_name, color} -> one_of(color, ["none" | @colors], nil) end),
+      do: {:ok, Map.new(draw, fn {name, color} -> {name, to_string(color)} end)},
+      else: {:error, "The spec of the fork: draw is #{"#"}{Grid => Color}, with a color or none."}
+  end
+
+  defp draw_of(_draw), do: {:error, "The spec of the fork: draw is #{"#"}{Grid => Color}, with a color or none."}
 
   defp check(true, _text), do: :ok
   defp check(false, text), do: {:error, "The spec of the fork: " <> text}

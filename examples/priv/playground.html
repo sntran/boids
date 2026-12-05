@@ -58,6 +58,7 @@
       <div class="flex flex-col items-start gap-1 text-md text-warm" id="stops" role="status"></div>
       <div class="keys" id="keys" data-phone="tools" hidden>
         <p>Play the fork with the arrows (or W, A, S and D), Space for A, K for B, a controller, or the pointer on the field.</p>
+        <p class="text-md" id="help" hidden></p>
       </div>
     </div>
   </section>
@@ -183,6 +184,7 @@
   var header = null;      // the header of the scene that runs
   var marks = [];         // the marks of the game of the fork
   var autorun = true;     // the code runs when the socket opens: not the code of a link
+  var layer = null;       // the sense of the layer of gestures and motion of the page, as JSON
 
   var select = el("preset");
   var definitions = select.appendChild(document.createElement("optgroup"));
@@ -235,6 +237,10 @@
   function setMode(next) {
     mode = next;
     var code = mode === "code";
+    // On a phone in portrait, the world of a fork turns as the world of
+    // its game; a definition has coordinates, and does not turn. The
+    // scene reads the option at the start of the next scene.
+    options.turn = code ? undefined : false;
     el("language").hidden = el("reset").hidden = el("share").hidden = !code;
     el("keys").hidden = !code;
     el("definition").setAttribute("aria-label", code ? "The code of the fork" : "The definition of the scene, in JSON");
@@ -273,12 +279,14 @@
     }
   }
 
-  // The fork of a game: its scripts, from the server.
-  function load(slug) {
+  // The fork of a game: its scripts, from the server. With `code`, the
+  // editor has that code in place of the script (the page loaded again).
+  function load(slug, code) {
     if (!data.on) { off("Code forks run only where the VM is your own."); return; }
     fetch(base + "/examples/" + slug + "/fork").then(function (r) { return r.json(); }).then(function (one) {
       fork = one;
       drafts = { erlang: one.erlang, elixir: one.elixir };
+      if (code !== undefined) { drafts[language()] = code; }
       select.value = "fork:" + slug;
       setMode("code");
       say("note", "The fork of " + one.title + ". Change the code, then press Run.");
@@ -361,23 +369,71 @@
 
   // --- The drawings of a fork -----------------------------------------
 
-  // The grids of the fork (their blocked cells), its paths, and the marks
-  // of its game, under the boids.
-  function beneath(ctx, scale, height, c) {
-    if (mode !== "code" || !header) { return; }
+  var SQRT3 = Math.sqrt(3);
+  // The grids in a canvas of their own, made again only when a grid, the
+  // scale or the colors change.
+  var grids = { version: 0, key: "", canvas: null };
+
+  // The center of the hexagon {i, j} of a grid, in units of the world: the
+  // same point as boids_grid:center/2 for the four layouts.
+  function hexCenter(grid, i, j) {
+    var pointy = grid.shape === "pointy", w = grid.cell, even = grid.offset === "even" ? 1 : 0;
+    var a = pointy ? i : j, b = pointy ? j : i;
+    var u = w * (a + 0.5 + 0.5 * ((b & 1) ^ even)), v = w / SQRT3 * (1 + 1.5 * b);
+    return pointy ? [grid.origin[0] + u, grid.origin[1] + v] : [grid.origin[0] + v, grid.origin[1] + u];
+  }
+
+  function hexagon(gx, x, y, r, pointy) {
+    gx.beginPath();
+    for (var k = 0; k < 6; k++) {
+      var a = (pointy ? Math.PI / 6 : 0) + k * Math.PI / 3;
+      gx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
+    }
+    gx.closePath();
+  }
+
+  // Draw the grids: a blocked cell (#) in the color of its grid, a cost of
+  // 2 to 9 as a shade of that color, and the lines of the hexagons.
+  function gridLayer(scale, height, c) {
+    var key = grids.version + "|" + scale + "|" + c.leaf + c.rock + c.edge + c.cool;
+    if (grids.key === key) { return grids.canvas; }
+    var g = document.createElement("canvas");
+    g.width = Math.ceil(header.box[0] * scale);
+    g.height = Math.ceil(height * scale);
+    var gx = g.getContext("2d");
     (header.grids || []).forEach(function (grid) {
-      var n = grid.rows.length, side = grid.cell * scale;
-      ctx.fillStyle = c.leaf;
-      ctx.globalAlpha = 0.85;
-      grid.rows.forEach(function (row, r) {
+      var n = grid.rows.length, side = grid.cell * scale, pointy = grid.shape === "pointy", r = grid.cell / SQRT3 * scale;
+      var color = c[grid.color] || c.leaf;
+      grid.rows.forEach(function (row, k) {
+        var j = n - 1 - k;
         for (var i = 0; i < row.length; i++) {
-          if (row.charAt(i) !== "#") { continue; }
-          var x = (grid.origin[0] + i * grid.cell) * scale, y = (height - grid.origin[1] - (n - r) * grid.cell) * scale;
-          ctx.fillRect(x + side * 0.06, y + side * 0.06, side * 0.88, side * 0.88);
+          var ch = row.charAt(i), shade = ch === "#" ? 0.85 : (ch === "." ? 0 : 0.07 * (Number(ch) - 1));
+          gx.fillStyle = color;
+          if (grid.shape === "square") {
+            if (!shade) { continue; }
+            var x = (grid.origin[0] + i * grid.cell) * scale, y = (height - grid.origin[1] - (j + 1) * grid.cell) * scale;
+            gx.globalAlpha = shade;
+            if (ch === "#") { gx.fillRect(x + side * 0.06, y + side * 0.06, side * 0.88, side * 0.88); } else { gx.fillRect(x, y, side, side); }
+          } else {
+            var p = hexCenter(grid, i, j), px = p[0] * scale, py = (height - p[1]) * scale;
+            if (shade) { gx.globalAlpha = shade; hexagon(gx, px, py, ch === "#" ? r * 0.94 : r, pointy); gx.fill(); }
+            gx.strokeStyle = c.edge; gx.globalAlpha = 0.14; gx.lineWidth = 1;
+            hexagon(gx, px, py, r, pointy); gx.stroke();
+          }
         }
       });
-      ctx.globalAlpha = 1;
     });
+    gx.globalAlpha = 1;
+    grids.key = key;
+    grids.canvas = g;
+    return g;
+  }
+
+  // The grids of the fork, its paths, and the marks of its game, under
+  // the boids.
+  function beneath(ctx, scale, height, c) {
+    if (mode !== "code" || !header) { return; }
+    if ((header.grids || []).length > 0) { ctx.drawImage(gridLayer(scale, height, c), 0, 0); }
     ctx.strokeStyle = c.cool;
     ctx.lineWidth = 2;
     ctx.globalAlpha = 0.45;
@@ -397,16 +453,130 @@
     });
   }
 
-  var scene = Boids.scene({
+  // --- The gestures and the motion of a fork (sense.js) ---------------
+  //
+  // A fork with the key sense gets the layer of the gestures and the
+  // motion, as the page of a game: the page loads sense.js, and at each
+  // moment sends the values of the inputs of the fork when they changed,
+  // and the events since the last message: at most one message for each
+  // moment. A page has one layer, for the sense of one fork. For a scene
+  // with another sense, or with none, the page loads again with the code
+  // (in the storage of the session), and runs it.
+  var queue = [];          // the events since the last message
+  var sent = null;         // the values of the last message, as JSON
+  var STASH = "boids-playground";
+
+  function round(n, d) { return Math.round(n * d) / d; }
+
+  // The center of the spin, or the point from which the mouse aims the
+  // right stick: a point, or the first boid of a kind.
+  function placeOf(spec) {
+    if (!spec) { return undefined; }
+    if (spec.point) { return spec.point; }
+    return function () {
+      var boids = scene.where(spec.kind);
+      return boids.length > 0 ? [boids[0].x, boids[0].y] : null;
+    };
+  }
+
+  function attach(sense) {
+    layer = JSON.stringify(sense);
+    var on = {};
+    Object.keys(sense.use).concat(["motion", "calibrate"]).forEach(function (kind) {
+      on[kind] = function (data) {
+        var event = JSON.parse(JSON.stringify(data, function (k, v) { return typeof v === "number" ? round(v, 1000) : v; }));
+        event.kind = kind;
+        queue.push(event);
+      };
+    });
+    var layerOptions = {
+      use: sense.use, on: on, help: el("help"), codes: sense.codes, motion: sense.motion === false ? false : undefined,
+      spin: sense.spin ? { center: placeOf(sense.spin.center) } : undefined,
+      sticks: sense.sticks ? { from: placeOf(sense.sticks.from) } : undefined
+    };
+    // The values at rest, before sense.js runs (as scene.js gives them).
+    scene.sense = {
+      ready: false, motion: "wait", device: "computer", tilt: { x: 0, y: 0 }, heading: 0, aim: null, face: "up", spin: 0, pointer: null,
+      sticks: { left: { x: 0, y: 0, down: false }, right: { x: 0, y: 0, down: false } }
+    };
+    el("help").hidden = false;
+    var script = document.createElement("script");
+    script.src = base + "/assets/sense.js";
+    script.onload = function () { window.BoidsSense.attach(scene, el("field"), layerOptions); };
+    document.head.appendChild(script);
+  }
+
+  // The values of the inputs of the fork: numbers that are rounded, and
+  // points in the world.
+  function values(s, use) {
+    var v = { device: s.device, motion: s.motion };
+    if ("tilt" in use) { v.tilt = [round(s.tilt.x, 100), round(s.tilt.y, 100), s.tilt.from || null]; }
+    if ("heading" in use) { v.heading = round(s.heading, 1000); }
+    if ("aim" in use && s.aim) { v.aim = [round(s.aim[0], 10), round(s.aim[1], 10)]; }
+    if ("face" in use) { v.face = s.face; }
+    if ("spin" in use) { v.spin = round(s.spin, 1000); }
+    if ("sticks" in use) {
+      v.sticks = ["left", "right"].map(function (side) {
+        var one = s.sticks[side];
+        return [round(one.x, 100), round(one.y, 100), !!one.down];
+      });
+    }
+    return v;
+  }
+
+  // The page loads again for a scene with another sense, with the code.
+  function reload() {
+    try {
+      sessionStorage.setItem(STASH, JSON.stringify({
+        mode: mode, language: language(), text: el("definition").value, slug: fork ? fork.slug : null,
+        preset: select.value, at: Date.now()
+      }));
+    } catch (error) { return false; }
+    location.reload();
+    return true;
+  }
+
+  // The code of the page before it loaded again: it runs at once.
+  function restore(stash) {
+    if (stash.mode === "json") {
+      select.value = stash.preset;
+      el("definition").value = stash.text;
+      autorun = true;
+      run(true);
+      return;
+    }
+    el("language").value = stash.language;
+    if (stash.slug) { load(stash.slug, stash.text); return; }
+    drafts = { erlang: "", elixir: "" };
+    drafts[stash.language] = stash.text;
+    fork = null;
+    autorun = true;
+    setMode("code");
+    el("definition").value = stash.text;
+    run(true);
+  }
+
+  var options = {
     name: "playground", turn: false, message: el("message"),
     keys: { into: el("keys"), pad: true, actions: [{key: "a", label: "A", codes: ["Space", "KeyJ"]}, {key: "b", label: "B", codes: ["KeyK"]}] },
     canvas: el("field"), readings: el("readings"), source: el("source"),
     beneath: beneath, shapes: Boids.shapes,
     onStart: function (h) {
+      // The layer of the page is for one sense.
+      var want = h.sense ? JSON.stringify(h.sense) : null;
+      if (layer !== null && want !== layer && reload()) { return; }
+      if (want && layer === null) { attach(h.sense); }
       header = h;
+      grids.version++;
+      queue = [];
+      sent = null;
       marks = [];
       scene.label("a", (h.keys && h.keys.a) || "A");
       scene.label("b", (h.keys && h.keys.b) || "B");
+      // A fork with gestures plays with them on the field of a phone, as
+      // its game: the field shows no keys, which would cover a part of
+      // it. The keyboard and a controller still give the keys.
+      scene.showKeys(mode === "code", !h.sense);
     },
     onMore: function (x) {
       if (mode !== "code") { return; }
@@ -416,6 +586,18 @@
     },
     onOpen: function () { if (autorun) { run(true); } },
     onError: function (text) { errors("error", text.split("\n")); }
+  };
+  var scene = Boids.scene(options);
+
+  // At each moment: the grids that a step changed, and the message of the
+  // gestures and the motion.
+  scene.onMoment(function (moment) {
+    if (moment.h && moment.h.grids && header) { header.grids = moment.h.grids; grids.version++; }
+    if (mode !== "code" || !header || !header.sense || !scene.sense || !scene.sense.ready) { return; }
+    var v = values(scene.sense, header.sense.use), text = JSON.stringify(v), message = {};
+    if (text !== sent) { message.sense = v; }
+    if (queue.length > 0) { message.events = queue.slice(0, 16); }
+    if ((message.sense || message.events) && scene.send(message)) { sent = text; queue = queue.slice(16); }
   });
 
   select.addEventListener("change", function () { show(select.value); });
@@ -446,12 +628,17 @@
   Boids.toggle(el("links"), scene.links);
   setMode("json");
 
-  // The fork of the address: ?fork=SLUG, or #code=LANGUAGE.PACKED (a link).
-  // Else the first definition runs.
+  // The code of the page before it loaded again, the fork of the address
+  // (?fork=SLUG, or #code=LANGUAGE.PACKED: a link), or else the first
+  // definition.
   var wanted = new URLSearchParams(location.search).get("fork");
   var linked = /^#code=(erlang|elixir)\.([A-Za-z0-9_-]+)$/.exec(location.hash);
+  var stash = null;
+  try { stash = JSON.parse(sessionStorage.getItem(STASH)); sessionStorage.removeItem(STASH); } catch (error) { stash = null; }
   el("definition").value = JSON.stringify(presets[Object.keys(presets)[0]], null, 2);
-  if (linked) {
+  if (stash && Date.now() - stash.at < 60000) {
+    restore(stash);
+  } else if (linked) {
     fromLink(linked[1], linked[2]);
   } else if (wanted && data.forks.some(function (one) { return one.slug === wanted; })) {
     if (data.on) { load(wanted); } else { off("Code forks run only where the VM is your own."); }
