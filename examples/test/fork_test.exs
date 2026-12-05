@@ -454,7 +454,10 @@ defmodule BoidsExamples.ForkTest do
     test "a message with a number that is not finite is not JSON, and the server drops it" do
       {[], state} = Socket.websocket_init("playground")
       start = IO.iodata_to_binary(:json.encode(%{scene: %{code: @sense_erlang, language: "erlang"}}))
-      assert {[{:text, _start}], %{scene: scene} = state} = Socket.websocket_handle({:text, start}, state)
+      assert {[{:text, reply}], %{scene: scene} = state} = Socket.websocket_handle({:text, start}, state)
+      # The fork starts: a reply with "wait" or "error" tells why not.
+      reply = IO.iodata_to_binary(reply)
+      assert %{"start" => _} = :json.decode(reply), reply
       on_exit(fn -> :boids.stop_world(scene.space) end)
       [{:sense, before}] = :ets.lookup(scene.session.table, :sense)
 
