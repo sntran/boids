@@ -1260,7 +1260,7 @@ the permission there on an iPhone yet.
     only a flick lets it glide. A tap does not stop the cloud, so the
     person can drop showers while it glides. In the check of the page on
     a phone (a moment each 100 ms), a flick of the finger gave the cloud
-    43 to 51 units in a second, and it went 42 units and stopped.
+    43 to 62 units in a second (3 runs), and it went 42 units and stopped.
   - **On a computer, the mouse is a place:** the cloud is a mass on a
     spring to the point of the mouse, so it comes with inertia, 40 units
     in less than a second (a test measures it). A softer spring (10, with
