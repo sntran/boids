@@ -124,13 +124,16 @@ defmodule BoidsExamples.CaterpillarDropTest do
   end
 
   test "a drop that hits a segment sends it hit: 50 points for a head, and the segment behind it is the new head" do
-    # A slow chain just above the gardener.
-    options = %{chains: [chain(3, {80.0, 40.0}, 1)], speed: 1.0, gardener: {80.0, 6.0}}
+    # A slow chain just above the gardener. The head stays in the way of
+    # the drops for about 6 seconds: a drop that comes late (a slow
+    # computer) also hits the head, and not the segment behind it.
+    options = %{chains: [chain(3, {80.0, 40.0}, 1)], speed: 0.3, gardener: {80.0, 6.0}}
     scene = run(Map.merge(@open, options))
     wait(fn -> length(follows(scene)) == 2 end, "chain")
     keys(scene, ["spray"])
 
     wait(fn -> status(scene).score == 50 end, "hit on the head")
+    keys(scene, [])
     assert Enum.any?(status(scene).pops, &match?([_, _, _, 1], &1))
     wait(fn -> length(segments(scene)) == 2 end, "the head is gone")
     wait(fn -> row(scene, segment(1)).data.head end, "new head")
@@ -260,7 +263,11 @@ defmodule BoidsExamples.CaterpillarDropTest do
   test "a loss: the last life ends the game, and go starts a new game" do
     options = Map.merge(@open, %{chains: [chain(1, {150.0, 7.0}, -1)], gardener: {80.0, 6.0}, lives: 1})
     scene = run(options)
-    keys(scene, ["spray"])
+    # The gardener walks to the head when its safe time at the start (2
+    # seconds) ends. With no spray, no drop can hit the head just before
+    # it bites.
+    wait(fn -> row(scene, :gardener).data.safe == false end, "the end of the safe time")
+    keys(scene, ["right"])
 
     wait(fn -> status(scene).state == :lost end, "the end of the game")
     assert status(scene).lives == 0
