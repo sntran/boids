@@ -220,10 +220,12 @@ change = fn %{world: world, keys: keys, pointer: pointer}, game ->
         %{g | rocks: rocks ++ [{x, y, 5.0}], food: g.food - length(under)}
 
       :a, g ->
-        %{g | room: g.room - add.(world, :grazers, 5, g.room)}
+        k = add.(world, :grazers, 5, g.room)
+        %{g | room: g.room - k, grazers: g.grazers + k}
 
       :b, g ->
-        %{g | room: g.room - add.(world, :hunters, 3, g.room)}
+        k = add.(world, :hunters, 3, g.room)
+        %{g | room: g.room - k, hunters: g.hunters + k}
 
       _, g ->
         g
@@ -238,9 +240,9 @@ end
 # and half of its energy. At each tick, the game reads a quarter of
 # the boids: each animal in 0.2 seconds.
 event = fn
-  world, %{id: id, data: %{want: :die}}, game ->
+  world, %{id: id, group: species, data: %{want: :die}}, game ->
     :boids.remove(world, id)
-    %{game | starved: game.starved + 1}
+    %{game | :starved => game.starved + 1, species => game[species] - 1}
 
   world, %{id: id, group: species, data: %{want: {:bite, b}} = data}, game ->
     case :boids.lookup(world, b) do
@@ -249,7 +251,10 @@ event = fn
         %{meal: meal, max: max} = energy[species]
         e = min(data.energy + meal + Map.get(prey_data, :energy, 0.0) / 4, max)
         :boids.update(world, id, %{data: %{data | energy: e, want: :none}})
-        if prey == :food, do: %{game | food: game.food - 1}, else: %{game | eaten: game.eaten + 1}
+
+        if prey == :food,
+          do: %{game | food: game.food - 1},
+          else: %{game | eaten: game.eaten + 1, grazers: game.grazers - 1}
 
       :error ->
         :boids.update(world, id, %{data: %{data | want: :none}})
@@ -262,7 +267,7 @@ event = fn
     case :boids.add(world, young.(species, place, mutate.(species, data.genes), data.gen + 1, data.energy / 2)) do
       {:ok, _} ->
         :boids.update(world, id, %{data: %{data | energy: data.energy / 2, want: :none}})
-        %{game | born: game.born + 1, room: room - 1}
+        %{game | :born => game.born + 1, :room => room - 1, species => game[species] + 1}
 
       _ ->
         game
@@ -272,10 +277,42 @@ event = fn
     game
 end
 
+# Count: after the 4 quarters, the newest generation and the mean
+# speed of each species. The speed changes when the genes evolve. The
+# game counts the animals at each birth and death.
+mean = fn
+  [] -> "none"
+  speeds -> Float.round(Enum.sum(speeds) / length(speeds), 1)
+end
+
+count = fn %{seen: seen, grazers: ng, hunters: nh} = game ->
+  alone =
+    case {ng, nh} do
+      {0, _} -> "No grazer is left: press A. "
+      {_, 0} -> "No hunter is left: press B. "
+      _ -> ""
+    end
+
+  %{
+    game
+    | seen: [],
+      prey: nh < max(3, div(ng, 5)),
+      generation: Enum.max([0 | for({_, _, gen} <- seen, do: gen)]),
+      speeds: {mean.(for {:grazers, s, _} <- seen, do: s), mean.(for {:hunters, s, _} <- seen, do: s)},
+      message:
+        alone <>
+          "Up or down: more or less food. Left: a drought. Point, then right: a rock. " <>
+          "Born #{game.born}, eaten #{game.eaten}, starved #{game.starved}."
+  }
+end
+
 life = fn %{world: world}, %{turn: turn} = game ->
   rows = Enum.slice(:boids.snapshot(world), turn * 30, 30)
-  game = Enum.reduce(for(%{data: %{want: wish}} = r <- rows, wish != :none, do: r), game, &event.(world, &1, &2))
-  %{game | turn: rem(turn + 1, 4), room: cap + game.food - :boids.count(world)}
+  animals = for %{group: species, data: data} = r <- rows, species != :food, do: {r, species, data}
+  game = Enum.reduce(for({r, _, %{want: wish}} <- animals, wish != :none, do: r), game, &event.(world, &1, &2))
+  seen = for {_, species, %{genes: %{speed: s}, gen: gen}} <- animals, do: {species, s, gen}
+  game = %{game | turn: rem(turn + 1, 4), room: cap + game.food - :boids.count(world), seen: seen ++ game.seen}
+  if turn == 3, do: count.(game), else: game
 end
 
 # Grow: new food grows at the rate, up to the most food of the land.
@@ -289,45 +326,6 @@ grow = fn
     n = max(min(trunc(new), most_food - game.food), 0)
     grew = Enum.count(1..n//1, fn _ -> match?({:ok, _}, :boids.add(world, food.(game.rocks))) end)
     %{game | grown: new - trunc(new), food: game.food + grew}
-end
-
-# Count: each second, the animals of each species, the newest
-# generation and the mean speed of each species. The speed changes
-# when the genes evolve.
-mean = fn
-  [] -> "none"
-  speeds -> Float.round(Enum.sum(speeds) / length(speeds), 1)
-end
-
-count = fn
-  %{world: world, time: t}, %{second: second} = game when t >= second + 1 ->
-    rows = for %{group: species, data: data} <- :boids.snapshot(world), species != :food, do: {species, data}
-    animals = for {species, %{genes: %{speed: s}, gen: gen}} <- rows, do: {species, s, gen}
-    {ng, nh} = {Enum.count(animals, &(elem(&1, 0) == :grazers)), Enum.count(animals, &(elem(&1, 0) == :hunters))}
-
-    alone =
-      case {ng, nh} do
-        {0, _} -> "No grazer is left: press A. "
-        {_, 0} -> "No hunter is left: press B. "
-        _ -> ""
-      end
-
-    %{
-      game
-      | second: trunc(t),
-        grazers: ng,
-        hunters: nh,
-        prey: nh < max(3, div(ng, 5)),
-        generation: Enum.max([0 | for({_, _, gen} <- animals, do: gen)]),
-        speeds: {mean.(for {:grazers, s, _} <- animals, do: s), mean.(for {:hunters, s, _} <- animals, do: s)},
-        message:
-          alone <>
-            "Up or down: more or less food. Left: a drought. Point, then right: a rock. " <>
-            "Born #{game.born}, eaten #{game.eaten}, starved #{game.starved}."
-    }
-
-  _tick, game ->
-    game
 end
 
 # The end: the readings, and the rocks and the pointer for the page.
@@ -370,13 +368,13 @@ end
     rocks: [],
     last: [],
     turn: 0,
+    seen: [],
     born: 0,
     eaten: 0,
     starved: 0,
     generation: 0,
-    second: -1,
     speeds: {8.0, 12.0},
     message: ""
   },
-  step: [change, life, grow, count, finish]
+  step: [change, life, grow, finish]
 }

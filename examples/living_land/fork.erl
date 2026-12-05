@@ -145,8 +145,8 @@ Change = fun(#{world := W, keys := Keys, pointer := Pointer}, G = #{last := Last
                                boids:set_obstacle(W, {rock, length(Rocks) + 1}, Pointer, 5.0),
                                Under = [boids:remove(W, Id) || #{id := Id, group := food} <- boids:near(W, Pointer, 5.5)],
                                A#{rocks := Rocks ++ [{X, Y, 5.0}], food := NF - length(Under)};
-                          (a, A = #{room := Room}) -> A#{room := Room - Add(W, grazers, 5, Room)};
-                          (b, A = #{room := Room}) -> A#{room := Room - Add(W, hunters, 3, Room)};
+                          (a, A = #{room := Room, grazers := NG}) -> K = Add(W, grazers, 5, Room), A#{room := Room - K, grazers := NG + K};
+                          (b, A = #{room := Room, hunters := NH}) -> K = Add(W, hunters, 3, Room), A#{room := Room - K, hunters := NH + K};
                           (_, A) -> A
                        end,
                  (lists:foldl(Key, G, Keys -- Last))#{last := Keys}
@@ -156,16 +156,16 @@ Change = fun(#{world := W, keys := Keys, pointer := Pointer}, G = #{last := Last
 %% energy dies. A young gets the genes of its parent with small changes,
 %% and half of its energy. At each tick, the game reads a quarter of
 %% the boids: each animal in 0.2 seconds.
-Event = fun(W, #{id := Id, data := #{want := die}}, G = #{starved := N}) ->
+Event = fun(W, #{id := Id, group := Species, data := #{want := die}}, G = #{starved := N}) ->
                 boids:remove(W, Id),
-                G#{starved := N + 1};
-           (W, #{id := Id, group := Species, data := D = #{want := {bite, B}, energy := E}}, G = #{food := NF, eaten := N}) ->
+                G#{starved := N + 1, Species := maps:get(Species, G) - 1};
+           (W, #{id := Id, group := Species, data := D = #{want := {bite, B}, energy := E}}, G = #{food := NF, eaten := N, grazers := NG}) ->
                 #{meal := Meal, max := Max} = maps:get(Species, Energy),
                 case boids:lookup(W, B) of
                     {ok, #{group := Prey, data := PD}} ->
                         boids:remove(W, B),
                         boids:update(W, Id, #{data => D#{energy := min(E + Meal + maps:get(energy, PD, 0.0) / 4, Max), want := none}}),
-                        case Prey of food -> G#{food := NF - 1}; _ -> G#{eaten := N + 1} end;
+                        case Prey of food -> G#{food := NF - 1}; _ -> G#{eaten := N + 1, grazers := NG - 1} end;
                     error ->
                         boids:update(W, Id, #{data => D#{want := none}}),
                         G
@@ -174,15 +174,37 @@ Event = fun(W, #{id := Id, data := #{want := die}}, G = #{starved := N}) ->
             G = #{born := N, room := Room}) when Room > 0 ->
                 Place = boids_vec:add(Pos, boids_vec:scale(boids_vec:random_unit(2), 1.5)),
                 case boids:add(W, Young(Species, Place, Mutate(Species, Gs), Gen + 1, E / 2)) of
-                    {ok, _} -> boids:update(W, Id, #{data => D#{energy := E / 2, want := none}}), G#{born := N + 1, room := Room - 1};
+                    {ok, _} ->
+                        boids:update(W, Id, #{data => D#{energy := E / 2, want := none}}),
+                        G#{born := N + 1, room := Room - 1, Species := maps:get(Species, G) + 1};
                     _ -> G
                 end;
            (_W, _Row, G) -> G
         end,
-Life = fun(#{world := W}, G = #{turn := Turn}) ->
+%% Count: after the 4 quarters, the newest generation and the mean
+%% speed of each species. The speed changes when the genes evolve. The
+%% game counts the animals at each birth and death.
+Text = fun(Parts) -> iolist_to_binary([case P of _ when is_integer(P) -> integer_to_binary(P); _ -> P end || P <- Parts]) end,
+Mean = fun([]) -> <<"none">>; (Speeds) -> round(10 * lists:sum(Speeds) / length(Speeds)) / 10 end,
+Count = fun(G = #{seen := Seen, grazers := NG, hunters := NH}) ->
+                Alone = case {NG, NH} of
+                            {0, _} -> <<"No grazer is left: press A. ">>;
+                            {_, 0} -> <<"No hunter is left: press B. ">>;
+                            _ -> <<>>
+                        end,
+                G#{seen := [], prey := NH < max(3, NG div 5),
+                   generation := lists:max([0 | [Gen || {_, _, Gen} <- Seen]]),
+                   speeds := {Mean([S || {grazers, S, _} <- Seen]), Mean([S || {hunters, S, _} <- Seen])},
+                   message := Text([Alone, <<"Up or down: more or less food. Left: a drought. Point, then right: a rock. Born ">>,
+                                    maps:get(born, G), <<", eaten ">>, maps:get(eaten, G), <<", starved ">>, maps:get(starved, G), <<".">>])}
+        end,
+Life = fun(#{world := W}, G = #{turn := Turn, seen := Seen}) ->
                Rows = lists:sublist(boids:snapshot(W), 1 + Turn * 30, 30),
-               G1 = lists:foldl(fun(Row, A) -> Event(W, Row, A) end, G, [R || R = #{data := #{want := Wish}} <- Rows, Wish =/= none]),
-               G1#{turn := (Turn + 1) rem 4, room := Cap + maps:get(food, G1) - boids:count(W)}
+               Animals = [{R, Species, D} || R = #{group := Species, data := D} <- Rows, Species =/= food],
+               G1 = lists:foldl(fun(Row, A) -> Event(W, Row, A) end, G, [R || {R, _, #{want := Wish}} <- Animals, Wish =/= none]),
+               G2 = G1#{turn := (Turn + 1) rem 4, room := Cap + maps:get(food, G1) - boids:count(W),
+                        seen := [{Species, S, Gen} || {_, Species, #{genes := #{speed := S}, gen := Gen}} <- Animals] ++ Seen},
+               case Turn of 3 -> Count(G2); _ -> G2 end
        end,
 %% Grow: new food grows at the rate, up to the most food of the land.
 %% In a drought, no food grows.
@@ -192,27 +214,6 @@ Grow = fun(#{dt := Dt}, G = #{drought := Dry}) when Dry > 0 -> G#{drought := max
                Grew = [ok || _ <- lists:seq(1, max(min(trunc(New), MostFood - NF), 0)), {ok, _} <- [boids:add(W, Food(Rocks))]],
                G#{grown := New - trunc(New), food := NF + length(Grew)}
        end,
-%% Count: each second, the animals of each species, the newest
-%% generation and the mean speed of each species. The speed changes
-%% when the genes evolve.
-Text = fun(Parts) -> iolist_to_binary([case P of _ when is_integer(P) -> integer_to_binary(P); _ -> P end || P <- Parts]) end,
-Mean = fun([]) -> <<"none">>; (Speeds) -> round(10 * lists:sum(Speeds) / length(Speeds)) / 10 end,
-Count = fun(#{world := W, time := T}, G = #{second := Second}) when T >= Second + 1 ->
-                Rows = [{Species, D} || #{group := Species, data := D} <- boids:snapshot(W), Species =/= food],
-                Animals = [{Species, S, Gen} || {Species, #{genes := #{speed := S}, gen := Gen}} <- Rows],
-                {NG, NH} = {length([x || {grazers, _, _} <- Animals]), length([x || {hunters, _, _} <- Animals])},
-                Alone = case {NG, NH} of
-                            {0, _} -> <<"No grazer is left: press A. ">>;
-                            {_, 0} -> <<"No hunter is left: press B. ">>;
-                            _ -> <<>>
-                        end,
-                G#{second := trunc(T), grazers := NG, hunters := NH, prey := NH < max(3, NG div 5),
-                   generation := lists:max([0 | [Gen || {_, _, Gen} <- Animals]]),
-                   speeds := {Mean([S || {grazers, S, _} <- Animals]), Mean([S || {hunters, S, _} <- Animals])},
-                   message := Text([Alone, <<"Up or down: more or less food. Left: a drought. Point, then right: a rock. Born ">>,
-                                    maps:get(born, G), <<", eaten ">>, maps:get(eaten, G), <<", starved ">>, maps:get(starved, G), <<".">>])};
-           (_Tick, G) -> G
-        end,
 %% The end: the readings, and the rocks and the pointer for the page.
 End = fun(#{time := T, pointer := Pointer}, G = #{rocks := Rocks, speeds := {SG, SH}, rate := Rate, drought := Dry}) ->
               G#{marks => [{X, Y, rock, R} || {X, Y, R} <- Rocks] ++ [{X, Y, gold, 0.8} || {X, Y} <- [Pointer]],
@@ -235,6 +236,6 @@ End = fun(#{time := T, pointer := Pointer}, G = #{rocks := Rocks, speeds := {SG,
       ++ [Food([]) || _ <- lists:seq(1, 40)],
   keys => #{a => <<"5 grazers">>, b => <<"3 hunters">>},
   game => #{grazers => 26, hunters => 4, food => 40, room => Cap - 30, prey => true, rate => 6.0, drought => 0.0, grown => 0.0,
-            rocks => [], last => [], turn => 0, born => 0, eaten => 0, starved => 0, generation => 0, second => -1,
+            rocks => [], last => [], turn => 0, seen => [], born => 0, eaten => 0, starved => 0, generation => 0,
             speeds => {8.0, 12.0}, message => <<>>},
-  step => [Change, Life, Grow, Count, End]}.
+  step => [Change, Life, Grow, End]}.
