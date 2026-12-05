@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creek Pool</title>
+<meta name="description" content="A fishing game made with boids: read the depth and the current of a creek, pick a bait, and cast where the fish are. A fish that sees you darts away, and its school goes with it.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Creek Pool</h1>
+    <p class="max-w-[66ch] text-lg text-muted">You stand on the bank of a small creek. Darker water is deeper. Pick a bait, then tap the water to cast. Minnows swim in schools, bluegill stay near the weeds, trout wait behind the rocks, and a pike hides in the weeds. A fish that sees you darts away, so move slowly, and come from downstream.</p>
+  </div>
+
+  <div class="field">
+    <canvas class="cursor-crosshair phone:[touch-action:none]" id="field" width="1600" height="900" role="img" aria-label="A creek seen from above, with a deep pool, rocks, weeds, a log, fish, a bobber and you on the bank"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="depths" type="button" aria-pressed="false">Hide the depths</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </div>
+  </div>
+
+  <div class="panel data-[state=bite]:border-warm data-[state=nibble]:border-gold" id="panel" data-state="none" aria-live="polite">
+    <p class="message" id="message">Tap the water to cast.</p>
+    <button id="again" type="button">Start over</button>
+  </div>
+
+  <div class="choices" data-phone="tools" role="group" aria-label="The bait">
+    <button type="button" data-bait="worm" aria-pressed="true"><b>Worm and bobber</b><span>Sinks to the bottom. Most fish like it. Wait for the nibble to end, and tap when the bobber goes under.</span></button>
+    <button type="button" data-bait="fly" aria-pressed="false"><b>Fly</b><span>Floats on top with a small splash. Trout and minnows take it, but only where they can see it: clear water that is not too deep.</span></button>
+    <button type="button" data-bait="spinner" aria-pressed="false"><b>Spinner</b><span>A shiny blade that you reel back past the fish. The pike and the trout chase it. Tap the moment one takes it.</span></button>
+  </div>
+  <div class="choices" data-phone="tools" role="group" aria-label="The water">
+    <button type="button" data-water="clear" aria-pressed="true"><b>Clear day</b><span>You see the fish, and they see you from far away.</span></button>
+    <button type="button" data-water="rain" aria-pressed="false"><b>Rain</b><span>Muddy water. The fish see less, and so do you: look for swirls and birds.</span></button>
+  </div>
+
+  <div class="grid grid-cols-2 items-start gap-x-7 gap-y-4 max-[720px]:grid-cols-1">
+    <div class="flex flex-col gap-3">
+      <div class="keys" id="keys">
+        <p>Walk along the bank with the arrow keys or W, A, S and D, or tap the grass of your bank. Tap the water to cast. When a fish bites, tap anywhere or press Space. Press Space with no bite to reel in.</p>
+      </div>
+      <div>
+        <h3>How deep</h3>
+        <canvas class="h-auto w-full max-w-[420px]" id="deep" width="840" height="150" role="img" aria-label="The colors of the water from 1 foot to 5 feet deep, and muddy water"></canvas>
+      </div>
+    </div>
+    <div>
+      <h3>Your fish book</h3>
+      <ul class="flex flex-col gap-1 text-md *:flex *:items-center *:gap-3 *:border-b *:border-line *:py-1.5" id="book">
+        <li><canvas class="h-auto w-[132px] flex-none" data-fish="minnow" width="264" height="96" role="img" aria-label="A minnow: olive back, silver sides and a dark stripe"></canvas><span><b>Minnow</b> <span class="text-muted" data-count="minnow"></span><br>Schools in the open water. Takes a worm or a fly. Small and quick.</span></li>
+        <li><canvas class="h-auto w-[132px] flex-none" data-fish="bluegill" width="264" height="96" role="img" aria-label="A bluegill: olive with dark bars, an orange breast and a dark ear flap"></canvas><span><b>Bluegill</b> <span class="text-muted" data-count="bluegill"></span><br>Stays near the weeds and the log. Takes a worm.</span></li>
+        <li><canvas class="h-auto w-[132px] flex-none" data-fish="trout" width="264" height="96" role="img" aria-label="A rainbow trout: green back with black spots and a pink band"></canvas><span><b>Rainbow trout</b> <span class="text-muted" data-count="trout"></span><br>Waits in the slack water behind a rock, nose into the current. Takes a fly, a spinner or a worm. Very wary.</span></li>
+        <li><canvas class="h-auto w-[132px] flex-none" data-fish="pike" width="264" height="96" role="img" aria-label="A northern pike: long, green, with pale spots and a flat snout"></canvas><span><b>Northern pike</b> <span class="text-muted" data-count="pike"></span><br>Hides in the weeds and lunges at minnows. Takes only a spinner.</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>Each cell of the creek is a terrain</h3>
+      <p>The creek is a grid (<code>boids_grid</code>), and each character of its map is a terrain: a riffle, a run, slack water, the deep pool, weeds, a log, or the same water when it is muddy. A terrain has an opacity, a speed and data of the game: the depth, the current, and how well you see a fish there. A rule of the fish reads the current from its cell, and the bait drifts with it.</p>
+    </div>
+    <div>
+      <h3>A fish sees through clear water</h3>
+      <p>A fish sees its neighbors to the distance <code>perception</code> times the clarity of the cells between them. A startled fish flees, and the fish that see it flee a moment later: in clear water the startle goes through the school at once. In muddy water a fish notices only the fish that touch it, so most of the school stays. A fish looks for you with <code>boids_grid:clarity/3</code>, in its angle of view (<code>fov</code>), so a trout that faces the current does not see you come from downstream. A rock hides it from you, and you from it.</p>
+    </div>
+    <div>
+      <h3>Rain is a second grid</h3>
+      <p>The director has two grids of the same creek: clear and muddy. Rain gives the world the muddy grid (<code>boids:set_grid/3</code>), and at the next step each fish sees less, and you see less of each fish.</p>
+    </div>
+    <div>
+      <h3>Cover is a field</h3>
+      <p>A startled fish follows a field of directions (<code>boids_field</code>) to the cover: the weeds, the log and the deep water. The pike waits in the weeds, and lunges at a minnow with the rule <code>pursue</code>: the birds come to the place. Each fish, the bait and you are each a <code>gen_boid</code> process.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/creek_pool/creek_pool.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+  var game = { rows: [], cell: 5, legend: {}, labels: [], x: null, depths: true, rod: null, bob: null };
+
+  // The colors of the real fish, from above (back, side, marks) and from
+  // the side (for the fish book).
+  var looks = {
+    minnow: { back: "#5b6a5c", side: "#c3ccc4", mark: "#39443c", belly: "#eef1ec", width: 0.27 },
+    bluegill: { back: "#4b6646", side: "#8fa266", mark: "#2f442c", belly: "#e8963a", ear: "#1d2638", width: 0.44 },
+    trout: { back: "#5c6b39", side: "#d98896", mark: "#1c1e16", belly: "#f1ece4", width: 0.23 },
+    pike: { back: "#475a2c", side: "#7d8e47", mark: "#e3dc9a", belly: "#f0eedc", width: 0.17 }
+  };
+  var fishNames = ["minnow", "bluegill", "trout", "pike"];
+
+  function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(r, 0.1), 0, 2 * Math.PI); }
+  function oval(ctx, x, y, rx, ry, a) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(rx, 0.1), Math.max(ry, 0.1), a || 0, 0, 2 * Math.PI); }
+  function seeded(n) { var x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+
+  // The color of water of a depth (feet), as numbers of red, green, blue.
+  function waterColor(depth, muddy) {
+    var t = Math.min(Math.max((depth - 1) / 4, 0), 1);
+    var shallow = muddy ? [176, 150, 104] : [126, 196, 196];
+    var deep = muddy ? [92, 72, 44] : [22, 70, 104];
+    return shallow.map(function (v, k) { return Math.round(v + (deep[k] - v) * t); });
+  }
+  function rgb(a, alpha) { return "rgba(" + a[0] + "," + a[1] + "," + a[2] + "," + (alpha === undefined ? 1 : alpha) + ")"; }
+
+  function charAt(i, r) { var row = game.rows[r]; return row ? row.charAt(i) : "B"; }
+  function water(ch) { return game.legend[ch]; }
+
+  // The places of the creek with one depth: a label for each one, at the
+  // cell nearest to its middle.
+  function regions() {
+    var rows = game.rows, seen = {}, labels = [];
+    for (var r = 0; r < rows.length; r++) {
+      for (var i = 0; i < rows[r].length; i++) {
+        var ch = charAt(i, r), key = i + "," + r;
+        if (seen[key] || !water(ch)) { continue; }
+        var cells = [], stack = [[i, r]];
+        seen[key] = true;
+        while (stack.length) {
+          var p = stack.pop();
+          cells.push(p);
+          [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+            var q = [p[0] + d[0], p[1] + d[1]], k = q[0] + "," + q[1];
+            if (!seen[k] && charAt(q[0], q[1]) === ch) { seen[k] = true; stack.push(q); }
+          });
+        }
+        var mx = 0, my = 0;
+        cells.forEach(function (p) { mx += p[0]; my += p[1]; });
+        mx /= cells.length; my /= cells.length;
+        var best = cells.reduce(function (a, b) { return Math.hypot(b[0] - mx, b[1] - my) < Math.hypot(a[0] - mx, a[1] - my) ? b : a; });
+        if (cells.length >= 3) { labels.push({ i: best[0], r: best[1], w: water(ch) }); }
+      }
+    }
+    return labels;
+  }
+
+  // The creek, painted one time in a canvas of its own: the water by its
+  // depth, the banks, the rocks and the log.
+  var painted = { key: "", canvas: null };
+  function creek(scale, c, rain) {
+    var key = scale + "|" + rain + "|" + c.grass + "|" + c.sand;
+    if (painted.key === key) { return painted.canvas; }
+    var rows = game.rows, cols = rows[0].length, cell = game.cell * scale;
+    var g = document.createElement("canvas");
+    g.width = Math.ceil(cols * cell);
+    g.height = Math.ceil(rows.length * cell);
+    var gx = g.getContext("2d");
+
+    // The water: one pixel for each cell, made larger with a smooth
+    // filter, so that the depths blend.
+    var small = document.createElement("canvas");
+    small.width = cols; small.height = rows.length;
+    var sx = small.getContext("2d");
+    for (var r = 0; r < rows.length; r++) {
+      for (var i = 0; i < cols; i++) {
+        var w = water(charAt(i, r));
+        // A bank or a rock: the color of the shallow water next to it.
+        var near = w || water(charAt(i, r + 1)) || water(charAt(i, r - 1)) || water(charAt(i + 1, r)) || water(charAt(i - 1, r)) || { depth: 1, muddy: false };
+        var shown = w || { depth: Math.min(near.depth, 1.5), muddy: near.muddy };
+        sx.fillStyle = rgb(waterColor(shown.depth, shown.muddy || rain));
+        sx.fillRect(i, r, 1, 1);
+      }
+    }
+    gx.imageSmoothingEnabled = true;
+    gx.imageSmoothingQuality = "high";
+    gx.drawImage(small, 0, 0, g.width, g.height);
+    if (rain) { gx.fillStyle = "rgba(120,100,70,0.28)"; gx.fillRect(0, 0, g.width, g.height); }
+
+    var bank = function (i, r) { return charAt(i, r) === "B"; };
+    // The banks: sand at the edge of the water, then the grass.
+    gx.fillStyle = c.sand;
+    rows.forEach(function (row, r) {
+      for (var i = 0; i < cols; i++) {
+        if (!bank(i, r)) { continue; }
+        gx.beginPath();
+        if (gx.roundRect) { gx.roundRect(i * cell - cell * 0.12, r * cell - cell * 0.12, cell * 1.24, cell * 1.24, cell * 0.3); } else { gx.rect(i * cell, r * cell, cell, cell); }
+        gx.fill();
+      }
+    });
+    gx.fillStyle = c.grass;
+    rows.forEach(function (row, r) {
+      for (var i = 0; i < cols; i++) {
+        if (!bank(i, r)) { continue; }
+        var edge = !bank(i, r + 1) || !bank(i, r - 1) || !bank(i + 1, r) || !bank(i - 1, r);
+        var inset = edge ? cell * 0.22 : -1;
+        gx.fillRect(i * cell + (bank(i - 1, r) ? -1 : inset), r * cell + (bank(i, r - 1) ? -1 : inset),
+          cell + 2 - (bank(i - 1, r) ? 0 : inset) - (bank(i + 1, r) ? 0 : inset), cell + 2 - (bank(i, r - 1) ? 0 : inset) - (bank(i, r + 1) ? 0 : inset));
+        // Tufts of grass.
+        for (var k = 0; k < 3; k++) {
+          var n = (r * cols + i) * 5 + k;
+          gx.fillStyle = k === 0 ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
+          circle(gx, i * cell + cell * (0.2 + 0.6 * seeded(n)), r * cell + cell * (0.2 + 0.6 * seeded(n + 0.5)), cell * (0.06 + 0.06 * seeded(n + 0.25)));
+          gx.fill();
+          gx.fillStyle = c.grass;
+        }
+      }
+    });
+
+    // The rocks: round stones that stand out of the water.
+    rows.forEach(function (row, r) {
+      for (var i = 0; i < cols; i++) {
+        if (charAt(i, r) !== "R" || (charAt(i - 1, r) === "R" && charAt(i, r - 1) === "R")) { continue; }
+        var wide = charAt(i + 1, r) === "R" ? 2 : 1, tall = charAt(i, r + 1) === "R" ? 2 : 1;
+        if (charAt(i - 1, r) === "R" || charAt(i, r - 1) === "R") { continue; }
+        var x = (i + wide / 2) * cell, y = (r + tall / 2) * cell, rx = wide * cell * 0.55, ry = tall * cell * 0.5;
+        gx.fillStyle = "rgba(0,0,0,0.25)";
+        oval(gx, x + cell * 0.12, y + cell * 0.16, rx, ry); gx.fill();
+        gx.fillStyle = "#8a8e88";
+        oval(gx, x, y, rx, ry); gx.fill();
+        gx.fillStyle = "rgba(255,255,255,0.22)";
+        oval(gx, x - rx * 0.25, y - ry * 0.3, rx * 0.5, ry * 0.35); gx.fill();
+      }
+    });
+
+    // The log: a fallen trunk over the water.
+    var logs = [];
+    rows.forEach(function (row, r) { for (var i = 0; i < cols; i++) { if (charAt(i, r) === "L") { logs.push([i, r]); } } });
+    if (logs.length) {
+      var a = logs[0], b = logs[logs.length - 1];
+      var x0 = a[0] * cell - cell * 0.6, x1 = (b[0] + 1) * cell + cell * 0.2, y0 = a[1] * cell - cell * 0.5, y1 = (b[1] + 1) * cell - cell * 0.35;
+      gx.lineCap = "round";
+      gx.strokeStyle = "rgba(0,0,0,0.3)";
+      gx.lineWidth = cell * 0.62;
+      gx.beginPath(); gx.moveTo(x0 + cell * 0.1, y0 + cell * 0.15); gx.lineTo(x1 + cell * 0.1, y1 + cell * 0.15); gx.stroke();
+      gx.strokeStyle = "#6e4a2c";
+      gx.lineWidth = cell * 0.56;
+      gx.beginPath(); gx.moveTo(x0, y0); gx.lineTo(x1, y1); gx.stroke();
+      gx.strokeStyle = "rgba(255,255,255,0.15)";
+      gx.lineWidth = cell * 0.12;
+      gx.beginPath(); gx.moveTo(x0, y0 - cell * 0.12); gx.lineTo(x1, y1 - cell * 0.12); gx.stroke();
+      gx.fillStyle = "#9b7650";
+      circle(gx, x1, y1, cell * 0.28); gx.fill();
+    }
+    painted.key = key;
+    painted.canvas = g;
+    return g;
+  }
+
+  // The creek and the marks of the water, under the fish.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    if (!game.rows.length) { return; }
+    var x = game.x, rain = !!(x && x.water === "rain"), cell = game.cell * scale;
+    game.bob = null;
+    ctx.drawImage(creek(scale, c, rain), 0, 0);
+
+    // The current: short streaks that move with the water, faster in the
+    // riffle.
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (var r = 0; r < game.rows.length; r++) {
+      for (var i = 0; i < game.rows[r].length; i++) {
+        var w = water(charAt(i, r));
+        if (!w || w.current < 1) { continue; }
+        for (var k = 0; k < 2; k++) {
+          var n = (r * 40 + i) * 3 + k;
+          var run = (now / 1000 * w.current * scale * 0.9 + seeded(n) * cell) % cell;
+          var sx = i * cell + run, sy = r * cell + cell * (0.25 + 0.5 * seeded(n + 0.3));
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + Math.min(w.current, 6) * scale * 0.35, sy);
+        }
+      }
+    }
+    ctx.stroke();
+
+    // The weeds: strands that wave in the current.
+    ctx.strokeStyle = "rgba(60,120,50,0.75)";
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    for (var rr = 0; rr < game.rows.length; rr++) {
+      for (var ii = 0; ii < game.rows[rr].length; ii++) {
+        if (game.rows[rr].charAt(ii) !== "w") { continue; }
+        for (var s = 0; s < 4; s++) {
+          var m = (rr * 40 + ii) * 4 + s;
+          var bx = ii * cell + cell * seeded(m), by = rr * cell + cell * seeded(m + 0.4);
+          var sway = Math.sin(now * 0.002 + m) * cell * 0.12;
+          ctx.moveTo(bx, by);
+          ctx.quadraticCurveTo(bx + cell * 0.25, by + sway, bx + cell * 0.5, by + sway * 1.6);
+        }
+      }
+    }
+    ctx.stroke();
+
+    // Rain: rings on the water.
+    if (rain) {
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1.2;
+      for (var d = 0; d < 26; d++) {
+        var life = ((now / 900) + seeded(d)) % 1, cycle = Math.floor((now / 900) + seeded(d));
+        var px = seeded(d * 7 + cycle) * 1600, py = (0.15 + 0.7 * seeded(d * 3 + cycle * 1.3)) * height * scale;
+        circle(ctx, px, py, 2 + life * 14); ctx.globalAlpha = 1 - life; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // The depths: a label in feet on each part of the creek, and how far
+    // the fish see you.
+    if (game.depths) {
+      ctx.font = "600 " + Math.round(1.25 * scale) + "px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      game.labels.forEach(function (one) {
+        var text = (one.w.depth % 1 ? one.w.depth.toFixed(1) : one.w.depth) + " ft";
+        view.upright((one.i + 0.5) * cell, (one.r + 0.5) * cell, function () {
+          var tw = ctx.measureText(text).width + scale;
+          ctx.fillStyle = "rgba(255,255,255,0.72)";
+          ctx.beginPath();
+          if (ctx.roundRect) { ctx.roundRect(-tw / 2, -scale * 0.95, tw, scale * 1.9, scale * 0.9); } else { ctx.rect(-tw / 2, -scale * 0.95, tw, scale * 1.9); }
+          ctx.fill();
+          ctx.fillStyle = "#1d2b33";
+          ctx.fillText(text, 0, 0);
+        });
+      });
+      if (x && x.angler) {
+        ctx.strokeStyle = c.warm;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 10]);
+        circle(ctx, x.angler[0] * scale, (height - x.angler[1]) * scale, x.range * scale);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  // A fish from above, in the colors of the real fish. The size of the
+  // boid tells how well you see it (0 to 10), and if it sees you (11),
+  // darts away (22) or has the bait (44).
+  function fish(kind) {
+    var look = looks[kind];
+    return function (ctx, boid, size, c, now, view) {
+      var flags = Math.floor(boid.size / 11), vis = (boid.size % 11) / 10;
+      var len = size * 1.25, wid = len * look.width * 2;
+      var wag = Math.sin(now * (flags & 2 ? 0.03 : 0.012) + boid.number) * 0.35;
+      if (flags & 4) { ctx.translate(Math.sin(now * 0.05) * 2, Math.cos(now * 0.07) * 2); }
+      ctx.globalAlpha = game.depths ? Math.max(0.55, 0.25 + 0.75 * vis) : 0.2 + 0.8 * vis;
+      ctx.rotate(-boid.angle);
+      // A shadow on the bottom.
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      oval(ctx, size * 0.25, size * 0.35, len, wid * 0.55); ctx.fill();
+      // The tail, then the body.
+      ctx.fillStyle = look.back;
+      ctx.save();
+      ctx.translate(-len * 0.85, 0);
+      ctx.rotate(wag);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-len * 0.45, wid * 0.55);
+      ctx.lineTo(-len * 0.35, 0);
+      ctx.lineTo(-len * 0.45, -wid * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      if (kind === "bluegill") {
+        // The orange fins at its sides.
+        ctx.fillStyle = look.belly;
+        oval(ctx, len * 0.15, wid * 0.55, len * 0.28, wid * 0.22, 0.5); ctx.fill();
+        oval(ctx, len * 0.15, -wid * 0.55, len * 0.28, wid * 0.22, -0.5); ctx.fill();
+      }
+      ctx.fillStyle = look.side;
+      oval(ctx, 0, 0, len, wid / 2); ctx.fill();
+      ctx.fillStyle = look.back;
+      oval(ctx, -len * 0.05, 0, len * 0.92, wid * 0.26); ctx.fill();
+      // The marks of each kind.
+      ctx.fillStyle = look.mark;
+      if (kind === "minnow") {
+        ctx.fillRect(-len * 0.7, -wid * 0.06, len * 1.3, wid * 0.12);
+      } else if (kind === "bluegill") {
+        for (var b = -2; b <= 2; b++) { ctx.fillRect(b * len * 0.26 - len * 0.04, -wid * 0.42, len * 0.09, wid * 0.84); }
+        ctx.fillStyle = look.ear;
+        oval(ctx, len * 0.55, wid * 0.3, len * 0.1, wid * 0.1); ctx.fill();
+        oval(ctx, len * 0.55, -wid * 0.3, len * 0.1, wid * 0.1); ctx.fill();
+      } else {
+        for (var s = 0; s < (kind === "pike" ? 14 : 12); s++) {
+          circle(ctx, (seeded(s + 1) * 1.6 - 0.9) * len, (seeded(s + 7) - 0.5) * wid * 0.8, len * (kind === "pike" ? 0.045 : 0.035));
+          ctx.fill();
+        }
+      }
+      if (kind === "pike") {
+        // The long flat snout.
+        ctx.fillStyle = look.back;
+        oval(ctx, len * 0.95, 0, len * 0.25, wid * 0.32); ctx.fill();
+      }
+      // The eyes.
+      ctx.fillStyle = "#11140f";
+      circle(ctx, len * 0.7, wid * 0.24, Math.max(1.2, len * 0.05)); ctx.fill();
+      circle(ctx, len * 0.7, -wid * 0.24, Math.max(1.2, len * 0.05)); ctx.fill();
+      // A fish that darts away leaves a wake.
+      if (flags & 2) {
+        ctx.strokeStyle = "rgba(255,255,255,0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-len * 1.3, wid * 0.4); ctx.lineTo(-len * 2.1, wid * 0.9);
+        ctx.moveTo(-len * 1.3, -wid * 0.4); ctx.lineTo(-len * 2.1, -wid * 0.9);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      // A fish that sees you: a mark over it.
+      if ((flags & 1) && !(flags & 2)) {
+        ctx.rotate(boid.angle);
+        view.upright(0, -len * 1.4, function () {
+          ctx.font = "700 " + Math.round(len * 1.1 + 6) + "px Inter, sans-serif";
+          ctx.textAlign = "center";
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "rgba(0,0,0,0.55)";
+          ctx.strokeText("!", 0, 0);
+          ctx.fillStyle = c.gold;
+          ctx.fillText("!", 0, 0);
+        });
+      }
+    };
+  }
+
+  // Rings on the water around a point.
+  function rings(ctx, x, y, r, count, now, alpha) {
+    ctx.strokeStyle = "rgba(255,255,255," + alpha + ")";
+    ctx.lineWidth = 1.5;
+    for (var k = 0; k < count; k++) {
+      var life = ((now / 1200) + k / count) % 1;
+      ctx.globalAlpha = 1 - life;
+      circle(ctx, x, y, r * (0.4 + life)); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The bobber with the worm under it. It shakes in a nibble, and goes
+  // under in a bite.
+  function bobber(ctx, boid, size, c, now) {
+    var phase = game.x ? game.x.phase : "drift";
+    var r = size * 1.1;
+    game.bob = [boid.x, boid.y];
+    if (phase === "bite") {
+      rings(ctx, 0, 0, r * 3, 3, now * 2, 0.8);
+      ctx.globalAlpha = 0.35;
+    } else if (phase === "nibble") {
+      ctx.translate(Math.sin(now * 0.04) * r * 0.25, Math.cos(now * 0.05) * r * 0.2);
+      rings(ctx, 0, 0, r * 2.2, 2, now * 1.5, 0.6);
+    } else {
+      rings(ctx, 0, 0, r * 2, 1, now, 0.4);
+    }
+    ctx.fillStyle = "#f4f2ea";
+    circle(ctx, 0, 0, r); ctx.fill();
+    ctx.fillStyle = "#d8402f";
+    ctx.beginPath(); ctx.arc(0, 0, r, Math.PI, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.4)";
+    ctx.lineWidth = 1;
+    circle(ctx, 0, 0, r); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // A fly on the water.
+  function fly(ctx, boid, size, c, now) {
+    var phase = game.x ? game.x.phase : "drift";
+    game.bob = [boid.x, boid.y];
+    if (phase === "bite") { rings(ctx, 0, 0, size * 3, 3, now * 2, 0.8); return; }
+    rings(ctx, 0, 0, size * 1.8, 1, now, 0.35);
+    ctx.fillStyle = "#8a5a2b";
+    oval(ctx, 0, 0, size * 0.75, size * 0.28); ctx.fill();
+    ctx.fillStyle = "rgba(245,245,235,0.9)";
+    oval(ctx, -size * 0.1, size * 0.45, size * 0.55, size * 0.25, 0.5); ctx.fill();
+    oval(ctx, -size * 0.1, -size * 0.45, size * 0.55, size * 0.25, -0.5); ctx.fill();
+  }
+
+  // A spinner: a silver blade that turns as it swims back.
+  function spinner(ctx, boid, size, c, now) {
+    var phase = game.x ? game.x.phase : "drift";
+    game.bob = [boid.x, boid.y];
+    if (phase === "bite") { rings(ctx, 0, 0, size * 3, 3, now * 2, 0.8); }
+    var turn = Math.cos(now * 0.03);
+    ctx.fillStyle = "#d9dde2";
+    oval(ctx, 0, 0, size * Math.max(Math.abs(turn), 0.15), size * 0.6); ctx.fill();
+    ctx.fillStyle = turn > 0 ? "rgba(255,255,255,0.9)" : "rgba(120,130,140,0.9)";
+    oval(ctx, size * 0.1 * turn, -size * 0.1, size * 0.35 * Math.abs(turn), size * 0.25); ctx.fill();
+    ctx.fillStyle = "#c0392b";
+    circle(ctx, -size * 0.9, 0, size * 0.25); ctx.fill();
+  }
+
+  // You on the bank, from above: a hat, the shoulders and the rod.
+  function angler(ctx, boid, size, c, now) {
+    var x = game.x;
+    var to = game.bob ? Math.atan2(game.bob[1] - boid.y, game.bob[0] - boid.x) : Math.PI / 2;
+    // The scene draws the bait before you or after you: the direction of
+    // the bait is from the moment of the server too.
+    if (x && x.bobber && x.angler) { to = Math.atan2(-(x.bobber[1] - x.angler[1]), x.bobber[0] - x.angler[0]); }
+    var step = x && x.moving ? Math.sin(now * 0.02) * size * 0.18 : 0;
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    oval(ctx, size * 0.2, size * 0.3, size * 0.95, size * 0.8); ctx.fill();
+    ctx.rotate(to);
+    // The legs, then the body, the arm and the hat.
+    ctx.fillStyle = "#3d4f6b";
+    oval(ctx, -size * 0.35, size * 0.32 + step, size * 0.35, size * 0.18); ctx.fill();
+    oval(ctx, -size * 0.35, -size * 0.32 - step, size * 0.35, size * 0.18); ctx.fill();
+    ctx.fillStyle = c.warm;
+    oval(ctx, 0, 0, size * 0.42, size * 0.8); ctx.fill();
+    ctx.fillStyle = "#e8b48a";
+    circle(ctx, size * 0.5, size * 0.4, size * 0.16); ctx.fill();
+    // The rod, from the hand.
+    var rod = size * 2.6;
+    ctx.strokeStyle = "#3a2a1a";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(size * 0.5, size * 0.4); ctx.lineTo(size * 0.5 + rod, size * 0.15); ctx.stroke();
+    ctx.fillStyle = c.gold;
+    circle(ctx, 0, 0, size * 0.5); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,0.15)";
+    circle(ctx, 0, 0, size * 0.28); ctx.fill();
+    var cos = Math.cos(to), sin = Math.sin(to);
+    var tx = size * 0.5 + rod, ty = size * 0.15;
+    game.rod = [boid.x + tx * cos - ty * sin, boid.y + tx * sin + ty * cos];
+  }
+
+  // Over the fish: the line, and the signs on the water.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    var x = game.x;
+    if (!x) { return; }
+    var bob = game.bob || (x.bobber && [x.bobber[0] * scale, (height - x.bobber[1]) * scale]);
+    if (bob && game.rod) {
+      var tight = x.phase === "bite" || x.phase === "nibble";
+      ctx.strokeStyle = "rgba(250,250,245,0.8)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(game.rod[0], game.rod[1]);
+      var mx = (game.rod[0] + bob[0]) / 2, my = (game.rod[1] + bob[1]) / 2 + (tight ? 0 : 30);
+      ctx.quadraticCurveTo(mx, my, bob[0], bob[1]);
+      ctx.stroke();
+    }
+    x.events.forEach(function (one) {
+      var px = one[1] * scale, py = (height - one[2]) * scale, age = one[3];
+      if (one[0] === "splash") {
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 2;
+        for (var k = 0; k < 3; k++) {
+          var r = (age * 40 + k * 10) * scale / 10;
+          ctx.globalAlpha = Math.max(0, 1 - age);
+          circle(ctx, px, py, r); ctx.stroke();
+        }
+      } else if (one[0] === "swirl") {
+        ctx.strokeStyle = "rgba(255,255,255,0.8)";
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = Math.max(0, 1 - age / 1.5);
+        ctx.beginPath();
+        for (var t = 0; t < 14; t++) {
+          var a = t * 0.6 + age * 6, rr = (0.4 + t * 0.12) * scale;
+          ctx.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr);
+        }
+        ctx.stroke();
+      } else if (one[0] === "birds") {
+        ctx.strokeStyle = "#20242a";
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = Math.max(0, Math.min(1, (5 - age) / 1.5));
+        for (var b = 0; b < 3; b++) {
+          var ang = now * 0.0015 + b * 2.1, dist = (3 + b) * scale;
+          var bx = px + Math.cos(ang) * dist, by = py + Math.sin(ang) * dist * 0.6 - 2 * scale;
+          var flap = Math.sin(now * 0.02 + b) * 0.4 * scale;
+          ctx.beginPath();
+          ctx.moveTo(bx - scale, by - flap);
+          ctx.quadraticCurveTo(bx - scale * 0.4, by - scale * 0.5, bx, by);
+          ctx.quadraticCurveTo(bx + scale * 0.4, by - scale * 0.5, bx + scale, by - flap);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // A fish from the side, for the fish book.
+  function side(canvas, kind) {
+    var ctx = canvas.getContext("2d"), w = canvas.width, h = canvas.height, look = looks[kind];
+    ctx.clearRect(0, 0, w, h);
+    var deep = { minnow: 0.2, bluegill: 0.42, trout: 0.24, pike: 0.17 }[kind];
+    var x0 = w * 0.1, x1 = w * 0.8, cy = h * 0.5, top = cy - h * deep * 1.05, low = cy + h * deep * 0.95;
+    if (kind === "pike") { x0 = w * 0.04; x1 = w * 0.84; }
+    // The tail.
+    ctx.fillStyle = look.back;
+    ctx.beginPath();
+    ctx.moveTo(x0 + w * 0.05, cy);
+    ctx.lineTo(x0 - w * 0.06, cy - h * 0.28);
+    ctx.lineTo(x0 - w * 0.01, cy);
+    ctx.lineTo(x0 - w * 0.06, cy + h * 0.28);
+    ctx.closePath();
+    ctx.fill();
+    // The fins on the back.
+    ctx.beginPath();
+    if (kind === "pike") {
+      ctx.moveTo(x0 + w * 0.08, top + h * 0.04); ctx.lineTo(x0 + w * 0.13, top - h * 0.12); ctx.lineTo(x0 + w * 0.2, top + h * 0.02);
+    } else {
+      ctx.moveTo(x0 + w * 0.2, top + h * 0.02); ctx.lineTo(x0 + w * 0.32, top - h * 0.14); ctx.lineTo(x0 + w * 0.5, top - h * 0.02);
+    }
+    ctx.fill();
+    // The body: the side color, the back over it, the belly under it.
+    function body() {
+      ctx.beginPath();
+      ctx.moveTo(x0, cy);
+      ctx.bezierCurveTo(x0 + w * 0.2, top, x1 - w * 0.15, top, x1, cy - h * 0.02);
+      ctx.bezierCurveTo(x1 - w * 0.12, low, x0 + w * 0.2, low, x0, cy);
+      ctx.closePath();
+    }
+    body();
+    ctx.fillStyle = look.side;
+    ctx.fill();
+    ctx.save();
+    body();
+    ctx.clip();
+    ctx.fillStyle = look.back;
+    ctx.fillRect(0, 0, w, cy - h * deep * 0.25);
+    ctx.fillStyle = look.belly;
+    ctx.fillRect(0, cy + h * deep * 0.45, w, h);
+    ctx.fillStyle = look.mark;
+    if (kind === "minnow") {
+      ctx.fillRect(x0, cy - h * 0.03, x1 - x0, h * 0.06);
+    } else if (kind === "bluegill") {
+      for (var b = 0; b < 6; b++) { ctx.globalAlpha = 0.55; ctx.fillRect(x0 + w * (0.12 + b * 0.1), 0, w * 0.035, h); }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#6f8fb0";
+      ctx.fillRect(x1 - w * 0.2, cy + h * 0.02, w * 0.12, h * 0.025);
+    } else if (kind === "trout") {
+      ctx.fillStyle = look.side;
+      ctx.fillRect(0, cy - h * 0.06, w, h * 0.12);
+      ctx.fillStyle = look.mark;
+      for (var s = 0; s < 26; s++) { circle(ctx, x0 + (x1 - x0) * seeded(s + 3), top + (cy - top) * 1.1 * seeded(s + 9), h * 0.018); ctx.fill(); }
+    } else {
+      for (var p = 0; p < 22; p++) { oval(ctx, x0 + (x1 - x0) * (0.08 + 0.85 * seeded(p + 2)), cy + (seeded(p + 5) - 0.6) * h * 0.24, w * 0.016, h * 0.03); ctx.fill(); }
+    }
+    ctx.restore();
+    if (kind === "bluegill") {
+      ctx.fillStyle = look.ear;
+      oval(ctx, x1 - w * 0.17, cy - h * 0.04, w * 0.035, h * 0.06); ctx.fill();
+    }
+    if (kind === "pike") {
+      // The flat snout of the pike.
+      ctx.fillStyle = look.back;
+      ctx.beginPath(); ctx.moveTo(x1 - w * 0.02, cy - h * 0.08); ctx.lineTo(x1 + w * 0.12, cy - h * 0.02); ctx.lineTo(x1 - w * 0.02, cy + h * 0.04); ctx.fill();
+    }
+    // The eye.
+    ctx.fillStyle = "#f4eee0";
+    circle(ctx, x1 - w * (kind === "pike" ? 0.02 : 0.07), cy - h * 0.06, h * 0.05); ctx.fill();
+    ctx.fillStyle = "#121410";
+    circle(ctx, x1 - w * (kind === "pike" ? 0.02 : 0.07), cy - h * 0.06, h * 0.028); ctx.fill();
+  }
+
+  // The colors of the water for each depth, and muddy water.
+  function depthKey() {
+    var canvas = el("deep"), ctx = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+    var marks = [1, 2, 3, 4, 5];
+    ctx.clearRect(0, 0, w, h);
+    var grad = ctx.createLinearGradient(20, 0, w * 0.68, 0);
+    marks.forEach(function (d) { grad.addColorStop((d - 1) / 4, rgb(waterColor(d, false))); });
+    ctx.fillStyle = grad;
+    ctx.fillRect(20, 20, w * 0.68 - 20, 60);
+    var mud = ctx.createLinearGradient(w * 0.74, 0, w - 20, 0);
+    mud.addColorStop(0, rgb(waterColor(1, true)));
+    mud.addColorStop(1, rgb(waterColor(5, true)));
+    ctx.fillStyle = mud;
+    ctx.fillRect(w * 0.74, 20, w * 0.26 - 20, 60);
+    ctx.fillStyle = getComputedStyle(document.body).color;
+    ctx.font = "500 26px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    marks.forEach(function (d) { ctx.fillText(d + (d === 1 ? " foot" : " feet"), 20 + (w * 0.68 - 40) * (d - 1) / 4 + (d === 1 ? 30 : d === 5 ? -30 : 0), 92); });
+    ctx.fillText("Muddy", w * 0.87, 92);
+  }
+
+  function count(kind, n) {
+    var where = document.querySelector('[data-count="' + kind + '"]');
+    var text = n ? "caught " + n : "not caught yet";
+    if (where.textContent !== text) { where.textContent = text; }
+  }
+
+  var shown = { bait: "", water: "", phase: "" };
+  function show(x) {
+    game.x = x;
+    if (x.phase !== shown.phase) { shown.phase = x.phase; el("panel").setAttribute("data-state", x.phase); }
+    if (el("message").textContent !== x.message) { el("message").textContent = x.message; }
+    if (x.bait !== shown.bait) {
+      shown.bait = x.bait;
+      document.querySelectorAll("[data-bait]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-bait") === x.bait ? "true" : "false"); });
+    }
+    if (x.water !== shown.water) {
+      shown.water = x.water;
+      document.querySelectorAll("[data-water]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-water") === x.water ? "true" : "false"); });
+    }
+    fishNames.forEach(function (kind) { count(kind, x.book[kind]); });
+  }
+
+  var scene = Boids.scene({
+    name: "creek-pool", message: el("message"),
+    keys: { into: el("keys"), pad: true, actions: [{ label: "Reel", send: { reel: true }, codes: ["Space"] }], mirror: [{ button: el("again"), end: false }] },
+    canvas: el("field"), beneath: beneath, above: above, readings: el("readings"), source: el("source"),
+    shapes: { minnow: fish("minnow"), bluegill: fish("bluegill"), trout: fish("trout"), pike: fish("pike"), bobber: bobber, fly: fly, spinner: spinner, angler: angler },
+    onStart: function (header) {
+      game.rows = header.rows;
+      game.cell = header.cell;
+      game.legend = {};
+      header.legend.forEach(function (one) { game.legend[one[0]] = { place: one[1], depth: one[2], current: one[3], muddy: one[4] }; });
+      game.labels = regions();
+      painted.key = "";
+    },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("depths"), function () { game.depths = !game.depths; return !game.depths; }, ["Hide the depths", "Show the depths"]);
+  el("again").addEventListener("click", function () { scene.send({ reset: true }); });
+  document.querySelectorAll("[data-bait]").forEach(function (b) { b.addEventListener("click", function () { scene.send({ bait: b.getAttribute("data-bait") }); }); });
+  document.querySelectorAll("[data-water]").forEach(function (b) { b.addEventListener("click", function () { scene.send({ water: b.getAttribute("data-water") }); }); });
+
+  // A tap on the field: cast to the water, walk on the bank, or set the
+  // hook in a bite.
+  el("field").addEventListener("pointerdown", function (event) {
+    var point = scene.toWorld(event);
+    if (point) { scene.send({ tap: point }); }
+  });
+
+  document.querySelectorAll("[data-fish]").forEach(function (canvas) { side(canvas, canvas.getAttribute("data-fish")); });
+  depthKey();
+</script>
+</body>
+</html>
