@@ -401,9 +401,11 @@ loads as before.
 - A fork can use the gestures and the motion of `sense.js` (the key `sense`): `Tick` has the
   values and the events of the inputs, and `Seen` has the values. The server checks each
   message of the page: only the inputs of the fork, numbers in their ranges, points in the
-  box, and 16 events at most. The playground draws grids of squares and of hexagons, with a
-  shade for the costs of the cells, and the new grids after a step changes them. The shapes
-  of the games are in `examples/priv/assets/shapes.js`, for their pages and their forks.
+  box, and 16 events at most. On a phone, the field of such a fork shows no keys, as the page
+  of its game (`scene.showKeys(true, false)`). The playground draws grids of squares and of
+  hexagons, with a shade for the costs of the cells, and the new grids after a step changes
+  them. The shapes of the games are in `examples/priv/assets/shapes.js`, for their pages and
+  their forks.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
