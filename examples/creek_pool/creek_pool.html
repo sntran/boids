@@ -150,7 +150,9 @@
         cells.forEach(function (p) { mx += p[0]; my += p[1]; });
         mx /= cells.length; my /= cells.length;
         var best = cells.reduce(function (a, b) { return Math.hypot(b[0] - mx, b[1] - my) < Math.hypot(a[0] - mx, a[1] - my) ? b : a; });
-        if (cells.length >= 3) { labels.push({ i: best[0], r: best[1], w: water(ch) }); }
+        // A small place has no label: a trout holds there, and the label would
+        // hide it. Its color tells its depth.
+        if (cells.length >= 4) { labels.push({ i: best[0], r: best[1], w: water(ch) }); }
       }
     }
     return labels;
