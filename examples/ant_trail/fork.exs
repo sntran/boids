@@ -329,13 +329,13 @@ end
 # Show: four times in a second, the readings, the message and the marks
 # for the page.
 readings = fn g ->
-  data = for a <- g.ants, do: a.data
-  trips = for d <- data, d.trips > 0, do: d.trip
+  data = for a <- g.ants, do: Map.get(a, :data)
+  trips = for d <- data, Map.get(d, :trips) > 0, do: Map.get(d, :trip)
 
   [
     {"Ants", length(g.ants)},
-    {"With food", Enum.count(data, &(&1.mode == :carry))},
-    {"Home", Enum.sum(for d <- data, do: d.trips)},
+    {"With food", Enum.count(data, &(Map.get(&1, :mode) == :carry))},
+    {"Home", Enum.sum(for d <- data, do: Map.get(d, :trips))},
     {"Food left", Enum.sum(for {_, _, n} <- Map.values(g.piles), do: n)},
     {"Trip", if(trips == [], do: "-", else: "#{round(Enum.sum(trips) / length(trips))} units")}
   ]
