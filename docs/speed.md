@@ -33,6 +33,10 @@ obstacle.
   steps in a second.
 - One step of one boid takes about 20 µs of calculation. A real step
   also has the cost of a timer and of a process that starts to run.
+- A boid with a grid (the option `walkable`) also looks for a wall
+  between it and each neighbor in its angle: about 0.2 µs for a neighbor
+  in its cell, and 0.5 µs for a neighbor 3 cells away (see
+  [The sight](walls.md#the-sight)).
 - A boid process holds about 3 KB between two steps, and its row in the
   tables is about 1 KB.
 - With too many boids for the processors, the boids make fewer steps in

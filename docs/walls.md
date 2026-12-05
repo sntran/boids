@@ -118,7 +118,14 @@ ok = boids:set_grid(World, land, Land),
   `boids:join/2`) obey the walls. `boids_boid:perceive/3` takes the
   grid in its argument `Seen`, and `boids_boid:perceive/2` has no grid.
 - **The cost** is one line through the grid (`boids_grid:clear/4`) for
-  each neighbor in the angle of the boid.
+  each neighbor in the angle of the boid: about 0.2 µs for a neighbor in
+  the cell of the boid, 0.5 µs for a neighbor up to 3 cells away, and
+  0.7 µs up to 10 cells (the mean of 1,000 lines in a grid of rooms).
+  In a world of 1,000 boids among rooms, each with the rules of a flock
+  and about 14 neighbors, a step of all the boids (`boids:step/2`) took
+  15.4 ms in place of 13.4 ms with no sight (the median of 5 runs): about
+  15 % more. A boid of Hedge Run and a tank of Hill Fort do 15 % to 25 %
+  more work in a second.
 
 ### Water and windows
 
