@@ -40,11 +40,25 @@
 //   (`{keys: ["left", "run"]}`). An action is `{label, key, codes}` (a
 //   key that the person holds) or `{label, send, codes}` (a message at
 //   each press). `codes` are the codes of the keys of a keyboard. `side:
-//   "left"` puts an action at the left corner. `mirror` is a list of
-//   buttons of the page: while a button shows in the page, a copy of it
-//   shows on the field of a phone.
+//   "left"` puts an action at the left corner. `phone: false` gives an
+//   action no key on the field of a phone (the keys of a second player),
+//   and `player: 2` tells the controllers that it is for the second
+//   player. `mirror` is a list of buttons of the page: while a button
+//   shows in the page, a copy of it shows on the field of a phone.
+//   The controllers of `gamepad.js` (next to this file) give these keys:
+//   the scene loads that file, and gives it `scene.keys` (the option)
+//   and `scene.hold(id, down)` (a key of the pad, "pad-up", or of an
+//   action). `scene.showKeys(false)` hides the keys and stops them, and
+//   `scene.label(id, text)` gives the key of an action a new label.
 // - `scene.direction("left")` gives the direction of the world for a
 //   direction of the screen.
+// - `sense`: the gestures and the motion of the person, for a game that
+//   uses them (`sense.js` next to this file, and examples/README.md,
+//   "Gestures and motion"). The scene loads that file, and its values
+//   are in `scene.sense`:
+//       sense: {use: {tilt: "move the paddle"}, on: {...}, send: function (sense) { ... }}
+// - `scene.onMoment(function (moment) { ... })` gets each moment of the
+//   scene after the scene takes it.
 // - The readings are in a bar at the top of the field.
 // - `message`: the element of the page with the message of the game (or
 //   a list of elements: the first one that shows and has a text). On a
@@ -55,6 +69,12 @@
 //   button of `mirror` shows (`{button, end: false}` for a button that is
 //   not for the end), or while the function `stay` gives true:
 //       message: {from: element, stay: function () { return over; }}
+//
+// The socket goes to the site of the page. The option `server` (an
+// origin such as "wss://example.com", or a function that gives it or
+// null) sends it to another site: a page of GitHub Pages joins a world
+// that the visitors of the site on Workers share. `onClose(event,
+// opened)` tells the page that its socket closed, and if it was open.
 //
 // On a phone in landscape (a screen of 500 px high or less), the field
 // fills the height of the screen, with the keys at its two sides.
@@ -68,6 +88,9 @@
 // as pairs of numbers.
 (function () {
   "use strict";
+  // The address of this file: the controllers (gamepad.js) and the
+  // gestures and the motion (sense.js) are next to it.
+  var here = document.currentScript ? document.currentScript.src : "";
 
   function media(query) { return window.matchMedia ? window.matchMedia(query) : { matches: false }; }
   // A phone in portrait, and a phone in landscape.
@@ -271,6 +294,7 @@
     // --- The keys of a game --------------------------------------------
 
     var down = {};      // the keys that are down: "pad-up" for an arrow, or the name of a key
+    var keysOn = true;  // the keys work and show (showKeys)
     var buttons = {};
     var all = [];       // the keys in the order of the page
     var corners = { left: [], right: [] };
@@ -289,7 +313,7 @@
     }
 
     function setKey(id, on) {
-      if (!id || !!down[id] === on) { return; }
+      if (!id || !!down[id] === on || (on && !keysOn)) { return; }
       if (on) { down[id] = true; } else { delete down[id]; }
       if (buttons[id]) { buttons[id].classList.toggle("down", on); }
       sendKeys();
@@ -340,7 +364,7 @@
         }
         (action.codes || []).forEach(function (code) { codes[code] = action.key ? { hold: action.key } : { send: action.send }; });
         all.push(element);
-        corners[action.side === "left" ? "left" : "right"].push(element);
+        if (action.phone !== false) { corners[action.side === "left" ? "left" : "right"].push(element); }
       });
       // A copy of a button of the page: the button, or `{button, when}`
       // with a function that tells when the copy shows.
@@ -355,7 +379,7 @@
 
       window.addEventListener("keydown", function (event) {
         var code = codes[event.code];
-        if (!code || event.target.closest("textarea, input, select")) { return; }
+        if (!code || !keysOn || event.target.closest("textarea, input, select")) { return; }
         event.preventDefault();
         if (code.hold) { setKey(code.hold, true); } else if (!event.repeat) { send(code.send); }
       });
@@ -439,6 +463,7 @@
       fit();
     }, 250);
 
+    if (options.keys || options.sense) { pads(); }
     if (options.keys) { makeKeys(options.keys); }
     [portrait, landscape].forEach(function (query) {
       if (query.addEventListener) { query.addEventListener("change", layout); } else if (query.addListener) { query.addListener(layout); }
@@ -459,6 +484,7 @@
       }
       if (moment.x && options.onMore) { options.onMore(moment.x); }
       (moment.r || []).forEach(function (pair) { reading(pair[0], pair[1]); });
+      watchers.forEach(function (watcher) { watcher(moment); });
     }
 
     // The position between two moments. A boid that went across a side of
@@ -981,6 +1007,9 @@
       return false;
     }
 
+    // The functions that get each moment (scene.onMoment).
+    var watchers = [];
+
     // The life of the socket. The page has a socket, and so a scene on the
     // server, only while the visitor sees the page. When the visitor leaves
     // the page or hides it, the page sends "bye" and closes its socket: the
@@ -1006,11 +1035,16 @@
       clearTimeout(timer);
       if (away || socket) { return; }
       var scheme = location.protocol === "https:" ? "wss://" : "ws://";
+      // The socket goes to the site of the page, or to the origin of
+      // `server` (a world that the visitors of two sites share).
+      var server = typeof options.server === "function" ? options.server() : options.server;
+      var opened = false;
       note("Connecting");
-      var ws = socket = new WebSocket(scheme + location.host + "/ws/" + options.name);
+      var ws = socket = new WebSocket((server || scheme + location.host) + "/ws/" + options.name);
       ws.onopen = function () {
         // The visitor left the page while the socket connected.
         if (ws !== socket) { bye(ws); return; }
+        opened = true;
         tries = 0;
         tell("");
         note("Connected");
@@ -1038,9 +1072,10 @@
           if (options.onError) { options.onError(message.error); }
         }
       };
-      ws.onclose = function () {
+      ws.onclose = function (event) {
         if (ws !== socket) { return; }
         socket = null;
+        if (options.onClose) { options.onClose(event, opened); }
         // Try again 3 times, then each 10 seconds while the page shows.
         if (tries < 3) { tries++; note("Connecting again"); later(1500 * tries); } else {
           note("No connection");
@@ -1095,19 +1130,56 @@
       toWorld: toWorld,
       direction: direction,
       where: where,
-      // The view now, for the checks of the site: the turn, and the pixels
-      // of the screen for one unit of the world.
+      keys: options.keys || null,
+      hold: setKey,
+      onMoment: function (watcher) { watchers.push(watcher); },
+      // The values of the gestures and the motion (sense.js). They have
+      // their defaults at once, and sense.js changes them when it runs.
+      sense: options.sense ? {
+        ready: false, motion: "wait", device: "computer", tilt: { x: 0, y: 0 }, heading: 0, aim: null, face: "up", spin: 0, pointer: null,
+        sticks: { left: { x: 0, y: 0, down: false }, right: { x: 0, y: 0, down: false } }
+      } : null,
+      // The keys work and show, or not: the playground has keys only for
+      // a fork of a game.
+      showKeys: function (on) {
+        keysOn = !!on;
+        thumbs.hidden = !keysOn;
+        if (!keysOn) { Object.keys(down).forEach(function (id) { setKey(id, false); }); }
+      },
+      // A new label for the key of an action.
+      label: function (id, text) { if (buttons[id]) { buttons[id].textContent = text; } },
+      // The view now: the turn, the pixels of the screen for one unit of
+      // the world, and the box of the world (null before the start).
       view: function () {
         var rect = canvas.getBoundingClientRect();
-        return { turn: turn, crop: !!crop, phone: onField, boost: boost, unit: rect.width / canvas.width * W / (run ? run.box[0] : 160) };
+        return { turn: turn, crop: !!crop, phone: onField, boost: boost, unit: rect.width / canvas.width * W / (run ? run.box[0] : 160), box: run ? run.box : null };
       }
     };
     scenes.push(self);
+    if (options.sense) { load("sense.js", function () { window.BoidsSense.attach(self, canvas, options.sense); }); }
     return self;
   }
 
   // The scenes of the page.
   var scenes = [];
+
+  // A file next to this file, one time for the page. `then` runs when the
+  // file is loaded.
+  var files = {};
+  function load(file, then) {
+    if (!here) { return; }
+    if (!files[file]) {
+      var waiting = files[file] = [];
+      var script = document.createElement("script");
+      script.src = here.replace(/scene\.js(\?.*)?$/, file);
+      script.onload = function () { files[file] = true; waiting.forEach(function (one) { one(); }); };
+      document.head.appendChild(script);
+    }
+    if (then) { if (files[file] === true) { then(); } else { files[file].push(then); } }
+  }
+
+  // The controllers of the games (gamepad.js).
+  function pads() { load("gamepad.js"); }
 
   // A button that changes a state of the scene.
   function toggle(button, change, labels) {

@@ -341,7 +341,9 @@ async function check(browser, route, name) {
     return found;
   };
   const docs = await links("/docs", "/docs/");
-  const games = (await links("/examples", "/examples/")).filter((route) => route !== "/examples/playground");
+  // The playground, and the link of a card to the fork of a game in the
+  // playground, are not games.
+  const games = (await links("/examples", "/examples/")).filter((route) => !route.startsWith("/examples/playground"));
 
   const routes = [["/", "home"], ["/docs", "docs"]]
     .concat(docs.map((route) => [route, "docs-" + route.replace("/docs/", "")]))

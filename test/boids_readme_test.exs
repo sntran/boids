@@ -305,7 +305,10 @@ defmodule BoidsReadmeTest do
     rules = [{:flow, 1.0, %{field: {:named, :exit}}}, {:separation, 1.5, %{radius: 0.7}}]
     {:ok, people} = :boids.populate(world, 30, %{area: {{2, 2}, {15, 28}}, rules: rules})
     place = fn id -> elem(:boids.lookup(world, id), 1).pos end
-    assert Enum.all?(people, fn id -> elem(place.(id), 0) < 15 end)
+    # The people start at the left of the wall (x = 20). Each boid moves on
+    # its own clock from its start, so on a slow computer a person that
+    # starts near the edge of the area (x = 15) can be past it already.
+    assert Enum.all?(people, fn id -> elem(place.(id), 0) < 20 end)
     # The people go around the wall, through the door.
     assert eventually(fn -> Enum.any?(people, fn id -> elem(place.(id), 0) > 21 end) end, 500)
     assert Enum.all?(people, fn id -> :boids_grid.walkable(land, place.(id)) end)

@@ -22,8 +22,10 @@ defmodule BoidsExamples.Application do
            {"/docs/:page", BoidsExamples.Docs, :page},
            # The examples: the list of the games, the playground, and a game.
            {"/examples", BoidsExamples.Showcase, :index},
-           {"/examples/playground", BoidsExamples.Page, "playground.html"},
+           {"/examples/playground", BoidsExamples.Showcase, :playground},
            {"/examples/:game", BoidsExamples.Showcase, []},
+           # The scripts of the fork of a game (BoidsExamples.Fork), as JSON.
+           {"/examples/:game/fork", BoidsExamples.Showcase, :fork},
            # The addresses of the versions of the site before.
            {"/showcases", BoidsExamples.Showcase, {:moved, "/examples"}},
            {"/showcases/:game", BoidsExamples.Showcase, {:moved, "/examples/:game"}},

@@ -182,7 +182,7 @@ rings(Value) -> ceil(Value / ?HALF_SQRT3).
 %%
 %% The reason: think that this is false, and take the cell X with the
 %% least value on all the grid for which it is false. A cell gets its
-%% value from a triangle (tri/3) or an unfolded triangle (unfold/3): from
+%% value from a triangle (tri/3) or an unfolded triangle (unfold/4): from
 %% one or two cells with smaller values, a neighbor or a cell across a
 %% corner. These cells are in the inner part, with their values of all
 %% the grid, and they are at 2 columns and 2 rows or less from X. So X is
@@ -516,7 +516,8 @@ start(Ix, {Value, _To}, Buckets, Values) ->
 %% and the blocked neighbor). The unfolded triangle is in the open
 %% hexagons: the line from the cell to D is the edge between N and the
 %% blocked neighbor. So a front along a wall goes at each angle, also
-%% beside a zigzag of hexagons. When the two neighbors are blocked, the
+%% beside a zigzag of hexagons. Its cost is the larger of the costs of
+%% the cell and of N (unfold/4). When the two neighbors are blocked, the
 %% triangle has no value.
 %%
 %% The order of the cells. A cell that the march takes gives a value to
@@ -596,7 +597,7 @@ relax([Ix | Cells], Key, Buckets0, Values, Costs, Width, P) ->
                         O5 = open(Value, N4, V4, C4, V3, V5, O4, Values),
                         open(Value, N5, V5, C5, V4, V0, O5, Values);
                     true ->
-                        walled(Ix, Value, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0, C1, C2, C3, C4, C5}, Buckets0, Values, Costs)
+                        walled(Ix, Value, element(Ix, Costs), Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0, C1, C2, C3, C4, C5}, Buckets0, Values, Costs)
                 end,
             relax(Cells, Key, Buckets, Values, Costs, Width, P);
         _Smaller ->
@@ -617,15 +618,15 @@ open(From, Ix, Old, Cost, Left, Right, Buckets, Values) ->
 %% The same with a blocked neighbor: the triangles of the neighbors, and the
 %% cells across a corner whose triangles unfold to the cell. Ns, Vs and Cs
 %% are the indexes, the values and the costs of the 6 neighbors.
-walled(Ix, Value, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0, C1, C2, C3, C4, C5}, Buckets0, Values, Costs) ->
-    %% Each neighbor: its triangles with the cell and the neighbors before
-    %% and after it.
-    B1 = update(Value, N0, V0, C0, C5, V5, V4, C1, V1, V2, Buckets0, Values),
-    B2 = update(Value, N1, V1, C1, C0, V0, V5, C2, V2, V3, B1, Values),
-    B3 = update(Value, N2, V2, C2, C1, V1, V0, C3, V3, V4, B2, Values),
-    B4 = update(Value, N3, V3, C3, C2, V2, V1, C4, V4, V5, B3, Values),
-    B5 = update(Value, N4, V4, C4, C3, V3, V2, C5, V5, V0, B4, Values),
-    B6 = update(Value, N5, V5, C5, C4, V4, V3, C0, V0, V1, B5, Values),
+walled(Ix, Value, Own, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0, C1, C2, C3, C4, C5}, Buckets0, Values, Costs) ->
+    %% Each neighbor: its triangles with the cell (the cost Own) and the
+    %% neighbors before and after it.
+    B1 = update({Value, Own}, N0, V0, C0, C5, V5, V4, C1, V1, V2, Buckets0, Values),
+    B2 = update({Value, Own}, N1, V1, C1, C0, V0, V5, C2, V2, V3, B1, Values),
+    B3 = update({Value, Own}, N2, V2, C2, C1, V1, V0, C3, V3, V4, B2, Values),
+    B4 = update({Value, Own}, N3, V3, C3, C2, V2, V1, C4, V4, V5, B3, Values),
+    B5 = update({Value, Own}, N4, V4, C4, C3, V3, V2, C5, V5, V0, B4, Values),
+    B6 = update({Value, Own}, N5, V5, C5, C4, V4, V3, C0, V0, V1, B5, Values),
     %% Each cell across a corner, beside the neighbors J and J + 1, when
     %% exactly one of the two is blocked: its triangle unfolds to this cell.
     B7 = across(Value, N1 + 1, C0, V0, C1, V1, B6, Values, Costs),
@@ -636,20 +637,22 @@ walled(Ix, Value, Width, {N0, N1, N2, N3, N4, N5}, {V0, V1, V2, V3, V4, V5}, {C0
     across(Value, N5 + 1, C5, V5, C0, V0, B11, Values, Costs).
 
 %% The value of the neighbor Ix (the value Old and the cost Cost) from the
-%% cell with the value From. The neighbor before (the cost Cl and the value
-%% Vl) and the neighbor after (Cr and Vr) are the other corners of its two
-%% triangles with the cell. When one of them is blocked, its triangle
-%% unfolds to the next neighbor of the cell (Vll or Vrr): the cell across
-%% the blocked one from Ix.
-update(From, _Ix, Old, _Cost, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) when Old =< From ->
+%% cell with the value From and the cost Own. The neighbor before (the
+%% cost Cl and the value Vl) and the neighbor after (Cr and Vr) are the
+%% other corners of its two triangles with the cell. When one of them is
+%% blocked, its triangle unfolds to the next neighbor of the cell (Vll or
+%% Vrr): the cell across the blocked one from Ix. The cell is then the
+%% near corner of the unfolded triangle (see unfold/4).
+update({From, _Own}, _Ix, Old, _Cost, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) when Old =< From ->
     Buckets;
 update(_From, _Ix, _Old, 0, _Cl, _Vl, _Vll, _Cr, _Vr, _Vrr, Buckets, _Values) ->
     Buckets;
 update(From, Ix, Old, Cost, Cl, Vl, Vll, Cr, Vr, Vrr, Buckets, Values) ->
     lower(Old, min(side(From, Cl, Vl, Vll, Cost), side(From, Cr, Vr, Vrr, Cost)), Ix, Buckets, Values).
 
-side(From, 0, _V, Far, Cost) -> unfold(From, Far, Cost);
-side(From, _C, V, _Far, Cost) -> tri(From, V, Cost).
+side({From, Own}, 0, _V, Far, Cost) -> unfold(From, Far, Cost, Own);
+side({From, _Own}, _C, V, _Far, Cost) -> tri(From, V, Cost).
+
 
 %% The value of the cell Ix across a corner, beside two neighbors of the
 %% cell with the value From (the far corner of an unfolded triangle): when
@@ -659,20 +662,20 @@ side(From, _C, V, _Far, Cost) -> tri(From, V, Cost).
 %% from the first or the last row of the window both are cells of the
 %% border.
 across(From, Ix, 0, _Va, Cb, Vb, Buckets, Values, Costs) when Cb =/= 0 ->
-    unfolded(From, Ix, Vb, Buckets, Values, Costs);
+    unfolded(From, Ix, {Vb, Cb}, Buckets, Values, Costs);
 across(From, Ix, Ca, Va, 0, _Vb, Buckets, Values, Costs) when Ca =/= 0 ->
-    unfolded(From, Ix, Va, Buckets, Values, Costs);
+    unfolded(From, Ix, {Va, Ca}, Buckets, Values, Costs);
 across(_From, _Ix, _Ca, _Va, _Cb, _Vb, Buckets, _Values, _Costs) ->
     Buckets.
 
-unfolded(From, Ix, Near, Buckets, Values, Costs) ->
+unfolded(From, Ix, {Near, NearCost}, Buckets, Values, Costs) ->
     case element(Ix, Costs) of
         0 ->
             Buckets;
         Cost ->
             case atomics:get(Values, Ix) of
                 Old when Old =< From -> Buckets;
-                Old -> lower(Old, unfold(Near, From, Cost), Ix, Buckets, Values)
+                Old -> lower(Old, unfold(Near, From, Cost, NearCost), Ix, Buckets, Values)
             end
     end.
 
@@ -729,6 +732,23 @@ unfold(A, B, Cost) when 4 * (B - A) * (B - A) >= 3 * Cost * Cost ->
 unfold(A, B, Cost) ->
     Gap = B - A,
     A + (isqrt(3 * (Cost * Cost - Gap * Gap)) - Gap) div 2.
+
+%% The value of a cell with the cost Cost from an unfolded triangle whose
+%% near corner N has the cost Near. The unfolded triangle is in the
+%% hexagons of the cell, of N and of the cell D across the corner, and its
+%% side from the cell to D is the edge between N and the blocked neighbor.
+%% A way from the cell to a point between N and D crosses the hexagon of
+%% N, or goes along that edge, so it pays the cost of N too: the unfolded
+%% triangle has the larger of the two costs. The way straight to N has the
+%% cost of the cell, as in a triangle with no other corner (tri/3). With
+%% the cost of the cell alone, a way from a cell of a low cost went along
+%% the edge of a cell of a high cost (a gate in a wall) almost for free.
+%% The value is A + min(Cost, H(G)), and min(Cost, H(G)) grows by 0 to 1
+%% when G grows by 1, as H(G) does.
+unfold(A, B, Cost, Near) when Near > Cost ->
+    min(A + Cost, unfold(A, B, Near));
+unfold(A, B, Cost, _Near) ->
+    unfold(A, B, Cost).
 
 %% The integer square root: the largest S with S * S =< N. Below 2^100,
 %% the float of the square root has an error of less than 1/4 (two
@@ -811,14 +831,21 @@ triangles(K, Ns, Ds, Values, Costs, Cost, Best) ->
     Next =
         case {element(Na, Costs), element(Nb, Costs)} of
             {0, 0} -> Best;
-            {0, _} -> better_unfolded(K, (K + 1) rem 6, atomics:get(Values, Nb), atomics:get(Values, element(K + 1, Ds)), Cost, Best);
-            {_, 0} -> better_unfolded(K, K, atomics:get(Values, Na), atomics:get(Values, element(K + 1, Ds)), Cost, Best);
+            {0, Cb} ->
+                Far = atomics:get(Values, element(K + 1, Ds)),
+                better_unfolded(K, (K + 1) rem 6, atomics:get(Values, Nb), Far, {Cost, Cb}, Best);
+            {Ca, 0} ->
+                Far = atomics:get(Values, element(K + 1, Ds)),
+                better_unfolded(K, K, atomics:get(Values, Na), Far, {Cost, Ca}, Best);
             _ -> better(K, atomics:get(Values, Na), atomics:get(Values, Nb), Cost, Best)
         end,
     triangles(K + 1, Ns, Ds, Values, Costs, Cost, Next).
 
-better_unfolded(K, N, A, B, Cost, Best = {Least, _, _, _}) ->
-    case unfold(A, B, Cost) of
+%% When the value comes from N alone with the cost of the cell (unfold/4),
+%% the cell goes straight to N, as from a triangle with no other corner.
+better_unfolded(K, N, A, B, {Cost, Near}, Best = {Least, _, _, _}) ->
+    case unfold(A, B, max(Cost, Near)) of
+        T when T > A + Cost -> better(N, A, ?FAR, Cost, Best);
         T when T < Least -> {T, {unfold, N, K}, A, B};
         _ -> Best
     end.
@@ -950,14 +977,17 @@ mean(Vectors, Own) ->
 to_center(Field, Direction, Cell, {U, V}) ->
     {Own, Next} = next(Field, Cell),
     {Dx, Dy} = boids_vec:normalize(Direction),
-    Near = [{(Own - Value) / Length, -Length, To} || {{Ux, Uy}, Length, To, Value} <- Next, Dx * Ux + Dy * Uy >= ?COS45],
-    {_, _, To} =
-        case Near of
-            [] -> lists:max([{Dx * Ux + Dy * Uy, 0, To} || {{Ux, Uy}, _Length, To, _Value} <- Next]);
-            _ -> lists:max(Near)
-        end,
+    %% A cell in the 45 degrees ({true, ...}) comes before each other cell
+    %% ({false, ...}).
+    {_, _, _, To} = lists:max([choice(Dx * Ux + Dy * Uy, Own - Value, Length, To) || {{Ux, Uy}, Length, To, Value} <- Next]),
     {Cu, Cv} = center(To),
     boids_vec:normalize({Cu - U, Cv - V}).
+
+%% The order of a cell around for to_center/4, from the cosine of the
+%% angle between its direction and the direction of the cell, the drop of
+%% the cost to it, and its distance.
+choice(Cos, Drop, Length, To) when Cos >= ?COS45 -> {true, Drop / Length, -Length, To};
+choice(Cos, _Drop, _Length, To) -> {false, Cos, 0, To}.
 
 %% The cells around a cell with a smaller value, for the next step of a
 %% way: {Own, Next}, each one {Direction, Length, Cell, Value}. These are

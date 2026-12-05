@@ -1,0 +1,23 @@
+// A test, and not the site: the node n1 alone in its Worker, so that
+// each node has its own isolate (see README.md). The service binding N2
+// goes to the Worker of the node n2. Only for wrangler dev: start the two
+// Workers, each with its own wrangler dev.
+{
+  "name": "boids-nodes-n1",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["no_handle_cross_request_promise_resolution"],
+  "rules": [{ "type": "Data", "globs": ["**/*.com"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "NODE", "class_name": "Node" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Node"] }],
+  "services": [{ "binding": "N2", "service": "boids-nodes-n2" }],
+  "alias": { "node:net": "./net.js" },
+  "vars": {
+    "HERE": "n1",
+    "DIST_NAME": "node@10.0.0.1",
+    "DIST_COOKIE": "boids-nodes-test",
+    "DIST_LISTEN": "true",
+    "BEAM_MAX_WEBSOCKETS": "16",
+    "BEAM_SNAPSHOT": "off"
+  }
+}

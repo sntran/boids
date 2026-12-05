@@ -23,7 +23,11 @@
     "BOIDS_TICK": "100",
     "BOIDS_SCENES": "4",
     "BOIDS_MAX": "80",
-    "BEAM_MAX_WEBSOCKETS": "16"
+    "BEAM_MAX_WEBSOCKETS": "16",
+    // All the visitors share this VM: no code fork runs here (the button
+    // Fork goes to the site on GitHub Pages, where the VM is the visitor's
+    // own).
+    "BOIDS_FORKS": "off"
   },
   // A Preview of a branch (npx wrangler preview: the preview builds of
   // Workers Builds) gets none of the bindings and vars above. It has a
@@ -35,7 +39,8 @@
       "BOIDS_TICK": "100",
       "BOIDS_SCENES": "4",
       "BOIDS_MAX": "80",
-      "BEAM_MAX_WEBSOCKETS": "16"
+      "BEAM_MAX_WEBSOCKETS": "16",
+      "BOIDS_FORKS": "off"
     }
   }
 }

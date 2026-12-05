@@ -5,8 +5,9 @@ defmodule BoidsExamples.Socket do
   The server sends `{"start": HEADER}` when a scene starts, then
   `{"m": MOMENT}` at each tick, or `{"error": TEXT}`. The page sends
   `{"keys": [NAME]}` for the keys that are down (the game), `{"scene":
-  DEFINITION}` to start a scene of its own (the playground), or
-  `{"pick": N}`, `{"order": [NAME]}` and `{"go": true}` (the flight).
+  DEFINITION}` to start a scene of its own (the playground) and
+  `{"stop": true}` to stop it, or `{"pick": N}`, `{"order": [NAME]}` and
+  `{"go": true}` (the flight).
 
   The life of the socket:
 
@@ -23,6 +24,9 @@ defmodule BoidsExamples.Socket do
     frozen or gone), and its scene stops.
   - A new definition (`{"scene": DEFINITION}`) keeps the place of the
     scene before it, also when other visitors wait.
+  - The socket of a shared scene (`BoidsExamples.World`) joins the world
+    of all the visitors of the page. The scene checks each message of
+    the page, and the socket closes (code 1008) after a bad message.
   """
   @behaviour :cowboy_websocket
 
@@ -67,12 +71,25 @@ defmodule BoidsExamples.Socket do
         if scene, do: BoidsExamples.Scene.stop(scene)
         {[{:close, 1000, "bye"}], %{state | scene: nil}}
 
-      %{"scene" => definition} ->
-        if BoidsExamples.Scene.waits?(module), do: start(state, definition), else: {[], state}
+      # Stop: the scene of a page with a definition stops, and the page
+      # keeps its socket for its next definition.
+      %{"stop" => true} when scene != nil ->
+        if BoidsExamples.Scene.waits?(module) do
+          BoidsExamples.Scene.stop(scene)
+          {[text(%{stopped: true})], %{state | scene: nil}}
+        else
+          {[], state}
+        end
 
-      %{} = message when scene != nil ->
-        :ok = BoidsExamples.Scene.input(scene, message)
-        {[], state}
+      %{"scene" => definition} = message ->
+        cond do
+          BoidsExamples.Scene.waits?(module) -> start(state, definition)
+          scene != nil -> input(state, message)
+          true -> {[], state}
+        end
+
+      message when scene != nil ->
+        input(state, message)
 
       _ ->
         {[], state}
@@ -80,6 +97,19 @@ defmodule BoidsExamples.Socket do
   end
 
   def websocket_handle(_frame, state), do: {[], state}
+
+  # A message of the page to its scene. After a bad message (a shared scene
+  # checks each one), the scene of the page stops, and the socket closes.
+  defp input(%{scene: scene} = state, message) do
+    case BoidsExamples.Scene.input(scene, message) do
+      :ok ->
+        {[], state}
+
+      {:close, reason} ->
+        BoidsExamples.Scene.stop(scene)
+        {[{:close, 1008, reason}], %{state | scene: nil}}
+    end
+  end
 
   @impl true
   def websocket_info({:tick, token}, %{scene: %{guard: token} = scene, number: number} = state) do

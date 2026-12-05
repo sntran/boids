@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flock Wall</title>
+<meta name="description" content="A brick breaker made with boids: tilt your phone to move a paddle, and break a wall of birds that closes its gaps.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Flock Wall</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Tilt your phone to move the paddle, and break a wall of birds with the ball. Each bird holds its place in the wall. A hit scatters the birds near it, and they come back to new places, so the wall closes its gaps. A bird that the ball hits two times flies away. Swipe as the ball meets the paddle, and the ball curves. Each thing is one Erlang process that senses, decides and acts.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A paddle on the ground, a ball, and a wall of birds in the sky"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="zero" type="button" hidden>Reset the tilt</button>
+    </div>
+  </div>
+  <p class="text-md text-muted" id="help"></p>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="box bg-fur"></i>Your paddle</span>
+    <span><i class="bg-gold"></i>The ball</span>
+    <span><i class="border border-rock bg-cool"></i>Birds of the wall</span>
+    <span><i class="border border-rock bg-warm"></i>A bird with one hit: the next hit sends it away</span>
+  </div>
+
+  <div class="panel data-[state=clear]:border-gold data-[state=won]:border-gold data-[state=over]:border-warm" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">The birds come to their places in the wall.</p>
+    <button class="main" id="go" type="button" hidden>Next level</button>
+  </div>
+
+  <div class="keys plain items-start" id="keys">
+    <p>On a computer, the mouse or the arrow keys move the paddle, and a fast drag on the field curves the ball. A click or the space bar launches the ball; Z and X also curve it. A controller: the left stick moves the paddle, and A launches the ball. A ball that falls past the paddle is lost: you have 3 balls.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>Each bird holds its place</h3>
+      <p>A bird of the wall has the rule <code>arrive</code>, with its place in the wall as the target. The wall moves as one: from side to side, up and down, and in the later levels it turns. So at each step the bird gives the rule a new point. The paddle has the rule <code>arrive</code> too, with the place that your tilt gives.</p>
+    </div>
+    <div>
+      <h3>A hit scatters the birds</h3>
+      <p>The ball sends <code>hit</code> to the bird that it touches. The birds near the hit change their rules: <code>flee</code> from the point of the hit, and <code>separation</code> from each other, with <code>contain</code> in the box.</p>
+    </div>
+    <div>
+      <h3>The scattered birds keep together</h3>
+      <p>In a scatter, each bird also has <code>alignment</code> and <code>cohesion</code> with the birds near it. So the scattered birds fly as a small flock, not each to its own side. Then they go back to the wall.</p>
+    </div>
+    <div>
+      <h3>The wall closes its gaps</h3>
+      <p>The wall of N birds has the first N places of its shape. After a hit, the scattered birds come back to the free places, the nearest first: new places for them. When a bird flies away, the bird of the last place takes its place.</p>
+    </div>
+    <div>
+      <h3>The ball is a boid with a rule of its own</h3>
+      <p>The ball moves in a line, and bounces on the first thing on its way in each step. Its rule is a function: with spin, a force across its velocity turns the ball, and the spin becomes less with the time. A swipe as the ball meets the paddle gives the spin.</p>
+    </div>
+    <div>
+      <h3>The points</h3>
+      <p>A hit gives 10 points times the level, and a bird that flies away gives 25 times the level. A ball that curves gives two times more. The next walls have new shapes, move more, and the ball is faster.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/flock_wall/flock_wall.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The last data of the server for the page (the state of the game and
+  // the last events), the header of the scene (the size of the paddle),
+  // the number of the last event that the page drew (-1 before the first
+  // moment of a scene), and the effects that the page draws now.
+  var more = null;
+  var head = null;
+  var seen = -1;
+  var effects = [];
+  // A phone with no motion: the paddle goes to the finger.
+  var touch = false;
+  // The last points of the ball, for its trail.
+  var trail = [];
+
+  function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+
+  function show(x) {
+    more = x;
+    var go = el("go"), text;
+    el("panel").setAttribute("data-state", x.state);
+    if (x.state === "play") {
+      text = "Level " + x.level + " of " + x.levels + ", " + x.name + ". Hit each bird two times, and the wall is gone." +
+        " Swipe as the ball meets the paddle, and the ball curves." +
+        (touch && scene.sense.device === "phone" ? " With no motion, touch the field: the paddle goes to your finger." : "");
+    } else if (x.state === "clear") {
+      text = "The wall of level " + x.level + " is gone, with " + x.score + " points. The next wall has a new shape, and it moves more.";
+    } else if (x.state === "won") {
+      text = "All " + x.levels + " walls are gone, with " + x.score + " points. You win!";
+    } else {
+      text = "All your balls are lost. Your score is " + x.score + ".";
+    }
+    if (el("message").textContent !== text) { el("message").textContent = text; }
+    go.hidden = x.state === "play";
+    go.textContent = x.state === "clear" ? "Next level" : "Play again";
+
+    // The new events. The events of the first moment are old: the page
+    // does not draw them.
+    var now = performance.now();
+    x.events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen) { return; }
+      if (seen >= 0) { effects.push({kind: e[1], x: e[2], y: e[3], points: e[4], extra: e[5], at: now, turn: Math.random() * 6.283}); }
+      seen = e[0];
+    });
+    if (seen < 0) { seen = 0; }
+  }
+
+  // The pixels of the screen for one unit of the world, with no growth
+  // of the animals on a phone: the paddle and the ball have their true
+  // sizes.
+  function unit(size, boid) { return size / boid.kind.size / (scene.view().boost || 1); }
+
+  // The paddle: a bough with leaves at its ends. Its size is 1 while it
+  // holds the ball.
+  function drawBough(ctx, boid, s, c, now) {
+    var u = unit(s, boid), half = (head ? head.half : 9) * u, thick = (head ? head.thick : 1) * u;
+    ctx.fillStyle = c.shade;
+    ctx.beginPath(); ctx.ellipse(u * 0.4, thick * 1.6, half, thick * 0.7, 0, 0, 2 * Math.PI); ctx.fill();
+    [-1, 1].forEach(function (side) {
+      ctx.save(); ctx.translate(side * half * 0.92, -thick * 0.3); ctx.scale(side, 1);
+      ctx.fillStyle = c.leaf;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(u * 1.4, -u * 1.8, u * 2.6, -u * 1.1); ctx.quadraticCurveTo(u * 1.4, -u * 0.1, 0, 0); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(u * 1.2, u * 1.3, u * 2.2, u * 1.2); ctx.quadraticCurveTo(u * 1.1, u * 0.2, 0, 0); ctx.fill();
+      ctx.restore();
+    });
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(-half, -thick, 2 * half, 2 * thick, thick); } else { ctx.rect(-half, -thick, 2 * half, 2 * thick); }
+    ctx.fillStyle = c.fur; ctx.fill();
+    ctx.lineWidth = Math.max(1, u * 0.18); ctx.strokeStyle = c.edge; ctx.stroke();
+    ctx.strokeStyle = c.wool; ctx.globalAlpha = 0.35; ctx.lineWidth = Math.max(1, u * 0.2);
+    ctx.beginPath(); ctx.moveTo(-half * 0.85, -thick * 0.45); ctx.lineTo(half * 0.85, -thick * 0.45); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = c.edge;
+    [-0.45, 0.2, 0.6].forEach(function (k) { ctx.beginPath(); ctx.ellipse(half * k, thick * 0.2, u * 0.45, u * 0.28, 0, 0, 2 * Math.PI); ctx.fill(); });
+    if (boid.size === 1) {
+      // The ball on the paddle, before a launch.
+      var r = (head ? head.radius : 1.2) * u, bob = Math.sin(now * 0.006) * u * 0.15;
+      drawSeedBody(ctx, 0, -thick - r - bob, r, c, now, 0);
+    }
+  }
+
+  // The ball: a round gold seed with a light side. With spin, a ring of
+  // marks turns around it.
+  function drawSeedBody(ctx, x, y, r, c, now, spin) {
+    var g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+    g.addColorStop(0, c.wool); g.addColorStop(0.45, c.gold); g.addColorStop(1, c.fur);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.12); ctx.strokeStyle = c.edge; ctx.stroke();
+    if (Math.abs(spin) >= 0.2) {
+      var a = -now * 0.008 * spin;
+      ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(1.5, r * 0.22);
+      for (var k = 0; k < 3; k++) {
+        ctx.beginPath(); ctx.arc(x, y, r * 1.6, a + k * 2.09, a + k * 2.09 + 1.1); ctx.stroke();
+      }
+    }
+  }
+
+  function drawSeed(ctx, boid, s, c, now) {
+    var u = unit(s, boid), r = (head ? head.radius : 1.2) * u * 1.1;
+    // The trail, in the pixels of the world.
+    var last = trail[trail.length - 1];
+    if (!last || last.number !== boid.number || Math.abs(last.x - boid.x) + Math.abs(last.y - boid.y) > 300) { trail = []; }
+    trail.push({x: boid.x, y: boid.y, number: boid.number, spin: boid.size});
+    if (trail.length > 14) { trail.shift(); }
+    ctx.save();
+    ctx.translate(-boid.x, -boid.y);
+    for (var i = 1; i < trail.length; i++) {
+      var k = i / trail.length;
+      ctx.globalAlpha = 0.45 * k;
+      ctx.strokeStyle = Math.abs(trail[i].spin) >= 0.2 ? c.warm : c.gold;
+      ctx.lineWidth = r * 1.4 * k;
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(trail[i - 1].x, trail[i - 1].y); ctx.lineTo(trail[i].x, trail[i].y); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    drawSeedBody(ctx, 0, 0, r, c, now, boid.size);
+  }
+
+  // A bird of the wall: a plump starling seen from the side, with its
+  // head to its way. Its size is its mode: 0 in its place (the wings beat
+  // slowly), 1 on its way back, 2 in a scatter, 3 when it flies away (the
+  // wings beat fast). A bird with one hit has ruffled feathers.
+  function drawStarling(ctx, boid, s, c, now) {
+    var mode = boid.size, kind = boid.kind.name;
+    var p = (boid.number % 97) / 97 * 2 * Math.PI;
+    var rate = mode === 0 ? 0.012 : (mode === 1 ? 0.025 : 0.045);
+    var beat = Math.sin(now * rate + p);
+    var fill = kind === "hurt" ? c.warm : (kind === "away" ? c.rock : c.cool);
+    // The head goes to the way of the bird, and the back stays up: a bird
+    // that flies to -x is a mirror, not upside down.
+    var angle = boid.angle, ahead = Math.cos(angle) >= 0;
+    var pitch = ahead ? angle : Math.PI - angle;
+    pitch = Math.atan2(Math.sin(pitch), Math.cos(pitch));
+    pitch = clamp(pitch, -0.9, 0.9);
+    ctx.scale(ahead ? 1 : -1, 1);
+    ctx.rotate(-pitch);
+    if (kind === "away") { ctx.globalAlpha = 0.75; }
+    ctx.lineWidth = Math.max(1, s * 0.05); ctx.strokeStyle = c.edge;
+    // The tail.
+    ctx.fillStyle = fill;
+    ctx.beginPath(); ctx.moveTo(-s * 0.45, -s * 0.05); ctx.lineTo(-s * 1.0, -s * 0.28); ctx.lineTo(-s * 0.92, s * 0.14); ctx.closePath(); ctx.fill(); ctx.stroke();
+    // The body and the head.
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.62, s * 0.44, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(s * 0.52, -s * 0.2, s * 0.3, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    // The breast.
+    ctx.fillStyle = c.wool; ctx.globalAlpha = kind === "away" ? 0.5 : 0.85;
+    ctx.beginPath(); ctx.ellipse(s * 0.12, s * 0.17, s * 0.4, s * 0.2, 0.15, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = kind === "away" ? 0.75 : 1;
+    // The beak and the eye.
+    ctx.fillStyle = c.gold;
+    ctx.beginPath(); ctx.moveTo(s * 0.78, -s * 0.27); ctx.lineTo(s * 1.08, -s * 0.18); ctx.lineTo(s * 0.78, -s * 0.1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = c.wool; ctx.beginPath(); ctx.arc(s * 0.6, -s * 0.27, s * 0.08, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = c.ink; ctx.beginPath(); ctx.arc(s * 0.62, -s * 0.27, s * 0.045, 0, 2 * Math.PI); ctx.fill();
+    // The wing beats: up and down from the back.
+    var reach = mode === 0 ? 0.35 : 0.75;
+    var tipY = -s * 0.15 - beat * s * reach;
+    ctx.fillStyle = fill; ctx.globalAlpha = kind === "away" ? 0.75 : 1;
+    ctx.beginPath();
+    ctx.moveTo(s * 0.25, -s * 0.18);
+    ctx.quadraticCurveTo(-s * 0.05, tipY - s * 0.15, -s * 0.62, tipY);
+    ctx.quadraticCurveTo(-s * 0.3, -s * 0.02, s * 0.1, s * 0.02);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.edge; ctx.globalAlpha = 0.35;
+    ctx.beginPath(); ctx.moveTo(s * 0.15, -s * 0.1); ctx.quadraticCurveTo(-s * 0.1, tipY * 0.6, -s * 0.5, tipY * 0.9); ctx.lineTo(-s * 0.2, -s * 0.02); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+    if (kind === "hurt") {
+      // Ruffled feathers.
+      ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, s * 0.07); ctx.lineCap = "round";
+      [[-0.1, -0.42, -0.2, -0.68], [0.12, -0.44, 0.1, -0.7], [-0.3, -0.34, -0.48, -0.55]].forEach(function (f) {
+        ctx.beginPath(); ctx.moveTo(s * f[0], s * f[1]); ctx.lineTo(s * f[2], s * f[3]); ctx.stroke();
+      });
+    }
+  }
+
+  // A text over the field, upright on a phone, that goes up and fades.
+  function label(ctx, view, x, y, text, color, alpha, size, rise) {
+    view.upright(x, y, function () {
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font = "600 " + Math.round(size) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.75)"; ctx.strokeText(text, 0, -rise);
+      ctx.fillStyle = color; ctx.fillText(text, 0, -rise);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function ring(ctx, x, y, r, color, alpha, width) {
+    ctx.globalAlpha = Math.max(0, alpha); ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // The sky and the ground, under the boids.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    var w = 160 * scale, h = height * scale;
+    var sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, c.water); sky.addColorStop(1, c.panel);
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+    // Clouds that drift slowly.
+    ctx.fillStyle = c.panel; ctx.globalAlpha = 0.55;
+    [[20, 80, 9], [70, 86, 7], [120, 78, 10], [150, 84, 6]].forEach(function (cloud, n) {
+      var x = ((cloud[0] + now * 0.0012 * (n + 2)) % 190 - 15) * scale, y = (height - cloud[1]) * scale, r = cloud[2] * scale;
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.35, 0, 0, 2 * Math.PI); ctx.ellipse(x + r * 0.5, y - r * 0.2, r * 0.6, r * 0.3, 0, 0, 2 * Math.PI); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    // The ground below the paddle, with blades of grass.
+    var top = (height - 2.5) * scale;
+    ctx.fillStyle = c.grass; ctx.fillRect(0, top, w, h - top);
+    ctx.strokeStyle = c.leaf; ctx.globalAlpha = 0.55; ctx.lineWidth = Math.max(1, scale * 0.14); ctx.lineCap = "round";
+    for (var i = 0; i < 120; i++) {
+      var r1 = Math.sin(i * 12.9898) * 43758.5453, r2 = Math.sin(i * 78.233) * 12345.6789;
+      r1 -= Math.floor(r1); r2 -= Math.floor(r2);
+      var gx = (i + r1) * w / 120, tall = scale * (0.6 + 1.2 * r2), lean = scale * (r1 - 0.5) * 0.8;
+      ctx.beginPath(); ctx.moveTo(gx, top + scale * 0.8); ctx.quadraticCurveTo(gx, top, gx + lean, top + scale * 0.8 - tall); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The effects over the boids: the hint of a swipe as the ball comes to
+  // the paddle, the hint of a launch, and the effects of the events.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    var paddle = scene.where("paddle")[0], ball = scene.where("ball")[0];
+    var half = head ? head.half : 9, deck = head ? head.deck : 5;
+    if (paddle && more && more.state === "play") {
+      var px = paddle.x * scale, py = (height - paddle.y) * scale;
+      if (ball) {
+        // The ball comes down to the paddle in less than 0.45 seconds: a
+        // swipe now curves it.
+        var vy = more.speed * Math.sin(ball.angle), time = vy < 0 ? (ball.y - deck - 2.2) / -vy : -1;
+        if (time >= 0 && time < 0.45 && Math.abs(ball.x - paddle.x) < half + 8) {
+          var k = 1 - time / 0.45;
+          ctx.globalAlpha = 0.25 + 0.5 * k; ctx.strokeStyle = c.gold; ctx.lineWidth = scale * 0.5;
+          ctx.beginPath(); ctx.ellipse(px, py, (half + 2) * scale, 3.2 * scale, 0, Math.PI, 2 * Math.PI); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      } else if (more.held) {
+        var hint = scene.sense && scene.sense.device === "phone" ? "Tap to launch" : "Click or press Space";
+        label(ctx, view, px, py - scale * 24, hint, c.gold, 0.6 + 0.4 * Math.sin(now * 0.005), scale * 2.6, 0);
+      }
+    }
+    effects = effects.filter(function (e) { return now - e.at < 1400; });
+    effects.forEach(function (e) {
+      var t = Math.max(0, now - e.at), k = Math.min(1, t / 800), x = e.x * scale, y = (height - e.y) * scale;
+      if (e.kind === "hit" || e.kind === "away") {
+        var away = e.kind === "away", n = away ? 9 : 6;
+        if (k < 1) {
+          ctx.globalAlpha = 1 - k; ctx.fillStyle = away ? c.warm : c.cool;
+          for (var i = 0; i < n; i++) {
+            var a = e.turn + i * 6.283 / n, d = scale * (1 + (away ? 7 : 4) * k);
+            ctx.save(); ctx.translate(x + Math.cos(a) * d, y + Math.sin(a) * d); ctx.rotate(a + t * 0.01);
+            ctx.beginPath(); ctx.ellipse(0, 0, scale * 0.7, scale * 0.2, 0, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+          }
+          ctx.globalAlpha = 1;
+        }
+        ring(ctx, x, y, scale * (2 + 7 * k), away ? c.gold : c.wool, 0.7 * (1 - k), scale * 0.3);
+        if (e.points > 0) {
+          var curve = e.extra === 1;
+          label(ctx, view, x, y, "+" + e.points + (curve ? " curve" : ""), curve ? c.warm : (away ? c.gold : c.wool), 1.4 - t / 1000, scale * (away ? 3 : 2.4), scale * 3 * t / 1400);
+        }
+      } else if (e.kind === "curve") {
+        var turn = e.extra > 0 ? -1 : 1;
+        ctx.strokeStyle = c.warm; ctx.lineWidth = scale * 0.45; ctx.globalAlpha = 1 - k;
+        ctx.beginPath(); ctx.arc(x, y, scale * (3 + 3 * k), -Math.PI / 2, -Math.PI / 2 + turn * 4.2, turn < 0); ctx.stroke();
+        ctx.globalAlpha = 1;
+        label(ctx, view, x, y, "Curve!", c.warm, 1.4 - t / 1000, scale * 2.6, -scale * 4);
+      } else if (e.kind === "launch") {
+        ring(ctx, x, y, scale * (1 + 4 * k), c.gold, 1 - k, scale * 0.3);
+      } else if (e.kind === "lost") {
+        ring(ctx, x, (height - 1.5) * scale, scale * (2 + 10 * k), c.warm, 1 - k, scale * 0.5);
+        label(ctx, view, x, (height - 6) * scale, "Ball lost", c.warm, 1.4 - t / 1000, scale * 2.6, scale * 2 * t / 1400);
+      }
+    });
+  }
+
+  var scene = Boids.scene({
+    name: "flock-wall", message: el("message"),
+    keys: {
+      into: el("keys"),
+      actions: [
+        {label: "Launch", send: {launch: true}, codes: ["Space"], phone: false},
+        {label: "Curve ↶", send: {spin: -0.7}, codes: ["KeyZ"], phone: false},
+        {label: "Curve ↷", send: {spin: 0.7}, codes: ["KeyX"], phone: false}
+      ],
+      mirror: [el("go")]
+    },
+    sense: {
+      use: {tilt: "move the paddle", flick: "curve the ball as it meets the paddle", tap: "launch the ball"},
+      help: el("help"),
+      on: {
+        // A swipe along the ground: its speed gives the spin.
+        flick: function (flick) {
+          var spin = clamp(flick.velocity[0] / 300, -1, 1);
+          if (Math.abs(spin) >= 0.15) { scene.sense.post({spin: Math.round(spin * 100) / 100}); }
+        },
+        tap: function () { if (more && more.held && more.state === "play") { scene.sense.post({launch: true}); } },
+        motion: function (event) {
+          touch = event.state === "denied" || event.state === "none";
+          el("zero").hidden = event.state !== "on";
+        }
+      },
+      // The tilt and the mouse give a place to the paddle; the keys and a
+      // stick give a speed. A phone with no motion: the place of the
+      // finger.
+      send: function (sense) {
+        if (touch && sense.device === "phone") { return sense.pointer ? {paddle: Math.round(sense.pointer[0] * 10) / 10} : null; }
+        var from = sense.tilt.from;
+        if (from === "keys" || from === "stick") { return {move: Math.round(sense.tilt.x * 20) / 20}; }
+        var reach = from === "motion" ? 92 : 80;
+        return {paddle: Math.round(clamp(80 + sense.tilt.x * reach, 0, 160) * 10) / 10};
+      }
+    },
+    shapes: {bough: drawBough, seed: drawSeed, starling: drawStarling}, beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function (header) { head = header; more = null; seen = -1; effects = []; trail = []; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  el("zero").addEventListener("click", function () { if (scene.sense.ready) { scene.sense.calibrate(); } });
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+</script>
+</body>
+</html>

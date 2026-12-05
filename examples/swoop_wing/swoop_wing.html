@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swoop Wing</title>
+<meta name="description" content="A formation shooter made with boids: wings of swifts dive at your ship behind their leaders.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Swoop Wing</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Wings of swifts fly in on curved paths and take their places in a formation. Then a wing dives at your ship behind its leader. Shoot a leader with a gold crest: its wing scatters, until a new leader takes it. Each thing is one Erlang process that senses, decides and acts.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A ship on the ground that shoots sparks at wings of swifts in a formation"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="links" type="button" aria-pressed="true">Relations</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="dart bg-warm"></i>Your ship</span>
+    <span><i class="border border-rock bg-wool"></i>Swifts</span>
+    <span><i class="border border-rock bg-gold"></i>Leaders: one for each wing</span>
+    <span><i class="bg-plum"></i>Quills: a swift throws them in a dive</span>
+    <span><i class="border border-rock"></i>The places of the formation</span>
+  </div>
+
+  <div class="panel data-[state=clear]:border-gold data-[state=won]:border-gold data-[state=over]:border-warm" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">The swifts come. Shoot the leaders with a gold crest.</p>
+    <button class="main" id="go" type="button" hidden>Next level</button>
+  </div>
+
+  <div class="keys items-start" id="keys">
+    <p>Use the arrow keys or A and D to move the ship along the ground, and the space bar to shoot. On a phone, the arrows move the ship the way of the arrow. A swift or a quill that touches your ship costs one of your 3 ships.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>A wing flies in along a path</h3>
+      <p>Each swift of a new wing has the rule <code>follow</code>, with a path of two curves. The swifts of a wing come one after the other, so they make a line on the path.</p>
+    </div>
+    <div>
+      <h3>Each swift arrives at its place</h3>
+      <p>At the end of the path, a swift changes to the rule <code>arrive</code>, with its place in the formation as the target. The formation moves slowly from side to side, so at each step the swift gives the rule a new point. The small rings are the places.</p>
+    </div>
+    <div>
+      <h3>The leader dives at your ship</h3>
+      <p>The first swift of a wing is its leader, with a gold crest. In a dive, the leader has the rule <code>pursue</code> with the target <code>{boid, ship}</code>: it flies to where your ship will be, and throws quills.</p>
+    </div>
+    <div>
+      <h3>The wing follows its leader</h3>
+      <p>Each swift of a wing has the relation <code>follows</code> to its leader. The swifts that dive with the leader have the rule <code>leader</code> with the target <code>{related, follows}</code>. Each one reads its relation and the row of its leader from the world, and asks no process. The lines show the relations.</p>
+    </div>
+    <div>
+      <h3>A wing with no leader scatters</h3>
+      <p>A spark that hits a leader stops its process. Its wing flies away from that point and from each other, with <code>flee</code>, <code>separation</code> and <code>contain</code>. Then the wing gets a new leader: the game removes the old relations with <code>boids:unrelate/4</code>, and makes new ones with <code>boids:relate/4</code>.</p>
+    </div>
+    <div>
+      <h3>The points</h3>
+      <p>A swift gives 50 points, and two times more in a dive. A leader gives three times more: 150, or 300 in a dive. The levels have more wings, and they dive more often.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/swoop_wing/swoop_wing.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The last data of the server for the page (the state of the game, the
+  // places of the formation and the last events), the number of the last
+  // event that the page drew (-1 before the first moment of a scene), and
+  // the effects of the events that the page draws now.
+  var more = null;
+  var seen = -1;
+  var effects = [];
+
+  function show(x) {
+    more = x;
+    var go = el("go"), text;
+    el("panel").setAttribute("data-state", x.state);
+    if (x.state === "play") {
+      text = "Level " + x.level + " of " + x.levels + ", " + x.name + ". " +
+        (x.wave > 0 ? "Wave " + x.wave + " of " + x.waves + "." : "The first wave comes.") +
+        " Shoot a leader with a gold crest, and its wing scatters.";
+    } else if (x.state === "clear") {
+      text = "Level " + x.level + " is clear, with " + x.score + " points. In the next level, more wings dive, and more often.";
+    } else if (x.state === "won") {
+      text = "All " + x.levels + " levels are clear, with " + x.score + " points. You win!";
+    } else {
+      text = "All your ships are gone. Your score is " + x.score + ".";
+    }
+    if (el("message").textContent !== text) { el("message").textContent = text; }
+    go.hidden = x.state === "play";
+    go.textContent = x.state === "clear" ? "Next level" : "Play again";
+
+    // The new events. The events of the first moment are old: the page
+    // does not draw them.
+    var now = performance.now();
+    x.events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen) { return; }
+      if (seen >= 0) { effects.push({kind: e[1], x: e[2], y: e[3], points: e[4], leader: e[5] === 1, at: now, turn: Math.random() * 6.283}); }
+      seen = e[0];
+    });
+    if (seen < 0) { seen = 0; }
+  }
+
+  // A text over the field, upright on a phone, that goes up and fades.
+  function label(ctx, view, x, y, text, color, alpha, size, rise) {
+    view.upright(x, y, function () {
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font = "600 " + Math.round(size) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.75)"; ctx.strokeText(text, 0, -rise);
+      ctx.fillStyle = color; ctx.fillText(text, 0, -rise);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function ring(ctx, x, y, r, color, alpha, width) {
+    ctx.globalAlpha = Math.max(0, alpha); ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // The ground, and the places of the formation, under the boids.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    var top = (height - 3) * scale;
+    ctx.fillStyle = c.rock; ctx.globalAlpha = 0.5; ctx.fillRect(0, top, 160 * scale, 3 * scale);
+    ctx.globalAlpha = 0.3; ctx.strokeStyle = c.wool; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(160 * scale, top); ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (!more) { return; }
+    more.places.forEach(function (place) {
+      ring(ctx, (more.center + place[0]) * scale, (height - place[1]) * scale, scale * 0.9, c.wool, 0.3, Math.max(1, scale * 0.12));
+    });
+  }
+
+  // The effects of the events, over the boids: the feathers and the
+  // points of a swift that falls, the ring of a scatter, the blast of a
+  // ship, and the ring of a new leader.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    effects = effects.filter(function (e) { return now - e.at < 1400; });
+    effects.forEach(function (e) {
+      var t = Math.max(0, now - e.at), k = Math.min(1, t / 800), x = e.x * scale, y = (height - e.y) * scale;
+      if (e.kind === "pop") {
+        if (k < 1) {
+          ctx.globalAlpha = 1 - k; ctx.fillStyle = e.leader ? c.gold : c.wool;
+          for (var i = 0; i < 7; i++) {
+            var a = e.turn + i * 0.9, d = scale * (1 + 5 * k);
+            ctx.save(); ctx.translate(x + Math.cos(a) * d, y + Math.sin(a) * d); ctx.rotate(a + t * 0.01);
+            ctx.beginPath(); ctx.ellipse(0, 0, scale * 0.6, scale * 0.18, 0, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (e.leader) { ring(ctx, x, y, scale * (2 + 16 * k), c.gold, 1 - k, scale * 0.4); }
+        if (e.points > 0) { label(ctx, view, x, y, "+" + e.points, e.leader ? c.gold : c.wool, 1.4 - t / 1000, scale * 3, scale * 3 * t / 1400); }
+        if (e.leader) { label(ctx, view, x, y, "Scatter!", c.gold, 1.4 - t / 1000, scale * 2.6, -scale * 3); }
+      } else if (e.kind === "boom") {
+        if (t < 500) {
+          var r = scale * 10 * Math.min(1, t / 120), g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, "rgba(255, 246, 216, " + (1 - t / 500) + ")"); g.addColorStop(1, "rgba(255, 93, 134, 0)");
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+        }
+        ring(ctx, x, y, scale * (2 + 14 * k), c.warm, 1 - k, scale * 0.6);
+        ctx.strokeStyle = c.gold; ctx.lineWidth = Math.max(1, scale * 0.3);
+        for (var j = 0; j < 10; j++) {
+          var b = e.turn + j * 0.63, near = scale * (1 + 9 * k), far = scale * (2.5 + 11 * k);
+          ctx.globalAlpha = 1 - k;
+          ctx.beginPath(); ctx.moveTo(x + Math.cos(b) * near, y + Math.sin(b) * near); ctx.lineTo(x + Math.cos(b) * far, y + Math.sin(b) * far); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      } else if (e.kind === "lead") {
+        ring(ctx, x, y, scale * (2 + 8 * (1 - k)), c.gold, 1 - k * 0.8, scale * 0.35);
+        label(ctx, view, x, y, "New leader", c.gold, 1.4 - t / 1000, scale * 2.6, scale * 4);
+      }
+    });
+  }
+
+  var scene = Boids.scene({
+    name: "swoop-wing", message: el("message"),
+    keys: {into: el("keys"), pad: true, actions: [{key: "fire", label: "Shoot", codes: ["Space", "KeyK"]}], mirror: [el("go")]},
+    shapes: {skiff: Boids.shapes.skiff, swift: Boids.shapes.swift, quill: Boids.shapes.quill}, beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function () { more = null; seen = -1; effects = []; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("links"), scene.links);
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+</script>
+</body>
+</html>

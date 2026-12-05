@@ -31,10 +31,15 @@ defmodule BoidsExamples.GamesTest do
     refute Enum.any?(infos, &(&1.slug == "playground"))
   end
 
-  test "the list of the examples has each game and the playground, and each game has its page" do
+  test "the list of the examples is a grid of cards: each game, then the playground; and each game has its page" do
     index = Showcase.index()
     refute index =~ "<!-- games -->"
-    assert index =~ ~s(href="/examples/playground")
+    [grid] = Regex.run(~r/<ul class="cards grid.*?<\/ul>/s, index)
+    links = for [_, href] <- Regex.scan(~r/<h2[^>]*><a [^>]*href="([^"]+)"/, grid), do: href
+    assert links == for(game <- @games, do: "/examples/#{game.info().slug}") ++ ["/examples/playground"]
+    # The last card: "Create your own", with a dashed edge.
+    assert [_, last] = String.split(grid, ~r/<li [^>]*border-dashed/, parts: 2)
+    assert last =~ "Create your own" and last =~ ~s(href="/examples/playground")
 
     for game <- @games do
       %{slug: slug, title: title} = game.info()

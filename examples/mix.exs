@@ -58,7 +58,7 @@ defmodule BoidsExamples.MixProject do
       {:earmark, "~> 1.4", runtime: false},
       # The CSS of the site, when the app builds: tailwind.com, as a NIF when
       # the beam.com of the build has it, else as the file tailwind.com.
-      {:tailwind, github: "sntran/tailwind.com", tag: "v0.6.0", runtime: false}
+      {:tailwind, github: "sntran/tailwind.com", tag: "v0.6.1", runtime: false}
     ]
   end
 end

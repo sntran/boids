@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swarm Table</title>
+<meta name="description" content="A pinball made with boids: a plunger, two flippers and a nudge, and swarms of wasps that build their nests again.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Swarm Table</h1>
+    <p class="max-w-[66ch] text-lg text-muted">A pinball table with three swarms of wasps on it. Pull back the plunger and let go, keep the ball up with the two flippers, and shake the phone to nudge the table. A ball that crosses a swarm scores. Hit a built nest three times to open it, and open the three nests before your three balls drain. Each thing that moves is one Erlang process that senses, decides and acts.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A pinball table with a ball, two flippers, a plunger, bumpers, and three nests with swarms of wasps"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </div>
+  </div>
+  <p class="min-h-[1.5em] text-md text-muted" id="help" aria-live="polite"></p>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="border border-rock bg-wool"></i>The ball</span>
+    <span><i class="bg-warm"></i>Flippers and slings: a sling kicks the ball</span>
+    <span><i class="bg-cool"></i>Bumpers</span>
+    <span><i class="dart bg-gold"></i>Wasps</span>
+    <span><i class="box rounded-[2px] bg-fur"></i>A nest: a cell for each wasp at home</span>
+  </div>
+
+  <div class="panel data-[state=won]:border-gold data-[state=over]:border-warm data-[state=drain]:border-warm" id="panel" data-state="ready" aria-live="polite">
+    <p class="message" id="message">The ball is on the plunger.</p>
+    <button class="main" id="go" type="button" hidden>Play again</button>
+  </div>
+
+  <div class="keys items-start">
+    <p>On a phone: touch the left half or the right half of the field for each flipper, or both halves at one time. Pull a finger down the field and let go to launch the ball: a longer pull is a stronger launch. Shake the phone to nudge the table. A hard shake, or three nudges in 4 seconds, is a tilt: the flippers stop until the ball drains. On a computer: Z and M (or the two Shift keys, or the arrow keys) are the flippers, hold the down arrow and let go to launch, and the space bar nudges. A controller: the d-pad for the flippers, A to launch (hold it and let go), and B to nudge.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>The ball has a physics of its own</h3>
+      <p>The ball is a boid with one rule: the slope of the table, a function that gives a force down the table. The library moves the ball with it at each step. Then the ball puts itself on its true way along the walls, the bumpers and the flippers, in its callback <code>handle_act</code>.</p>
+    </div>
+    <div>
+      <h3>The ball checks its way along the step</h3>
+      <p>The site makes a step each 100 ms, and a fast ball moves 12 units in a step: more than the thickness of a flipper. So the ball moves in parts shorter than half its radius, and checks each part. A flipper that turns moves its face too, and the parts are then shorter. The ball does not go through a wall or a flipper.</p>
+    </div>
+    <div>
+      <h3>A press has a time</h3>
+      <p>The page sends each press of a flipper at once, as a key. The game gives it the time on the server, and sends that time to the flipper and to the ball. So the ball knows where the flipper is at each part of its step, also between two steps.</p>
+    </div>
+    <div>
+      <h3>The wasps wander near their nest</h3>
+      <p>At home, a wasp has the rules <code>wander</code>, <code>arrive</code> at its nest with a large slow radius, and <code>cohesion</code> with the wasps of its own swarm. A nest is built when half of its wasps or more are at home. Each wasp at home is a cell of the nest.</p>
+    </div>
+    <div>
+      <h3>They flee the ball</h3>
+      <p>Each wasp has the rule <code>flee</code> with the target <code>{group, ball}</code> and a radius of 9. A slow ball finds no wasps: they fly away from it. A fast ball comes before they can fly, and crosses the swarm: 10 points for each wasp on its way, times the multiplier.</p>
+    </div>
+    <div>
+      <h3>They build the nest again</h3>
+      <p>A ball through a built nest hits it (250 points), and the swarm scatters with <code>flee</code> from that point. Then the wasps come back with <code>arrive</code> and <code>cohesion</code>, and the nest is built again. The third hit opens the nest: 2,000 points, and the multiplier goes up. The three lanes at the top also make the multiplier go up.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/swarm_table/swarm_table.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The table of the header, the last data of the server for the page,
+  // the number of the last event that the page drew (-1 before the first
+  // moment), the effects of the events, the time of the last hit of each
+  // bumper and sling, and the pixels of the canvas for one unit.
+  var table = null;
+  var more = null;
+  var seen = -1;
+  var effects = [];
+  var flashes = {};
+  var px = 10;
+
+  // The flippers on this page: the fingers and keys that hold each one,
+  // and its turn here, so that a press shows at once (the server shows it
+  // with the next moment). The flipper goes up at 15 radians in a second
+  // and down at 9, as on the server.
+  var holds = { left: {}, right: {} };
+  var sides = {};
+  var turn = { left: { held: false, at: 0, from: 0 }, right: { held: false, at: 0, from: 0 } };
+
+  function progress(name, now) {
+    var t = turn[name], swing = table ? Math.abs(table.flippers[0][5] - table.flippers[0][4]) : 1;
+    var d = (now - t.at) / 1000;
+    return t.held ? Math.min(1, t.from + d * 15 / swing) : Math.max(0, t.from - d * 9 / swing);
+  }
+
+  // A press of a finger, of the mouse or of a key: the half of the table
+  // with the point of the press is its flipper.
+  function press(event) {
+    var name;
+    if (event.down) {
+      name = event.point ? (event.point[1] > 45 ? "left" : "right") : event.side;
+      if (event.id !== "key") { sides[event.id] = name; }
+      holds[name][event.id] = true;
+    } else {
+      name = event.id === "key" ? event.side : (sides[event.id] || event.side);
+      delete sides[event.id];
+      delete holds[name][event.id];
+    }
+    var held = Object.keys(holds[name]).length > 0, now = performance.now();
+    if (held !== turn[name].held) { turn[name] = { held: held, at: now, from: progress(name, now) }; }
+    scene.hold(name, held);
+  }
+
+  // A pull of the plunger: down the table, to the drain. A key pulls it
+  // with no direction.
+  function pull(event) {
+    if (!more || more.state !== "ready") { return; }
+    var v = event.vector, size = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
+    var strength = event.point === null ? event.strength : (size > 0 ? event.strength * Math.max(0, -v[0]) / size : 0);
+    strength = Math.round(strength * 100) / 100;
+    if (event.phase === "end") { scene.sense.post({ launch: strength }); } else { scene.sense.post({ plunger: strength }); }
+  }
+
+  function show(x) {
+    more = x;
+    el("panel").setAttribute("data-state", x.state);
+    var text;
+    if (x.state === "ready") {
+      text = "Ball " + x.number + " of " + (x.number + x.balls - 1) + " is on the plunger. Pull back the plunger, and let go.";
+    } else if (x.state === "play") {
+      text = x.tilt ? "Tilt! The flippers stop until the ball drains, and the ball scores nothing." :
+        (x.warn ? "Careful: one more nudge now is a tilt." :
+          (x.save ? "Ball save: if the ball drains now, it comes back. " : "") +
+          "Hit a built nest " + x.need + " times to open it. Open the three nests to win.");
+    } else if (x.state === "drain") {
+      text = x.kept ? "Ball save: the ball comes back to the plunger." :
+        (x.balls > 0 ? "The ball drained. " + x.balls + (x.balls === 1 ? " ball is" : " balls are") + " left." : "The ball drained. That was your last ball.");
+    } else if (x.state === "won") {
+      text = "The three nests are open. You win, with " + x.score + " points!";
+    } else {
+      text = "All your balls drained. Your score is " + x.score + ".";
+    }
+    if (el("message").textContent !== text) { el("message").textContent = text; }
+    el("go").hidden = !(x.state === "over" || x.state === "won");
+
+    // The new events. The events of the first moment are old: the page
+    // does not draw them.
+    var now = performance.now();
+    x.events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen) { return; }
+      if (seen >= 0) {
+        effects.push({ kind: e[1], x: e[2], y: e[3], points: e[4], more: e[5], at: now, turn: Math.random() * 6.283 });
+        if (e[1] === "bumper" || e[1] === "sling" || e[1] === "lane") { flashes[e[1] + e[5]] = now; }
+      }
+      seen = e[0];
+    });
+    if (seen < 0) { seen = 0; }
+  }
+
+  function round(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); }
+
+  // A text over the field, upright on a phone, that goes up and fades.
+  function label(ctx, view, x, y, text, color, alpha, size, rise) {
+    view.upright(x, y, function () {
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font = "600 " + Math.round(size) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.75)"; ctx.strokeText(text, 0, -rise);
+      ctx.fillStyle = color; ctx.fillText(text, 0, -rise);
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // A nest: a cell of mud for each wasp at home, the hits as dots
+  // around it, and a gold ring when it is open.
+  var cells = [[0, 0]];
+  [1, 2].forEach(function (ring) {
+    for (var k = 0; k < 6 * ring; k++) {
+      var a = 2 * Math.PI * k / (6 * ring);
+      cells.push([Math.cos(a) * ring * 1.55, Math.sin(a) * ring * 1.55]);
+    }
+  });
+
+  function nest(ctx, x, y, state, need, scale, c, now) {
+    var built = state[0], hits = state[1], open = state[2] === 1;
+    ctx.globalAlpha = 0.18; ctx.fillStyle = c.fur; round(ctx, x, y, scale * 5.2); ctx.fill(); ctx.globalAlpha = 1;
+    for (var i = 0; i < Math.min(built, cells.length); i++) {
+      var cx = x + cells[i][0] * scale, cy = y + cells[i][1] * scale;
+      ctx.beginPath();
+      for (var k = 0; k < 6; k++) { ctx.lineTo(cx + Math.cos(k * Math.PI / 3) * scale * 0.85, cy + Math.sin(k * Math.PI / 3) * scale * 0.85); }
+      ctx.closePath(); ctx.fillStyle = c.fur; ctx.fill();
+      ctx.strokeStyle = c.sand; ctx.lineWidth = Math.max(1, scale * 0.12); ctx.stroke();
+    }
+    for (var h = 0; h < need; h++) {
+      var a = -Math.PI / 2 + (h - (need - 1) / 2) * 0.5;
+      round(ctx, x + Math.cos(a) * scale * 6.3, y + Math.sin(a) * scale * 6.3, scale * 0.55);
+      if (h < hits) { ctx.fillStyle = c.gold; ctx.fill(); } else { ctx.strokeStyle = c.rock; ctx.lineWidth = Math.max(1, scale * 0.15); ctx.stroke(); }
+    }
+    if (open) {
+      ctx.strokeStyle = c.gold; ctx.lineWidth = scale * 0.35; ctx.globalAlpha = 0.7 + 0.3 * Math.sin(now * 0.005);
+      round(ctx, x, y, scale * 5.4); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+
+  // The table under the boids: the playfield, the lanes, the nests, the
+  // bumpers and the walls.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    px = scale;
+    if (!table) { return; }
+    var X = function (x) { return x * scale; }, Y = function (y) { return (height - y) * scale; };
+    ctx.beginPath();
+    table.playfield.forEach(function (p, i) { if (i === 0) { ctx.moveTo(X(p[0]), Y(p[1])); } else { ctx.lineTo(X(p[0]), Y(p[1])); } });
+    ctx.closePath();
+    ctx.fillStyle = c.cool; ctx.globalAlpha = 0.12; ctx.fill(); ctx.globalAlpha = 1;
+
+    // The name of the table.
+    view.upright(X(52), Y(45), function () {
+      ctx.globalAlpha = 0.13; ctx.fillStyle = c.wool; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = "600 " + Math.round(scale * 4.2) + "px sans-serif"; ctx.fillText("SWARM", 0, -scale * 2.4);
+      ctx.fillText("TABLE", 0, scale * 2.4); ctx.globalAlpha = 1;
+    });
+
+    // The lanes: a light in each one.
+    table.lanes.forEach(function (lane, i) {
+      var x = X((lane[0] + lane[2]) / 2), y = Y((lane[1] + lane[3]) / 2), lit = more && more.lanes[i] === 1;
+      var flash = flashes["lane" + i] && now - flashes["lane" + i] < 400;
+      round(ctx, x, y, scale * 1.3);
+      if (lit || flash) {
+        ctx.fillStyle = c.gold; ctx.fill();
+        ctx.globalAlpha = 0.3; round(ctx, x, y, scale * 2.6); ctx.fill(); ctx.globalAlpha = 1;
+      } else { ctx.strokeStyle = c.gold; ctx.globalAlpha = 0.5; ctx.lineWidth = Math.max(1, scale * 0.2); ctx.stroke(); ctx.globalAlpha = 1; }
+    });
+
+    table.nests.forEach(function (n, i) {
+      nest(ctx, X(n[0]), Y(n[1]), more ? more.nests[i] : [0, 0, 0], more ? more.need : 3, scale, c, now);
+    });
+
+    table.bumpers.forEach(function (b, i) {
+      var x = X(b[0]), y = Y(b[1]), r = b[2] * scale, hit = flashes["bumper" + i] && now - flashes["bumper" + i] < 220;
+      ctx.fillStyle = c.shade; round(ctx, x + scale * 0.4, y + scale * 0.5, r); ctx.fill();
+      ctx.fillStyle = hit ? c.gold : c.cool; round(ctx, x, y, r); ctx.fill();
+      ctx.strokeStyle = c.wool; ctx.lineWidth = scale * 0.45; round(ctx, x, y, r * 0.78); ctx.stroke();
+      ctx.fillStyle = c.wool; ctx.globalAlpha = 0.85; round(ctx, x, y, r * 0.38); ctx.fill(); ctx.globalAlpha = 1;
+    });
+
+    ctx.lineCap = "round";
+    table.walls.forEach(function (w, i) {
+      if (w[4] === "floor") { return; }
+      var hit = w[4] === "sling" && flashes["sling" + i] && now - flashes["sling" + i] < 220;
+      ctx.strokeStyle = w[4] === "sling" ? (hit ? c.gold : c.warm) : (w[4] === "post" ? c.wool : c.rock);
+      ctx.lineWidth = scale * (w[4] === "gate" ? 0.5 : (w[4] === "sling" ? 1.4 : 2 * table.thick));
+      ctx.globalAlpha = w[4] === "gate" ? 0.6 : 1;
+      ctx.beginPath(); ctx.moveTo(X(w[0]), Y(w[1])); ctx.lineTo(X(w[2]), Y(w[3])); ctx.stroke();
+    });
+    ctx.globalAlpha = 1; ctx.lineCap = "butt";
+  }
+
+  // The ball: a ball of steel with a light side. Its size is 0 when it
+  // is gone.
+  function drawBall(ctx, boid, s, c) {
+    if (boid.size <= 0 || !table) { return; }
+    var r = table.ball * px;
+    ctx.fillStyle = c.shade; round(ctx, r * 0.25, r * 0.35, r); ctx.fill();
+    var g = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r);
+    g.addColorStop(0, c.wool); g.addColorStop(1, c.rock);
+    ctx.fillStyle = g; round(ctx, 0, 0, r); ctx.fill();
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, r * 0.1); ctx.stroke();
+  }
+
+  // A flipper: from its pivot to its tip, thinner at the tip. It shows
+  // the press of this page at once.
+  function drawFlipper(ctx, boid, s, c, now) {
+    if (!table) { return; }
+    var heights = table.flippers.map(function (f) { return Math.abs((90 - f[1]) * px - boid.y); });
+    var i = heights[0] <= heights[1] ? 0 : 1, f = table.flippers[i], name = i === 0 ? "left" : "right";
+    var served = (boid.angle - f[4]) / (f[5] - f[4]);
+    var part = more && more.tilt ? served : Math.max(served, progress(name, now));
+    var angle = f[4] + Math.max(0, Math.min(1, part)) * (f[5] - f[4]);
+    var length = f[2] * px, base = (f[3] + 0.3) * px, tip = (f[3] - 0.3) * px;
+    ctx.rotate(-angle);
+    ctx.beginPath();
+    ctx.arc(0, 0, base, Math.PI / 2, 3 * Math.PI / 2);
+    ctx.lineTo(length, -tip);
+    ctx.arc(length, 0, tip, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
+    ctx.fillStyle = c.warm; ctx.fill();
+    ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, px * 0.25); ctx.stroke();
+    ctx.fillStyle = c.wool; round(ctx, 0, 0, base * 0.4); ctx.fill();
+  }
+
+  // The plunger: a knob under the ball, and its spring down to the edge
+  // of the table. Its size is the pull, in tenths.
+  function drawPlunger(ctx, boid, s, c) {
+    var down = boid.x, half = 2.6 * px;
+    ctx.strokeStyle = c.rock; ctx.lineWidth = Math.max(1, px * 0.35);
+    ctx.beginPath(); ctx.moveTo(-px, 0);
+    for (var k = 1; k <= 8; k++) { ctx.lineTo(-px - (down - px) * k / 8, (k % 2 ? 1 : -1) * half * 0.7); }
+    ctx.stroke();
+    ctx.fillStyle = boid.size > 0 ? c.warm : c.wool;
+    ctx.fillRect(-px, -half, px, 2 * half);
+  }
+
+  // A wasp: a striped body, a thin waist and two wings. Its size is its
+  // mode: 0 at home, 1 in a scatter (the wings beat fast), 2 when it
+  // builds the nest.
+  function drawWasp(ctx, boid, s, c, now) {
+    var p = (boid.number % 97) / 97 * 2 * Math.PI;
+    var beat = Math.sin(now * (boid.size === 1 ? 0.09 : 0.045) + p);
+    ctx.rotate(-boid.angle);
+    ctx.fillStyle = c.wool; ctx.globalAlpha = 0.55;
+    [-1, 1].forEach(function (side) {
+      ctx.beginPath(); ctx.ellipse(0, side * s * (0.42 + 0.12 * beat), s * 0.6, s * 0.2, side * (0.45 + 0.3 * beat), 0, 2 * Math.PI); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    if (boid.size === 1) { ctx.fillStyle = c.warm; ctx.globalAlpha = 0.35; round(ctx, 0, 0, s * 1.3); ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.fillStyle = c.gold;
+    ctx.beginPath(); ctx.ellipse(-s * 0.55, 0, s * 0.55, s * 0.3, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.night; ctx.lineWidth = Math.max(1, s * 0.13);
+    [-0.35, -0.65, -0.92].forEach(function (k) { ctx.beginPath(); ctx.moveTo(s * k, -s * 0.27); ctx.lineTo(s * k, s * 0.27); ctx.stroke(); });
+    ctx.fillStyle = c.gold; ctx.beginPath(); ctx.ellipse(s * 0.15, 0, s * 0.24, s * 0.19, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = c.night; round(ctx, s * 0.48, 0, s * 0.16); ctx.fill();
+  }
+
+  // The effects of the events, over the boids.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    effects = effects.filter(function (e) { return now - e.at < 1600; });
+    effects.forEach(function (e) {
+      var t = Math.max(0, now - e.at), k = Math.min(1, t / 900), x = e.x * scale, y = (height - e.y) * scale;
+      if (e.kind === "bumper" || e.kind === "sling") {
+        label(ctx, view, x, y, "+" + e.points, c.wool, 1.2 - t / 800, scale * 2.4, scale * 3 * t / 900);
+      } else if (e.kind === "wasps") {
+        label(ctx, view, x, y, "+" + e.points, c.gold, 1.4 - t / 1000, scale * 3, scale * 4 * t / 1000);
+      } else if (e.kind === "lane") {
+        label(ctx, view, x, y, "+" + e.points, c.gold, 1.2 - t / 800, scale * 2.4, scale * 3 * t / 900);
+      } else if (e.kind === "mult") {
+        label(ctx, view, scale * 80, (height - 45) * scale, "Multiplier ×" + e.more, c.gold, 1.6 - t / 1000, scale * 4, 0);
+      } else if (e.kind === "nest" || e.kind === "open") {
+        var open = e.kind === "open";
+        ctx.strokeStyle = open ? c.gold : c.wool; ctx.lineWidth = scale * 0.5; ctx.globalAlpha = 1 - k;
+        round(ctx, x, y, scale * (4 + (open ? 22 : 10) * k)); ctx.stroke(); ctx.globalAlpha = 1;
+        label(ctx, view, x, y, (open ? "Nest open! +" : "+") + e.points, open ? c.gold : c.wool, 1.6 - t / 1000, scale * (open ? 3.6 : 3), scale * 5 * t / 1000);
+      } else if (e.kind === "saved") {
+        label(ctx, view, x + scale * 12, y, "Ball save", c.gold, 1.6 - t / 1000, scale * 3.2, scale * 3 * t / 1000);
+      } else if (e.kind === "drain") {
+        ctx.fillStyle = c.warm; ctx.globalAlpha = Math.max(0, 0.5 - t / 1600); round(ctx, x, y, scale * (3 + 10 * k)); ctx.fill(); ctx.globalAlpha = 1;
+      } else if (e.kind === "won") {
+        label(ctx, view, scale * 80, (height - 45) * scale, "You win!", c.gold, 1.6 - t / 1000, scale * 5, 0);
+      }
+    });
+    // On the plunger: the strength of the pull, along the lane.
+    if (more && more.state === "ready") {
+      var lane = (height - 5) * scale, pull = more.pull;
+      ctx.lineCap = "round"; ctx.lineWidth = scale * 0.9;
+      ctx.strokeStyle = c.wool; ctx.globalAlpha = 0.18;
+      ctx.beginPath(); ctx.moveTo(scale * 9, lane); ctx.lineTo(scale * 39, lane); ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (pull > 0) {
+        ctx.strokeStyle = pull > 0.7 ? c.gold : c.warm;
+        ctx.beginPath(); ctx.moveTo(scale * 9, lane); ctx.lineTo(scale * (9 + 30 * pull), lane); ctx.stroke();
+      } else {
+        // A sign to pull: arrows down the lane, to the plunger.
+        ctx.strokeStyle = c.gold; ctx.lineWidth = Math.max(1, scale * 0.4);
+        for (var a = 0; a < 3; a++) {
+          var ax = scale * (16 + a * 5 - ((now / 60) % 5)), glow = 0.35 + 0.3 * Math.sin(now * 0.006 + a);
+          ctx.globalAlpha = glow;
+          ctx.beginPath(); ctx.moveTo(ax + scale * 2, lane - scale * 2); ctx.lineTo(ax, lane); ctx.lineTo(ax + scale * 2, lane + scale * 2); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      ctx.lineCap = "butt";
+    }
+    if (more && more.tilt) {
+      label(ctx, view, scale * 70, (height - 45) * scale, "TILT", c.warm, 0.6 + 0.4 * Math.sin(now * 0.008), scale * 9, 0);
+    }
+  }
+
+  var scene = Boids.scene({
+    name: "swarm-table", message: el("message"),
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    // The keys of a controller: the d-pad turns the flippers, A launches
+    // the ball (hold it and let go), and B nudges the table. On a phone
+    // the gestures do it, so these keys are not on the field.
+    keys: {
+      actions: [
+        { label: "Left flipper", key: "left", codes: ["ArrowLeft"], phone: false },
+        { label: "Right flipper", key: "right", codes: ["ArrowRight"], phone: false },
+        { label: "Launch", key: "launch", phone: false },
+        { label: "Nudge", send: { nudge: 0.4 }, phone: false }
+      ],
+      mirror: [el("go")]
+    },
+    sense: {
+      use: { press: "the flippers", pull: "launch the ball", shake: "nudge the table" },
+      help: el("help"),
+      codes: { press: { left: ["KeyZ", "ShiftLeft"], right: ["KeyM", "ShiftRight"] }, pull: ["ArrowDown"], shake: ["Space"] },
+      on: {
+        press: press,
+        pull: pull,
+        shake: function (shake) { scene.sense.post({ nudge: shake.strength }); }
+      }
+    },
+    shapes: { ball: drawBall, flipper: drawFlipper, plunger: drawPlunger, wasp: drawWasp }, beneath: beneath, above: above,
+    onStart: function (header) { table = header.table; more = null; seen = -1; effects = []; flashes = {}; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  el("go").addEventListener("click", function () { scene.send({ go: true }); });
+</script>
+</body>
+</html>

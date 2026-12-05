@@ -157,7 +157,8 @@ true = boids_field:distance(Ways, Start) > 7.0,
   the cell and two neighbors that are neighbors too. Beside a blocked
   cell, a triangle with the blocked cell as a corner unfolds: its
   corners are then the cell, the open neighbor, and the cell across the
-  blocked corner. In open land, the value is the straight distance to
+  blocked corner, and its cost is the larger of the costs of the cell
+  and of the open neighbor. In open land, the value is the straight distance to
   the goal, to 0.8 % at each angle, and beside a wall at each angle, to
   0.93 %.
 - **The options are in rings of hexagons:** `exact` is the number of

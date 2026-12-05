@@ -71,7 +71,12 @@ loads as before.
   integers, the buckets, the exact start, the margin and the limit of
   the fields on squares. The values are the same in each order of the
   march: the value of a triangle is the floor of the value of its
-  equation, with an exact integer square root. `exact` and `margin` are
+  equation, with an exact integer square root. An unfolded triangle has
+  the larger of the costs of the cell and of its open neighbor, so a way
+  pays the cost of a gate in a wall of blocked hexagons: a gate of the
+  cost 7 adds 5.3 to 6, as in a wall of the cost 100 (before the fix, a
+  way went along the edge between the gate and a blocked hexagon, and
+  the gate added 0 to 0.7). `exact` and `margin` are
   in rings of hexagons. `direction/2` is the mean of the 3 hexagons whose
   centers make the triangle around a position (barycentric), and near a
   wall it goes to the center of the next cell of the way: the steepest
@@ -329,6 +334,74 @@ loads as before.
   - Ant Trail: ants make a trail to food with a scent.
   - Tag Yard: children play tag, and the child that is "it" changes.
   - Firefly Field: fireflies that see each other come to flash together.
+  - Swoop Wing: a formation shooter. Wings of swifts dive behind their leaders, and a
+    wing that loses its leader scatters, then gets a new leader.
+  - Hedge Run: a mouse eats the seeds of a hedge maze, and four cats hunt it, each in its own
+    way: fields of directions that follow the mouse, `wander` and `pursue`, `follow`, and
+    `evade` after a berry.
+  - Caterpillar Drop: a chain shooter, where a hit splits a chain of segments, and
+    the segment behind the hit becomes a head.
+  - Crab Crossing: a race of crabs across lanes of fish, in one world that
+    all the visitors of the page share.
+  - Hill Fort: a tank battle for one or two players on one device, in a maze of hexagons.
+    Squads of tanks with a leader (`leader`, a relation and `separation`) come to a fort;
+    in their fields a wall is a cost, so a squad goes around a wall or breaks through it. A
+    broken wall is a new grid, and only the fields that it changes are made again.
+  - Ark Arena: an arena shooter with two sticks and a shake of the phone (`sense.js`). Packs
+    of grunts (`pursue`, `separation`, `cohesion`), runners that `evade` the sight of the
+    rover, splitters that start a smaller splitter with a relation to it (`leader`), and
+    herds of goats that `flee` the hordes.
+  - Spin Well: a tube shooter with a spinner. A lantern rides the rim of a well of 16
+    lanes: a finger that circles the well, or the phone flat on a table as a dial, turns
+    it. Flocks of beetles climb the lanes behind their leaders (`follow`, `leader` and a
+    relation), a leader jumps out of the light and its flock follows it, bats flow to
+    the dark lanes (`flow` with a field that is a function), and a creature at the rim
+    walks along the rim to the lantern.
+  - Sky Gallery: a light gun at a fair. Point the phone to move the sight, tap to fire, and
+    turn the phone face down and up again to load the gun. Balloon drones dodge the sight
+    (`dodge`), a shot scatters them (`flee`), and their leader holds its place (`arrive`)
+    while they come back to it (`leader`). A flock with no leader wanders, and decoys come
+    to the sight.
+  - Bloom Guard: an arcade game with a trackball, in a garden. A flick spins the ball and
+    the rain cloud glides on, a tap drops a shower, and a pinch sets its size. Swarms of
+    locusts dive from the sky at the flower beds and the rain barrels on the ground
+    (`seek`, `cohesion` in their swarm, `separation`), faster in each wave. A shower
+    scatters a swarm (`flee`), the swarm forms again (`cohesion`, `arrive`) and dives
+    again, and a shower washes the locusts that it covers. A bed that a swarm reaches is
+    lost, and the barrels that stand fill the cloud.
+  - Flock Wall: a brick breaker for the tilt of a phone. The wall is a flock of birds that
+    hold their places (`arrive`). A hit scatters the birds near it (`flee` and `separation`,
+    with `alignment` and `cohesion`), and the wall closes its gaps. A swipe as the ball meets
+    the paddle curves the ball, with a rule of its own.
+  - Swarm Table: a pinball for the controls of a phone (a pull on the plunger, a touch on
+    each half of the field for the flippers, a shake to nudge the table). The ball has a
+    physics of its own and checks its way along each step; swarms of wasps flee it, and
+    build their nests again with `arrive` and `cohesion`.
+- A controller (the Gamepad API) plays each game with keys: the site maps it to the keys of
+  the game (`examples/priv/assets/gamepad.js`), with a second controller for player 2.
+- A game of the site can use the gestures and the motion of the person
+  (`examples/priv/assets/sense.js`): the tilt, the heading, the aim and a shake of the
+  phone, face down, and gestures with many fingers (a tap, a drag, a flick, a pinch, a
+  twist, a spin, a pull, two sticks), in the directions of the world. Each input has a
+  way with the mouse and the keys, and the sticks come from a controller too (the left
+  stick also moves the aim). A game can take no motion of the phone (`motion: false`): its
+  tilt then comes from the keys, the mouse and a controller. Shift and a click is a tap of
+  two fingers, and in a game with no heading the wheel alone is a pinch. A check in
+  Chromium with fake sensors runs in CI (`examples/sense_check.js`).
+- Code forks: the button Fork of a game opens the core of the game as a script in Erlang or in
+  Elixir in the playground (Hedge Run, Swoop Wing and Night Fold). The visitor changes the code
+  and runs it, through a restricted evaluation with an allowlist (`erl_eval`, and Elixir
+  expanded to the same Erlang forms), with budgets of time, reductions and memory. A fork runs
+  only where the VM is the visitor's own (GitHub Pages, or `BOIDS_FORKS=code`); on Workers, the
+  button goes to GitHub Pages. A link of Share has the code, and does not run it before Run.
+  way with the mouse and the keys, and the sticks come from a controller too. The tilt
+  tells the input that moved it last (`tilt.from`), and in a game with no sticks the left
+  stick of a controller gives the tilt. A check in Chromium with fake sensors runs in CI
+  (`examples/sense_check.js`).
+  way with the mouse and the keys, and the sticks come from a controller too. A check in
+  Chromium with fake sensors runs in CI (`examples/sense_check.js`). The spin follows its
+  finger also while other fingers touch the field, and an input of `use` with `false`
+  gives its events with no part in the line of the controls.
 - On a phone in portrait, the site turns the world of a game by 90
   degrees, so that all of it shows on the tall screen. The keys, the
   readings and the message of the game are on the field. A check of
@@ -339,11 +412,17 @@ loads as before.
   visitor comes back. The scene of a page that is gone stops in 30
   seconds at most. A visitor above the limit waits in a line, and gets
   a scene when a scene stops.
+- A scene can be one world that all the visitors of its page share
+  (`BoidsExamples.World`): it takes one place of the line, and stops
+  after its last visitor. Its page checks each message, and a bad
+  message closes the socket. On GitHub Pages, the page of Crab Crossing
+  connects to the shared world of the site on Workers (the option
+  `server` of `Boids.scene`).
 - The site is also a static site on GitHub Pages
   (`https://sntran.github.io/boids/`), where the app runs in the browser
-  of each visitor (`beam.com --page`): each visitor has a VM of their
-  own, so the scenes of the visitors share no limit. The pages put the
-  base path of the VM before their addresses (`BoidsExamples.Page`).
+  of each visitor (`beam.com --target wasm32`): each visitor has a VM of
+  their own, so the scenes of the visitors share no limit. The pages put
+  the base path of the VM before their addresses (`BoidsExamples.Page`).
 - The examples draw animals (birds, sheep, dogs, wolves, fish, deer,
   foxes, bees, beetles, ants, ducks, fireflies and people) on a ground
   of grass, water, sand, a floor or night.

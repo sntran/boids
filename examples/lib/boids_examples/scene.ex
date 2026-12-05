@@ -14,6 +14,10 @@ defmodule BoidsExamples.Scene do
   (`BoidsExamples.Socket`): the page closes it when the visitor leaves the
   page or hides it, and the server closes it after 30 seconds at most
   with no message.
+
+  A shared scene (`c:shared/0`) is one world that all the visitors of
+  its page see (`BoidsExamples.World`). It takes one place of the line
+  for all its visitors, and it stops when its last visitor goes.
   """
 
   @typedoc "A scene: its space (the map of `boids:space/1`), and what its module keeps."
@@ -31,8 +35,11 @@ defmodule BoidsExamples.Scene do
   @doc "More for a moment: `r` (readings for the page), and other keys."
   @callback more(t(), pos_integer()) :: map()
 
-  @doc "A message of the visitor."
-  @callback input(t(), map()) :: :ok
+  @doc """
+  A message of the visitor. A shared scene can give `{:close, TEXT}` for
+  a bad message: the socket of the visitor then closes (see `input/2`).
+  """
+  @callback input(t(), term()) :: :ok | {:close, String.t()}
 
   @doc "The work of each second: for example new boids for boids that are gone."
   @callback direct(t()) :: :ok
@@ -57,11 +64,31 @@ defmodule BoidsExamples.Scene do
   """
   @callback line() :: boolean()
 
-  @optional_callbacks waits: 0, line: 0, more: 2, input: 2, direct: 1, header: 1
+  @doc """
+  True for a scene that the visitors share: one world for all the
+  visitors of its page, with one place of the line (`BoidsExamples.World`).
+  The scene that a visitor gets has the key `player`, the process of that
+  visitor: `look/2`, `more/2` and `input/2` get it. The default is false:
+  each visitor has a world of its own.
+  """
+  @callback shared() :: boolean()
+
+  @doc "A visitor comes to a shared scene (the key `player` is not in the scene)."
+  @callback join(t(), pid()) :: :ok
+
+  @doc "A visitor goes from a shared scene."
+  @callback leave(t(), pid()) :: :ok
+
+  @optional_callbacks waits: 0, line: 0, more: 2, input: 2, direct: 1, header: 1, shared: 0, join: 2, leave: 2
 
   @doc "True for a scene that waits for a definition of the page (see `c:waits/0`)."
   def waits?(module) do
     Code.ensure_loaded?(module) and function_exported?(module, :waits, 0) and module.waits()
+  end
+
+  @doc "True for a scene that the visitors share (see `c:shared/0`)."
+  def shared?(module) do
+    Code.ensure_loaded?(module) and function_exported?(module, :shared, 0) and module.shared()
   end
 
   @doc "The milliseconds between two steps of a boid, and between two moments for the page."
@@ -79,15 +106,24 @@ defmodule BoidsExamples.Scene do
   process is in the line: see `BoidsExamples.Line` for the messages that
   it then gets. With the message `{BoidsExamples.Line, :free}`, a place is
   kept for the process: it calls this function again.
+
+  The process joins the world of a shared scene (`c:shared/0`), and the
+  world starts with the first visitor (`BoidsExamples.World.join/2`).
   """
   def start(module, arg) do
+    if shared?(module), do: BoidsExamples.World.join(module, arg), else: start_own(module, arg)
+  end
+
+  defp start_own(module, arg) do
     case enter(module) do
       :ok ->
         case module.start(arg) do
           {:ok, scene} ->
             guard = guard(self(), scene.space)
             :ok = BoidsExamples.Line.hand(self(), guard)
-            {:ok, Map.merge(scene, %{module: module, guard: guard})}
+            # A scene can give another module for its callbacks: the
+            # playground gives the module of a fork (BoidsExamples.Fork).
+            {:ok, Map.merge(%{module: module}, Map.put(scene, :guard, guard))}
 
           {:error, _reason} = error ->
             :ok = BoidsExamples.Line.leave()
@@ -133,7 +169,13 @@ defmodule BoidsExamples.Scene do
   calls this function, for its next scene (`start/2`), also when other
   visitors wait in the line.
   """
-  def stop(%{guard: guard}, options \\ []) do
+  def stop(scene, options \\ [])
+
+  # The visitor goes from a shared world. The world stops after its last
+  # visitor.
+  def stop(%{world: world}, _options), do: BoidsExamples.World.leave(world)
+
+  def stop(%{guard: guard}, options) do
     if options[:keep], do: BoidsExamples.Line.hand(guard, self())
     ref = Process.monitor(guard)
     send(guard, :stop)
@@ -185,8 +227,16 @@ defmodule BoidsExamples.Scene do
     end
   end
 
+  @doc """
+  A message of the page to its scene. A scene of one visitor gets only a
+  JSON object. A shared scene gets each message, also a text that is not
+  JSON (as nil), so that it can check each one: the result `{:close,
+  TEXT}` closes the socket of the page.
+  """
   def input(%{module: module} = scene, message) do
-    if function_exported?(module, :input, 2), do: module.input(scene, message), else: :ok
+    if function_exported?(module, :input, 2) and (is_map(message) or is_map_key(scene, :world)),
+      do: module.input(scene, message),
+      else: :ok
   end
 
   @doc "The direction of a velocity, as an angle."

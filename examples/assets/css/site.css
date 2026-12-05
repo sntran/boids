@@ -40,7 +40,7 @@
 @source "../../priv/assets/*.js";
 /* Words of the texts and of the scripts that are also names of utility
    classes. No page uses them as classes. */
-@source not inline("blur fixed grow hidden inline resize ring shadow table transform visible");
+@source not inline("absolute blur filter fixed grow hidden inline resize ring shadow table transform visible");
 
 /* A phone in portrait, as in scene.js. */
 @custom-variant phone (@media (max-width: 700px) and (orientation: portrait));
@@ -135,8 +135,7 @@
    smaller than its text. The optimizer gives each step as a number: the
    CSS has no variable for the sizes of the text. */
 @function --step(--n, --base: 0.9375rem) {
-  --ratio: 1.2;
-  result: calc(var(--base) * pow(var(--ratio), var(--n)));
+  result: calc(var(--base) * pow(1.2, var(--n)));
 }
 
 /* A color that is transparent in part: --part of the color, and the rest
@@ -368,7 +367,9 @@
   h2 { margin-bottom: 6px; font-size: --step(1); line-height: 1.5; }
   h3 { margin-bottom: 4px; font-size: --step(0); }
   canvas { width: 100%; height: auto; }
-  button, select { @apply --button; }
+  button, select, a.button { @apply --button; }
+  /* A link that looks as a button: the button Fork of a game. */
+  a.button { display: inline-block; text-decoration: none; }
   /* The code is one step smaller than the text around it. */
   code, pre { font-family: var(--font-data); font-size: --step(-1, 1em); font-variant-ligatures: none; }
   code { color: var(--color-ink); }
@@ -379,7 +380,7 @@
   th { color: var(--color-muted); font-size: --step(-1); font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; }
   textarea {
     width: 100%; min-height: 420px; padding: 12px 14px; resize: vertical; color: var(--color-ink);
-    font-size: --step(-1); line-height: 1.5; font-family: var(--font-data); tab-size: 2;
+    font-size: --step(-1); line-height: 1.5; font-family: var(--font-data); tab-size: 2; font-variant-ligatures: none;
   }
 }
 
@@ -395,7 +396,7 @@
   .field, .notice, pre, textarea, .docs .doc :not(pre) > code { @apply --frame; }
   /* On the pages of docs/, the code in a text has a frame. */
   .docs .doc :not(pre) > code { padding: 0 3px; border-radius: 3px; }
-  .source, .tag, .rating { @apply --badge; }
+  .source, .tag, .rating, .gamepad { @apply --badge; }
   .tag { margin-left: 8px; padding: 1px 7px; background: none; vertical-align: 2px; }
   .rating { background: none; color: inherit; letter-spacing: 0.07em; }
   .card, .panel, .flock-lab .result { @apply --card; }
@@ -409,6 +410,24 @@
      a phone (the classes phone and bar of the field). */
   .field { position: relative; overflow: hidden; }
   .source { position: absolute; top: 10px; left: 10px; }
+  /* A note of the controllers (gamepad.js): "Controller 1 connected". */
+  .gamepad { position: absolute; z-index: 4; top: 10px; right: 10px; color: var(--color-ink); }
+  /* The gestures and the motion (sense.js): the button that starts the
+     motion on iOS, a note (the line of the controls, or the calibration of
+     the aim), and a ring with a knob for each stick under a thumb. */
+  .sense-start { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .sense-note {
+    position: absolute; z-index: 4; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 90%;
+    padding: 4px 10px; border: 1px solid var(--color-line); border-radius: 4px; background: --transparent(var(--color-panel), 90%);
+    font-size: --step(-1); text-align: center; pointer-events: none;
+  }
+  .sense-stick {
+    position: absolute; z-index: 2; border: 2px solid --transparent(var(--color-ink), 35%); border-radius: 50%;
+    transform: translate(-50%, -50%); pointer-events: none;
+  }
+  .sense-stick i {
+    position: absolute; left: 30%; top: 30%; width: 40%; height: 40%; border-radius: 50%; background: --transparent(var(--color-ink), 30%);
+  }
   /* A text on the field while the page has no scene: the page waits for a
      free scene, or has no connection. */
   .notice {
@@ -446,6 +465,7 @@
   .field.phone .hud .reading span { font-size: --step(-2); }
   .field.phone .hud .reading b { font-size: --step(-1); }
   .field.phone .source { left: 8px; top: 5px; padding: 1px 6px; font-size: --step(-2); }
+  .field.phone .gamepad { right: 8px; top: 5px; padding: 1px 6px; font-size: --step(-2); }
   /* The message of the game, in a band below the readings. */
   .field.phone .band {
     display: block; position: absolute; z-index: 3; left: 0; right: 0; padding: 7px 12px; line-height: 1.4;
@@ -485,11 +505,11 @@
     .two [data-phone="tools"] { margin-top: 0; }
   }
 
-  /* The list of the games (/examples): the games come into the page one
+  /* A grid of cards (/examples, /docs): the cards come into the page one
      after the other (sibling-index), with no motion when the reader asks
      for less motion. */
   @media (prefers-reduced-motion: no-preference) {
-    .games > li { animation: rise 0.4s ease-out backwards; animation-delay: calc(sibling-index() * 40ms); }
+    .cards > li { animation: rise 0.4s ease-out backwards; animation-delay: calc(sibling-index() * 40ms); }
   }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 

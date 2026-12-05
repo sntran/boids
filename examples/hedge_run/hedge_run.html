@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hedge Run</title>
+<meta name="description" content="A maze chase made with boids: a mouse eats the seeds of a hedge maze, and four cats hunt it, each in its own way.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Hedge Run</h1>
+    <p class="max-w-[66ch] text-lg text-muted">You are a mouse in a garden of hedges. Eat all the seeds of the maze. Four cats hunt you, and each cat hunts in its own way. Eat a berry, and for some seconds the cats run from you: catch one, and it goes back to its den.</p>
+  </div>
+
+  <div class="field">
+    <canvas class="phone:[touch-action:none]" id="field" width="1600" height="889" role="img" aria-label="A maze of hedges with seeds, berries, a mouse and four cats"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="ways" type="button" aria-pressed="false">Hide the fields</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="bg-fur"></i>You, the mouse</span>
+    <span><i class="bg-warm"></i>Tracker</span>
+    <span><i class="bg-plum"></i>Ambusher</span>
+    <span><i class="bg-gold"></i>Prowler</span>
+    <span><i class="bg-cool"></i>Warden</span>
+    <span><i class="bg-rock"></i>A cat that runs from you</span>
+    <span><i class="box rounded-[2px] bg-warm opacity-30"></i>Where the tracker smells you</span>
+  </div>
+
+  <div class="panel data-[state=lost]:border-warm data-[state=cleared]:border-cool data-[state=won]:border-cool" id="panel" data-state="play" aria-live="polite">
+    <p class="message" id="message">Eat all the seeds of the maze.</p>
+    <button class="main" id="next" type="button" hidden>Next garden</button>
+  </div>
+
+  <div class="grid grid-cols-2 items-start gap-x-7 gap-y-4 max-[720px]:grid-cols-1">
+    <div class="keys" id="keys">
+      <p>Run with the arrow keys or W, A, S and D. The mouse runs on until a hedge stops it. Press a key before a crossing, and the mouse turns at the crossing. On a phone, swipe on the maze, or use the arrows on the field.</p>
+    </div>
+    <div>
+      <h3>The cats</h3>
+      <ul class="flex flex-col gap-1 text-md *:flex *:items-baseline *:gap-2.5 *:border-b *:border-line *:py-1 [&_i]:inline-block [&_i]:size-2.5 [&_i]:flex-none [&_i]:rounded-full">
+        <li><i class="bg-warm"></i><span><b>Tracker:</b> follows your scent through the maze, with a field of directions to your cell. Far from you, it smells nothing, and wanders.</span></li>
+        <li><i class="bg-plum"></i><span><b>Ambusher:</b> follows a field to the cell where you will be, some cells in front of you.</span></li>
+        <li><i class="bg-gold"></i><span><b>Prowler:</b> wanders. When it sees you near it, it chases you.</span></li>
+        <li><i class="bg-cool"></i><span><b>Warden:</b> walks its path (the dashed line). When it sees you in front of it, it chases you, then it goes back to its path.</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>The hedges are a grid</h3>
+      <p>The maze is a grid of the world (<code>boids_grid</code>), and each animal has the option <code>walkable</code> with that grid. The rules give forces, and no force can push an animal into a hedge: an animal that runs into a hedge slides along it. The force of the mouse is a rule of its own, a function that keeps it in the middle of the path.</p>
+    </div>
+    <div>
+      <h3>Fields that move with the mouse</h3>
+      <p>The tracker and the ambusher use the rule <code>flow</code> with a field of directions (<code>boids_field</code>): the shortest way around the hedges to a goal. When the mouse goes into a new cell, the goal moves, and the director makes the field again. It does not make a field at each step: the reading Fields counts them. Each field has a limit, the nose of its cat, so it has only a window of the maze around its goal. The tint shows where the tracker smells you.</p>
+    </div>
+    <div>
+      <h3>Four ways to hunt</h3>
+      <p>The prowler has the rule <code>wander</code>, and changes it to <code>pursue</code> when it sees you near it, with no hedge between you. The warden has the rule <code>follow</code> along a loop of the maze. When it loses you, it goes back to its loop with a field to all the cells of the loop.</p>
+    </div>
+    <div>
+      <h3>The berry</h3>
+      <p>After you eat a berry, the cats have the rule <code>evade</code>: they run from the place where you will be. A cat that you catch then goes to its den with a field to the den, rests there, and hunts again. Each cat, and the mouse, is a <code>gen_boid</code> process.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/hedge_run/hedge_run.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+  var game = { gardens: [], cell: 6, x: null, ways: true };
+  // The colors of the cats, in the order of their numbers.
+  var catColors = ["warm", "plum", "gold", "cool"];
+
+  // A map of hexadecimal digits from the server: true for a cell in it.
+  // Each digit has 4 cells, row after row from the bottom row.
+  function inMap(hex, cols, i, j) {
+    var n = j * cols + i;
+    var digit = parseInt(hex.charAt(n >> 2), 16);
+    return !isNaN(digit) && ((digit >> (3 - (n & 3))) & 1) === 1;
+  }
+
+  function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(r, 0.1), 0, 2 * Math.PI); }
+
+  function oval(ctx, x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(rx, 0.1), Math.max(ry, 0.1), 0, 0, 2 * Math.PI); }
+
+  // A number from 0 to 1 for a number: the same each time.
+  function seeded(n) { var x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+
+  // The hedges of a maze, drawn one time in a canvas of their own.
+  var painted = { key: "", canvas: null };
+  function hedges(garden, scale, c) {
+    var key = game.x.garden + "|" + scale + "|" + c.leaf + "|" + c.shade;
+    if (painted.key === key) { return painted.canvas; }
+    var rows = garden.rows, cell = game.cell * scale;
+    var g = document.createElement("canvas");
+    g.width = Math.ceil(rows[0].length * cell);
+    g.height = Math.ceil(rows.length * cell);
+    var gx = g.getContext("2d");
+    var hedge = function (i, r) { return r >= 0 && r < rows.length && i >= 0 && i < rows[0].length && rows[r].charAt(i) === "#"; };
+    var inset = cell * 0.06, round = cell * 0.32;
+    // A block for each cell, with round corners, joined to the blocks next to it.
+    function blocks(dx, dy) {
+      rows.forEach(function (row, r) {
+        for (var i = 0; i < row.length; i++) {
+          if (!hedge(i, r)) { continue; }
+          var x = i * cell + dx, y = r * cell + dy;
+          gx.beginPath();
+          if (gx.roundRect) { gx.roundRect(x + inset, y + inset, cell - 2 * inset, cell - 2 * inset, round); } else { gx.rect(x + inset, y + inset, cell - 2 * inset, cell - 2 * inset); }
+          gx.fill();
+          if (hedge(i + 1, r)) { gx.fillRect(x + cell / 2, y + inset, cell, cell - 2 * inset); }
+          if (hedge(i, r + 1)) { gx.fillRect(x + inset, y + cell / 2, cell - 2 * inset, cell); }
+          if (hedge(i + 1, r) && hedge(i, r + 1) && hedge(i + 1, r + 1)) { gx.fillRect(x + cell / 2, y + cell / 2, cell, cell); }
+        }
+      });
+    }
+    gx.fillStyle = c.shade;
+    blocks(cell * 0.08, cell * 0.12);
+    // The leaves are a little transparent: the hedges are lighter on a
+    // light ground, and darker on a dark ground.
+    gx.fillStyle = c.leaf;
+    gx.globalAlpha = 0.8;
+    blocks(0, 0);
+    gx.globalAlpha = 1;
+    // Leaves: small round tufts, lighter and darker, at places of their own.
+    rows.forEach(function (row, r) {
+      for (var i = 0; i < row.length; i++) {
+        if (!hedge(i, r)) { continue; }
+        for (var k = 0; k < 6; k++) {
+          var n = (r * row.length + i) * 7 + k;
+          gx.fillStyle = k < 3 ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)";
+          circle(gx, i * cell + cell * (0.2 + 0.6 * seeded(n)), r * cell + cell * (0.2 + 0.6 * seeded(n + 0.5)), cell * (0.08 + 0.07 * seeded(n + 0.25)));
+          gx.fill();
+        }
+      }
+    });
+    painted.key = key;
+    painted.canvas = g;
+    return g;
+  }
+
+  // The maze, the fields, the seeds and the berries, under the animals.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    var x = game.x, garden = x && game.gardens[x.garden - 1];
+    if (!garden) { return; }
+    var cols = garden.rows[0].length, cell = game.cell * scale;
+    // The center of a cell {i, j} in pixels: j is from the bottom.
+    var at = function (i, j) { return [(i + 0.5) * cell, (height - (j + 0.5) * game.cell) * scale]; };
+
+    if (game.ways) {
+      // Where the tracker smells the mouse: the cells of its field, in the limit.
+      ctx.fillStyle = c.warm;
+      ctx.globalAlpha = 0.07;
+      for (var j = 0; j < garden.rows.length; j++) {
+        for (var i = 0; i < cols; i++) {
+          if (inMap(x.scent, cols, i, j)) { ctx.fillRect(i * cell, (height - (j + 1) * game.cell) * scale, cell, cell); }
+        }
+      }
+      ctx.globalAlpha = 1;
+      // The loop of the warden.
+      ctx.strokeStyle = c.cool;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 9]);
+      ctx.beginPath();
+      garden.path.forEach(function (p) { var q = at(p[0], p[1]); ctx.lineTo(q[0], q[1]); });
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // The goal of the ambusher.
+      var goal = at(x.ahead[0], x.ahead[1]);
+      ctx.strokeStyle = c.plum;
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 2.5;
+      circle(ctx, goal[0], goal[1], cell * 0.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(goal[0] - cell * 0.42, goal[1]); ctx.lineTo(goal[0] + cell * 0.42, goal[1]);
+      ctx.moveTo(goal[0], goal[1] - cell * 0.42); ctx.lineTo(goal[0], goal[1] + cell * 0.42);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.drawImage(hedges(garden, scale, c), 0, 0);
+
+    // The nest of the mouse: a hole in the ground.
+    var nest = at(garden.nest[0], garden.nest[1]);
+    ctx.fillStyle = c.fur;
+    oval(ctx, nest[0], nest[1], cell * 0.36, cell * 0.36); ctx.fill();
+    ctx.fillStyle = c.edge;
+    oval(ctx, nest[0], nest[1], cell * 0.26, cell * 0.26); ctx.fill();
+
+    // The dens of the cats: a basket in the color of the cat.
+    garden.dens.forEach(function (den, n) {
+      var p = at(den[0], den[1]);
+      ctx.fillStyle = c.panel;
+      ctx.globalAlpha = 0.6;
+      circle(ctx, p[0], p[1], cell * 0.42); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = c[catColors[n]];
+      ctx.lineWidth = 3;
+      circle(ctx, p[0], p[1], cell * 0.42); ctx.stroke();
+    });
+
+    // The seeds.
+    ctx.fillStyle = c.gold;
+    for (var r = 0; r < garden.rows.length; r++) {
+      for (var k = 0; k < cols; k++) {
+        if (inMap(x.seeds, cols, k, r)) { var s = at(k, r); circle(ctx, s[0], s[1], 0.55 * scale); ctx.fill(); }
+      }
+    }
+
+    // The berries: three red balls and a leaf.
+    var grow = 1 + 0.1 * Math.sin(now * 0.006);
+    x.berries.forEach(function (b) {
+      var p = at(b[0], b[1]), q = 0.75 * scale * grow;
+      ctx.fillStyle = c.leaf;
+      oval(ctx, p[0] + q * 0.9, p[1] - q * 1.3, q * 0.7, q * 0.35); ctx.fill();
+      [[-0.7, 0.35], [0.7, 0.35], [0, -0.6]].forEach(function (d) {
+        ctx.fillStyle = c.warm;
+        circle(ctx, p[0] + d[0] * q, p[1] + d[1] * q, q); ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.35)";
+        circle(ctx, p[0] + d[0] * q - q * 0.3, p[1] + d[1] * q - q * 0.3, q * 0.3); ctx.fill();
+      });
+    });
+  }
+
+
+  // Change the message only when its text changes.
+  var said = "";
+  function say(html) {
+    if (html !== said) { said = html; el("message").innerHTML = html; }
+  }
+
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  function show(x) {
+    game.x = x;
+    el("panel").setAttribute("data-state", x.phase);
+    var next = el("next");
+    var name = x.name + " (garden " + x.garden + " of " + x.gardens + ")";
+    // The name of the garden in a sentence: "the herb garden".
+    var inside = x.name.charAt(0).toLowerCase() + x.name.slice(1);
+    if (x.phase === "play") {
+      say(x.fright > 0
+        ? "<b>The cats are afraid of you.</b> Catch them before the berry ends. " + plural(x.left, "seed") + " left."
+        : name + ". Eat all the seeds: " + plural(x.left, "seed") + " left.");
+      next.hidden = true;
+    } else if (x.phase === "caught") {
+      say("<b>A cat caught you.</b> " + (x.lives === 1 ? "1 life" : x.lives + " lives") + " left.");
+      next.hidden = true;
+    } else if (x.phase === "cleared") {
+      say("<b>You ate all the seeds of " + inside + ".</b> You sent " + plural(x.sent, "cat") + " back to the dens.");
+      next.textContent = "Next garden";
+      next.hidden = false;
+    } else if (x.phase === "won") {
+      say("<b>You ate all the seeds of all the gardens.</b> The cats go hungry today.");
+      next.textContent = "Play again";
+      next.hidden = false;
+    } else {
+      say("<b>The cats caught you 3 times.</b> Try " + inside + " again.");
+      next.textContent = "Try again";
+      next.hidden = false;
+    }
+  }
+
+  var scene = Boids.scene({
+    name: "hedge-run", message: el("message"),
+    keys: { into: el("keys"), pad: true, actions: [], mirror: [el("next")] },
+    canvas: el("field"), beneath: beneath, shapes: {mouse: Boids.shapes.mouse, cat: Boids.shapes.cat}, readings: el("readings"), source: el("source"),
+    onStart: function (header) { game.gardens = header.gardens; game.cell = header.cell; painted.key = ""; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("ways"), function () { game.ways = !game.ways; return !game.ways; }, ["Hide the fields", "Show the fields"]);
+  el("next").addEventListener("click", function () { scene.send({next: true}); });
+
+  // A swipe on the field gives the mouse a direction of the screen: the
+  // scene changes it to a direction of the world.
+  var swipe = null;
+  el("field").addEventListener("touchstart", function (event) {
+    var t = event.changedTouches[0];
+    swipe = [t.clientX, t.clientY];
+  }, { passive: true });
+  el("field").addEventListener("touchend", function (event) {
+    if (!swipe) { return; }
+    var t = event.changedTouches[0], dx = t.clientX - swipe[0], dy = t.clientY - swipe[1];
+    swipe = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) { return; }
+    var name = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+    scene.send({ go: scene.direction(name) });
+  });
+</script>
+</body>
+</html>

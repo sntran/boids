@@ -3,9 +3,9 @@ defmodule BoidsExamples.Scenes.Playground do
   The scene of the playground: a world with the boids of the
   definition of a visitor.
 
-  A definition is data (JSON), and not code: the site runs no code of a
-  visitor. It has the box, the rocks, and the kinds of boids. Each kind
-  has its number of boids, its options, and its rules. A kind can have
+  A definition is data (JSON), and not code. It has the box, the rocks,
+  and the kinds of boids. Each kind has its number of boids, its options,
+  and its rules. A kind can have
   other rules when its boids see a boid of a group (`when`), and its
   boids can follow each other in a chain (`follows`).
 
@@ -19,6 +19,10 @@ defmodule BoidsExamples.Scenes.Playground do
   The names of the rules and of their options are those of `boids_boid`.
   A target is a point `[X, Y]`, the name of a group, or `"leader"` (the
   boid that this boid follows).
+
+  A definition `{"code": TEXT, "language": "erlang" | "elixir"}` is a code
+  fork: `BoidsExamples.Fork` runs it, only where the VM is the visitor's
+  own.
   """
   @behaviour BoidsExamples.Scene
 
@@ -57,7 +61,11 @@ defmodule BoidsExamples.Scenes.Playground do
   @colors ~w(ink warm cool rock wool fur gold leaf plum)
   @grounds ~w(none grass water sand floor night)
 
+  # A definition with code is a code fork (BoidsExamples.Fork): its scene
+  # has the module of the fork for its callbacks.
   @impl true
+  def start(%{"code" => _} = definition), do: BoidsExamples.Fork.start(definition)
+
   def start(definition) do
     {:ok, build(definition)}
   catch

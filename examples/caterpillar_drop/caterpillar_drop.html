@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caterpillar Drop</title>
+<meta name="description" content="A chain shooter made with boids: spray a caterpillar that winds through a garden, and each hit cuts it in two.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Caterpillar Drop</h1>
+    <p class="max-w-[66ch] text-lg text-muted">A caterpillar comes out of the hedge and winds through the garden to your bed. Spray it with water. A hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. Each segment is one Erlang process that follows the segment before it.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="A gardener who sprays water at a caterpillar that winds through a garden with stones and leaves"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="links" type="button" aria-pressed="true">Relations</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="size-3 border border-line bg-warm"></i>You, the gardener</span>
+    <span><i class="size-3 border border-line bg-plum"></i>Heads</span>
+    <span><i class="size-3 border border-line bg-leaf"></i>Segments</span>
+    <span><i class="size-3 border border-line bg-cool"></i>Drops of water</span>
+    <span><i class="size-3 border border-line bg-rock"></i>Stones</span>
+    <span><i class="box h-[11px] w-4 rounded-[3px] border border-line bg-fur opacity-55"></i>Your bed</span>
+  </div>
+
+  <div class="panel data-[state=clear]:border-gold data-[state=won]:border-gold data-[state=lost]:border-warm" id="panel" data-state="playing" aria-live="polite">
+    <p class="message" id="message">Spray the caterpillar before a head comes into your bed.</p>
+    <div class="flex flex-wrap gap-2">
+      <button class="main" id="go" type="button" hidden>Next garden</button>
+      <button id="again" type="button">New game</button>
+    </div>
+  </div>
+
+  <div class="keys items-start" id="keys">
+    <p>Use the arrow keys or W, A, S and D to walk in your bed, and hold Space to spray. A stone or a leaf stops a drop, and turns a head. A head that touches you takes one of your 3 lives.</p>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>The caterpillar is a chain of relations</h3>
+      <p>Each segment has the relation <code>follows</code> to the segment before it, which it makes with <code>boids:relate/4</code> at its first step. Its rule <code>leader</code> has the target <code>{related, follows}</code>: it follows its leader, and does not know the chain. The lines show the relations.</p>
+    </div>
+    <div>
+      <h3>A hit splits the chain</h3>
+      <p>A drop sends <code>hit</code> to the segment that it touches. The segment stops, and the world removes it and its relations. The segment behind it then has no leader: it becomes a head, with the rules of a head, and its part of the chain follows it.</p>
+    </div>
+    <div>
+      <h3>A head crawls with avoid and contain</h3>
+      <p>A head crawls across the garden with a rule of its own. At a side of the garden, or at a stone or a leaf in its way, it turns and goes one row nearer to your bed. The rules <code>avoid</code> and <code>contain</code> of the library keep each segment out of the stones and in the garden.</p>
+    </div>
+    <div>
+      <h3>A garden that is clear</h3>
+      <p>When all the segments are gone, the garden is clear, and the next one has a longer or a faster caterpillar. The last garden has two caterpillars. A head that touches you takes a life, and the rest of the caterpillar goes back into the hedge.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/caterpillar_drop/caterpillar_drop.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+  var leaves = [];
+  var pops = [], seen = 0;
+
+  // The hedge along the far end of the garden, and the leaves: obstacles
+  // of the world that the page draws. The scene draws the stones.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    ctx.fillStyle = c.leaf;
+    for (var k = 0; k <= 53; k++) {
+      var hx = k * 3 * scale, hy = (0.2 + (k * 7 % 5) * 0.15) * scale;
+      ctx.globalAlpha = 0.4 + (k % 3) * 0.1;
+      ctx.beginPath(); ctx.arc(hx, hy, (1.5 + (k * 3 % 4) * 0.25) * scale, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    leaves.forEach(function (leaf, n) {
+      var x = leaf[0] * scale, y = (height - leaf[1]) * scale, r = leaf[2] * scale;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(n * 2.1 + 0.4);
+      ctx.fillStyle = c.shade;
+      ctx.beginPath(); ctx.ellipse(r * 0.12, r * 0.15, r * 1.05, r * 0.72, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.1, 0);
+      ctx.quadraticCurveTo(-r * 0.2, -r * 1.15, r * 1.1, 0);
+      ctx.quadraticCurveTo(-r * 0.2, r * 1.15, -r * 1.1, 0);
+      ctx.fillStyle = c.leaf; ctx.globalAlpha = 0.85; ctx.fill();
+      ctx.globalAlpha = 1; ctx.strokeStyle = c.edge; ctx.lineWidth = 1.2; ctx.stroke();
+      // The veins of the leaf.
+      ctx.strokeStyle = c.grass; ctx.lineWidth = Math.max(1, r * 0.06);
+      ctx.beginPath(); ctx.moveTo(-r * 1.05, 0); ctx.lineTo(r * 0.95, 0);
+      for (var v = -0.5; v <= 0.6; v += 0.37) {
+        ctx.moveTo(r * v, 0); ctx.lineTo(r * (v + 0.3), -r * 0.42);
+        ctx.moveTo(r * v, 0); ctx.lineTo(r * (v + 0.3), r * 0.42);
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  // The gardener, from above: a straw hat, the shoulders and a watering
+  // can that points the way of the drops. The size of the boid is 1 while
+  // the gardener is safe after a bite: it blinks.
+  function drawGardener(ctx, boid, s, c, now) {
+    if (boid.size > 0 && Math.floor(now / 150) % 2 === 1) { ctx.globalAlpha = 0.35; }
+    ctx.rotate(-boid.angle);
+    ctx.fillStyle = c.shade;
+    ctx.beginPath(); ctx.ellipse(s * 0.15, s * 0.2, s * 0.8, s * 1.0, 0, 0, 2 * Math.PI); ctx.fill();
+    // The can and its spout.
+    ctx.fillStyle = c.rock; ctx.strokeStyle = c.edge; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.rect(s * 0.2, s * 0.3, s * 0.55, s * 0.45); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = Math.max(1.5, s * 0.12); ctx.strokeStyle = c.rock;
+    ctx.beginPath(); ctx.moveTo(s * 0.7, s * 0.45); ctx.lineTo(s * 1.25, s * 0.2); ctx.stroke();
+    // The shoulders and the arms.
+    ctx.fillStyle = c.warm; ctx.strokeStyle = c.edge; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(-s * 0.1, 0, s * 0.42, s * 0.82, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    // The straw hat.
+    ctx.fillStyle = c.gold;
+    ctx.beginPath(); ctx.arc(-s * 0.05, 0, s * 0.62, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.fur; ctx.globalAlpha *= 0.5;
+    ctx.beginPath(); ctx.arc(-s * 0.05, 0, s * 0.36, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // A segment of a caterpillar, from above: a round body with short legs
+  // that move. A head has eyes and two feelers.
+  function drawSegment(ctx, boid, s, c, now) {
+    var head = boid.kind.name === "heads", r = s * (head ? 1.08 : 0.98);
+    var step = Math.sin(now * 0.02 + boid.number) * r * 0.25;
+    ctx.rotate(-boid.angle);
+    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1.2, r * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(step, -r * 0.7); ctx.lineTo(step, -r * 1.15);
+    ctx.moveTo(-step, r * 0.7); ctx.lineTo(-step, r * 1.15);
+    ctx.stroke();
+    ctx.fillStyle = c[boid.kind.color]; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
+    ctx.beginPath(); ctx.ellipse(-r * 0.15, -r * 0.3, r * 0.5, r * 0.28, 0, 0, 2 * Math.PI); ctx.fill();
+    if (!head) {
+      ctx.fillStyle = c.gold;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.22, 0, 2 * Math.PI); ctx.fill();
+      return;
+    }
+    ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(1, r * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.6, -r * 0.35); ctx.quadraticCurveTo(r * 1.3, -r * 0.5, r * 1.45, -r * 0.95);
+    ctx.moveTo(r * 0.6, r * 0.35); ctx.quadraticCurveTo(r * 1.3, r * 0.5, r * 1.45, r * 0.95);
+    ctx.stroke();
+    [-1, 1].forEach(function (side) {
+      ctx.fillStyle = c.wool;
+      ctx.beginPath(); ctx.arc(r * 0.45, side * r * 0.38, r * 0.26, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = c.ink;
+      ctx.beginPath(); ctx.arc(r * 0.55, side * r * 0.38, r * 0.13, 0, 2 * Math.PI); ctx.fill();
+    });
+  }
+
+  // A drop of water: round at the front, thin at the back.
+  function drawDrop(ctx, boid, s, c) {
+    ctx.rotate(-boid.angle);
+    ctx.beginPath();
+    ctx.moveTo(-s * 2.2, 0);
+    ctx.quadraticCurveTo(-s * 0.2, -s * 1.1, s * 0.6, -s * 0.6);
+    ctx.arc(s * 0.2, 0, s * 0.72, -Math.PI / 2.4, Math.PI / 2.4);
+    ctx.quadraticCurveTo(-s * 0.2, s * 1.1, -s * 2.2, 0);
+    ctx.fillStyle = c.cool; ctx.fill();
+    ctx.fillStyle = c.water;
+    ctx.beginPath(); ctx.arc(s * 0.35, -s * 0.25, s * 0.22, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // The events of the director: a segment or a head that a drop hit, a
+  // drop that hit a stone or a leaf, and a bite. Each one is a ring and
+  // some bits that fly out, over the boids.
+  function above(ctx, scale, height, c, now) {
+    pops = pops.filter(function (p) { return now - p.at < 700; });
+    pops.forEach(function (p) {
+      var k = Math.max(0, now - p.at) / 700, x = p.x * scale, y = (height - p.y) * scale;
+      var color = [c.leaf, c.plum, c.cool, c.warm][p.kind];
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = p.kind === 3 ? c.warm : c.cool; ctx.lineWidth = scale * (0.6 * (1 - k) + 0.15);
+      ctx.beginPath(); ctx.arc(x, y, scale * (1.2 + (p.kind === 3 ? 6 : 3) * k), 0, 2 * Math.PI); ctx.stroke();
+      ctx.fillStyle = color;
+      for (var i = 0; i < 7; i++) {
+        var a = i * 0.9 + p.n, d = scale * (1 + 4 * k);
+        ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, scale * 0.45 * (1 - k), 0, 2 * Math.PI); ctx.fill();
+      }
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function show(more) {
+    if (more.leaves) { leaves = more.leaves; }
+    var now = performance.now();
+    (more.pops || []).forEach(function (p) {
+      if (p[0] > seen) { pops.push({n: p[0], x: p[1], y: p[2], kind: p[3], at: now}); }
+    });
+    (more.pops || []).forEach(function (p) { seen = Math.max(seen, p[0]); });
+
+    el("panel").setAttribute("data-state", more.state);
+    var go = el("go"), text;
+    if (more.state === "playing") {
+      text = "Garden " + more.garden + " of " + more.gardens + ", " + more.name + ". ";
+      if (more.bitten) {
+        text = "A head came into your bed: one life less. The rest of the caterpillar goes back into the hedge.";
+      } else if (more.chains > 1) {
+        text += "The caterpillar is in " + more.chains + " parts. Spray each head before it comes into your bed.";
+      } else {
+        text += "Spray the caterpillar before a head comes into your bed.";
+      }
+      go.hidden = true;
+    } else if (more.state === "clear") {
+      text = "<b>Garden " + more.garden + " is clear!</b> Your score is " + more.score + ". The next garden has a longer or a faster caterpillar.";
+      go.textContent = "Next garden";
+      go.hidden = false;
+    } else if (more.state === "won") {
+      text = "<b>All " + more.gardens + " gardens are clear!</b> Your score is " + more.score + ", with " + more.lives + (more.lives === 1 ? " life" : " lives") + " left.";
+      go.textContent = "Play again";
+      go.hidden = false;
+    } else {
+      text = "<b>The caterpillars took the garden.</b> Your score is " + more.score + ", in garden " + more.garden + " of " + more.gardens + ".";
+      go.textContent = "Play again";
+      go.hidden = false;
+    }
+    el("message").innerHTML = text;
+  }
+
+  var scene = Boids.scene({
+    name: "caterpillar-drop", message: el("message"),
+    keys: {into: el("keys"), pad: true, actions: [{key: "spray", label: "Spray", codes: ["Space"]}], mirror: [el("go")]},
+    shapes: {gardener: drawGardener, caterpillar: drawSegment, drop: drawDrop},
+    canvas: el("field"), beneath: beneath, above: above, readings: el("readings"), source: el("source"),
+    onStart: function (header) { leaves = header.leaves || []; pops = []; seen = 0; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("links"), scene.links);
+  el("go").addEventListener("click", function () { scene.send({go: true}); });
+  el("again").addEventListener("click", function () { scene.send({again: true}); });
+</script>
+</body>
+</html>

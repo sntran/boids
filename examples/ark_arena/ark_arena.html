@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ark Arena</title>
+<meta name="description" content="An arena shooter with two sticks, made with boids: drive a rover, stop the waves of hordes, and save the goats.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples" aria-current="page">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="flex flex-col gap-2.5">
+    <h1>Ark Arena</h1>
+    <p class="max-w-[66ch] text-lg text-muted">Your rover is an ark on wheels in an arena of sand. One thumb drives it, and the other thumb aims and fires. Waves of hordes come in from the sides, and herds of goats graze between them. Touch the goats to save them before a horde takes them, and shake the phone when the hordes come too near. Each thing is one Erlang process that senses, decides and acts.</p>
+  </div>
+
+  <div class="field">
+    <canvas id="field" width="1600" height="900" role="img" aria-label="An arena of sand with a rover and its sight, packs of hordes, goats and shots"></canvas>
+    <span class="source" id="source">Connecting</span>
+  </div>
+  <p class="min-h-[1.5em] text-md text-muted" id="help" data-phone="tools"></p>
+  <div class="strip">
+    <div class="readings" id="readings"></div>
+    <div class="controls">
+      <button id="blast" type="button">Shockwave</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+      <button id="links" type="button" aria-pressed="true">Relations</button>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="What the colors show">
+    <span><i class="bg-cool"></i>Your rover and its sight</span>
+    <span><i class="bg-warm"></i>Grunts</span>
+    <span><i class="bg-plum"></i>Runners</span>
+    <span><i class="bg-leaf"></i>Splitters</span>
+    <span><i class="bg-fur"></i>Goats</span>
+  </div>
+
+  <div class="panel data-[state=lost]:border-warm data-[state=won]:border-cool" id="panel" data-state="between" aria-live="polite">
+    <p class="message" id="message">The first wave comes soon. Save the goats: touch them with your rover.</p>
+    <button class="main" id="again" type="button" hidden>Play again</button>
+  </div>
+
+  <div class="grid grid-cols-2 items-start gap-x-7 gap-y-4 max-[720px]:grid-cols-1">
+    <p class="text-md text-muted">On a phone, put a thumb on each half of the field: a stick starts where the thumb touches. Shake the phone for a shockwave; with no motion, a Shockwave key shows on the field. On a computer, W, A, S and D move the rover, the sight follows the mouse, the mouse button fires, and the space bar sends a shockwave (hold it longer for a larger one). A controller: the left stick moves, the right stick aims and fires, and A sends a shockwave. The rover takes 3 hits, and has 3 shockwaves for a game.</p>
+    <div>
+      <h3>The hordes and the herds</h3>
+      <ul class="flex flex-col gap-1 text-md *:flex *:items-baseline *:gap-2.5 *:border-b *:border-line *:py-1 [&_i]:inline-block [&_i]:size-2.5 [&_i]:flex-none [&_i]:rounded-full">
+        <li><i class="bg-warm"></i><span><b>Grunts</b> hunt you in packs, and take the goats on their way.</span></li>
+        <li><i class="bg-plum"></i><span><b>Runners</b> are fast, and keep out of your aim: they come from a flank.</span></li>
+        <li><i class="bg-leaf"></i><span><b>Splitters</b> are slow. A hit splits one into two smaller ones, and the new one follows its maker.</span></li>
+        <li><i class="bg-fur"></i><span><b>Goats</b> run from the hordes and keep together. The first goat of a wave gives 100 points, the second 200, and so on.</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="min-h-[1.5em] text-md text-warm" id="error" role="alert"></p>
+
+  <section class="notes">
+    <div>
+      <h3>Two sticks, as two rules</h3>
+      <p>The rover is a boid with a rule of its own: a function that gives the force to the velocity of the left stick. The page reads the sticks with <code>sense.js</code>, in the directions of the world, also when a phone turns the world.</p>
+    </div>
+    <div>
+      <h3>Packs with pursue</h3>
+      <p>Each grunt has the rule <code>pursue</code> of the rover, <code>separation</code> from the other hordes and <code>cohesion</code> with the grunts that it sees. No grunt leads: a pack comes from these three rules.</p>
+    </div>
+    <div>
+      <h3>The sight is a boid</h3>
+      <p>The sight of the rover is a boid that a rule keeps in front of the rover. The runners have the rule <code>evade</code> with the sight as the target: they move away from where the aim will be, so they come from the flanks.</p>
+    </div>
+    <div>
+      <h3>A boid that starts boids</h3>
+      <p>A hit on a splitter makes it smaller, and it starts one more splitter. The new one makes the relation <code>made_by</code> to its maker, and follows it with the rule <code>leader</code>. When the maker goes, its relations go too, and the new one hunts alone. The lines show the relations.</p>
+    </div>
+    <div>
+      <h3>Herds that flee</h3>
+      <p>A goat has the rule <code>flee</code> for each kind of horde, and <code>cohesion</code>, <code>alignment</code> and <code>separation</code> with the goats. A herd runs from a pack as one, and a goat that is alone is easy to take.</p>
+    </div>
+  </section>
+  <p><a href="https://github.com/sntran/boids/blob/main/examples/ark_arena/ark_arena.ex">Read the code of the game.</a></p>
+
+  <footer>
+    This site is the library itself: one Erlang VM in WebAssembly, made with
+    <a href="https://github.com/sntran/BEAM.com">beam.com</a>. Each boid on a page is a process of that VM.
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+
+  // The page draws the rover, its sight, the hordes, the goats and the
+  // shockwaves (the option shapes of Boids.scene), the side of the arena
+  // under the boids (beneath), and the points, the bursts and the flashes
+  // over them (above). All the points are in pixels of the world.
+  var x = null;              // more of the last moment: the state of the game
+  var rover = null;          // the rover in the world, [x, y]
+  var body = null;           // the place and the direction of the body of the rover, in pixels
+  var unit = 0, tall = 0;    // the pixels for one unit of the world, and the height of the world
+  var seen = 0;              // the number of the last event that the page drew
+  var marks = [], sparks = [];
+
+  function round(v) { return Math.round(v * 20) / 20; }
+
+  // The colors of the kinds of hordes, for their bursts.
+  var tints = {grunts: "warm", runners: "plum", splitters: "leaf"};
+
+  // A new state of the game: the message, the buttons, and the effects
+  // of the new events.
+  function show(more) {
+    var now = performance.now();
+    var events = more.ev || [];
+    var top = events.length ? events[0][0] : 0;
+    if (top < seen) { seen = 0; }
+    events.slice().reverse().forEach(function (e) {
+      if (e[0] <= seen || !unit) { return; }
+      var px = e[2] * unit, py = (tall - e[3]) * unit;
+      if (e[1] === "saved") { marks.push({kind: "saved", x: px, y: py, at: now, text: "+" + e[4]}); burst(px, py, 10, "gold", now); }
+      else if (e[1] === "taken") { marks.push({kind: "taken", x: px, y: py, at: now}); }
+      else if (e[1] === "hit") { marks.push({kind: "hit", x: px, y: py, at: now}); burst(px, py, 18, "warm", now); }
+      else if (e[1] === "split") { burst(px, py, 6, "leaf", now); }
+      else { burst(px, py, 8, e[1] === "crash" ? "rock" : "warm", now); }
+    });
+    seen = Math.max(seen, top);
+    x = more;
+    el("panel").setAttribute("data-state", more.phase);
+    el("again").hidden = !(more.phase === "won" || more.phase === "lost");
+    el("blast").disabled = more.blasts <= 0 || more.phase === "won" || more.phase === "lost";
+    el("message").textContent = message(more);
+  }
+
+  function message(more) {
+    var waves = more.waves, saved = more.saved === 1 ? "1 goat" : more.saved + " goats";
+    if (more.phase === "won") { return "You won: the arena is clear after " + waves + " waves. Score " + more.score + ", with " + saved + " saved."; }
+    if (more.phase === "lost") { return "The hordes broke your rover in wave " + more.wave + " of " + waves + ". Score " + more.score + ", with " + saved + " saved."; }
+    if (more.phase === "between") {
+      var next = "Wave " + (more.wave + 1) + " of " + waves + " comes in " + Math.ceil(more.wait) + " s.";
+      return more.wave === 0 ? next + " Save the goats: touch them with your rover." : "Wave " + more.wave + " is clear. " + next;
+    }
+    return "Wave " + more.wave + " of " + waves + ". The next goat gives " + more.next + " points.";
+  }
+
+  // Sparks that fly out from a point.
+  function burst(px, py, count, color, now) {
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * 2 * Math.PI, v = 80 + Math.random() * 220;
+      sparks.push({x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, at: now, life: 300 + Math.random() * 300, color: color});
+    }
+    if (sparks.length > 300) { sparks.splice(0, sparks.length - 300); }
+  }
+
+  // The rover: a hull on two tracks, in the direction of its move, and a
+  // turret with a barrel, in the direction of the aim (boid.angle). The
+  // pips on the deck are the hits that the hull can take. It blinks while
+  // it is safe after a hit.
+  function drawRover(ctx, boid, s, c, now) {
+    if (!body) { body = {x: boid.x, y: boid.y, angle: 0}; }
+    var dx = boid.x - body.x, dy = boid.y - body.y;
+    if (dx * dx + dy * dy > 0.25) { body.angle = Math.atan2(dy, dx); }
+    body.x = boid.x; body.y = boid.y;
+    if (boid.size > 0 && Math.floor(now / 110) % 2 === 1) { ctx.globalAlpha = 0.35; }
+    ctx.save();
+    ctx.rotate(body.angle);
+    ctx.fillStyle = c.edge;
+    [-1, 1].forEach(function (side) {
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-s * 0.95, side * s * 0.62 - s * 0.2, s * 1.9, s * 0.4, s * 0.15) : ctx.rect(-s * 0.95, side * s * 0.62 - s * 0.2, s * 1.9, s * 0.4); ctx.fill();
+    });
+    ctx.fillStyle = c.cool;
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.9, s * 0.62, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.lineWidth = Math.max(1, s * 0.08); ctx.strokeStyle = c.panel; ctx.stroke();
+    var most = x ? x.most : 3, left = x ? x.hull : 3;
+    for (var k = 0; k < most; k++) {
+      ctx.fillStyle = k < left ? c.panel : c.edge;
+      ctx.beginPath(); ctx.arc(-s * 0.55, (k - (most - 1) / 2) * s * 0.32, s * 0.1, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.restore();
+    ctx.rotate(-boid.angle);
+    ctx.strokeStyle = c.ink; ctx.lineWidth = s * 0.26; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 1.25, 0); ctx.stroke();
+    ctx.lineCap = "butt";
+    ctx.fillStyle = c.ink;
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.34, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // The sight: a ring with four ticks.
+  function drawSight(ctx, boid, s, c) {
+    if (!x || x.phase === "won" || x.phase === "lost") { return; }
+    ctx.strokeStyle = c.cool; ctx.globalAlpha = 0.7; ctx.lineWidth = Math.max(1.2, s * 0.12);
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.7, 0, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath();
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { ctx.moveTo(d[0] * s * 0.45, d[1] * s * 0.45); ctx.lineTo(d[0] * s, d[1] * s); });
+    ctx.stroke();
+  }
+
+  // A grunt: a blob with spikes that move, and two eyes to its way.
+  function drawGrunt(ctx, boid, s, c, now) {
+    var n = boid.number, spikes = 9;
+    ctx.rotate(-boid.angle);
+    ctx.beginPath();
+    for (var k = 0; k <= 2 * spikes; k++) {
+      var a = k * Math.PI / spikes, r = (k % 2 ? 0.72 : 1) * s * (1 + 0.06 * Math.sin(now * 0.012 + n + k));
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.fillStyle = c.warm; ctx.fill();
+    ctx.fillStyle = c.panel;
+    [-1, 1].forEach(function (side) { ctx.beginPath(); ctx.arc(s * 0.35, side * s * 0.25, s * 0.16, 0, 2 * Math.PI); ctx.fill(); });
+  }
+
+  // A runner: a thin body with a streak behind it, and legs that run.
+  function drawRunner(ctx, boid, s, c, now) {
+    var swing = Math.sin(now * 0.03 + boid.number) * s * 0.45;
+    ctx.rotate(-boid.angle);
+    ctx.strokeStyle = c.plum; ctx.lineWidth = Math.max(1, s * 0.12); ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(s * 0.1, 0); ctx.lineTo(s * 0.1 + swing, s * 0.7);
+    ctx.moveTo(s * 0.1, 0); ctx.lineTo(s * 0.1 - swing, -s * 0.7);
+    ctx.stroke();
+    ctx.globalAlpha = 0.35;
+    ctx.beginPath(); ctx.moveTo(-s * 0.6, 0); ctx.lineTo(-s * 1.6, 0); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineCap = "butt";
+    ctx.fillStyle = c.plum;
+    ctx.beginPath(); ctx.moveTo(s * 1.05, 0); ctx.lineTo(-s * 0.7, s * 0.38); ctx.lineTo(-s * 0.45, 0); ctx.lineTo(-s * 0.7, -s * 0.38); ctx.closePath(); ctx.fill();
+  }
+
+  // A splitter: a blob of jelly, larger for a larger size, with one core
+  // for each part of its size.
+  function drawSplitter(ctx, boid, s, c, now) {
+    var size = Math.max(1, boid.size), r = s * (0.6 + 0.5 * size), n = boid.number;
+    ctx.beginPath();
+    for (var k = 0; k <= 24; k++) {
+      var a = k * Math.PI / 12, w = 1 + 0.07 * Math.sin(now * 0.006 + n + a * 3);
+      ctx.lineTo(Math.cos(a) * r * w, Math.sin(a) * r * w);
+    }
+    ctx.fillStyle = c.leaf; ctx.globalAlpha = 0.8; ctx.fill();
+    ctx.globalAlpha = 1; ctx.lineWidth = Math.max(1, s * 0.12); ctx.strokeStyle = c.leaf; ctx.stroke();
+    ctx.fillStyle = c.panel;
+    for (var j = 0; j < size; j++) {
+      var b = j * 2 * Math.PI / size + now * 0.001, d = size > 1 ? r * 0.4 : 0;
+      ctx.beginPath(); ctx.arc(Math.cos(b) * d, Math.sin(b) * d, s * 0.28, 0, 2 * Math.PI); ctx.fill();
+    }
+  }
+
+  // A goat: a woolly body, a head with two horns, and legs that trot.
+  function drawGoat(ctx, boid, s, c, now) {
+    var trot = Math.sin(now * 0.02 + boid.number) * s * 0.2;
+    ctx.fillStyle = c.shade;
+    ctx.beginPath(); ctx.ellipse(s * 0.1, s * 0.15, s * 0.9, s * 0.6, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.rotate(-boid.angle);
+    ctx.strokeStyle = c.fur; ctx.lineWidth = Math.max(1, s * 0.13); ctx.lineCap = "round";
+    ctx.beginPath();
+    [[0.35, 1], [-0.4, -1]].forEach(function (leg) {
+      ctx.moveTo(leg[0] * s, -s * 0.3); ctx.lineTo(leg[0] * s + leg[1] * trot, -s * 0.62);
+      ctx.moveTo(leg[0] * s, s * 0.3); ctx.lineTo(leg[0] * s - leg[1] * trot, s * 0.62);
+    });
+    ctx.stroke();
+    ctx.fillStyle = c.wool;
+    ctx.beginPath(); ctx.ellipse(-s * 0.05, 0, s * 0.72, s * 0.45, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.lineWidth = Math.max(1, s * 0.07); ctx.strokeStyle = c.fur; ctx.stroke();
+    ctx.fillStyle = c.fur;
+    ctx.beginPath(); ctx.ellipse(s * 0.78, 0, s * 0.3, s * 0.22, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(1, s * 0.08);
+    ctx.beginPath(); ctx.moveTo(s * 0.7, -s * 0.12); ctx.quadraticCurveTo(s * 0.45, -s * 0.3, s * 0.4, -s * 0.12);
+    ctx.moveTo(s * 0.7, s * 0.12); ctx.quadraticCurveTo(s * 0.45, s * 0.3, s * 0.4, s * 0.12); ctx.stroke();
+    ctx.lineCap = "butt";
+  }
+
+  // A shockwave: a ring with the radius of the moment (boid.size, in
+  // units), that fades at its largest.
+  function drawRing(ctx, boid, s, c) {
+    var r = boid.size * unit;
+    if (r <= 0) { return; }
+    var g = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r);
+    g.addColorStop(0, "rgba(255, 255, 255, 0)"); g.addColorStop(1, "rgba(255, 255, 255, 0.25)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.cool; ctx.lineWidth = Math.max(2, unit * 0.9);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.stroke();
+  }
+
+  // The side of the arena, and the places where a goat was taken.
+  function beneath(ctx, scale, height, c, now, sprites, view) {
+    unit = scale; tall = height;
+    var w = 160 * scale, h = height * scale, inset = scale * 0.8;
+    ctx.strokeStyle = c.rock; ctx.globalAlpha = 0.7; ctx.lineWidth = Math.max(2, scale * 0.35); ctx.setLineDash([scale * 2.5, scale * 1.5]);
+    ctx.strokeRect(inset, inset, w - 2 * inset, h - 2 * inset);
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    marks.forEach(function (m) {
+      if (m.kind !== "taken") { return; }
+      var k = Math.min(1, (now - m.at) / 6000);
+      ctx.globalAlpha = 0.5 * (1 - k); ctx.fillStyle = c.fur;
+      [[0, 0], [0.9, 0.6], [-0.7, 0.8], [0.4, -0.9]].forEach(function (q) { ctx.beginPath(); ctx.arc(m.x + q[0] * scale, m.y + q[1] * scale, scale * 0.45, 0, 2 * Math.PI); ctx.fill(); });
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // The points of a saved goat, the flash of a hit, the sparks, and the
+  // number of the next wave.
+  function above(ctx, scale, height, c, now, sprites, view) {
+    var boost = scene.view().boost || 1;
+    marks = marks.filter(function (m) { return now - m.at < (m.kind === "taken" ? 6000 : 1200); });
+    marks.forEach(function (m) {
+      var t = Math.max(0, now - m.at);
+      if (m.kind === "saved") {
+        ctx.globalAlpha = 1 - t / 1200; ctx.fillStyle = c.gold;
+        ctx.font = "700 " + Math.round(scale * 2.6 * boost) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        view.upright(m.x, m.y, function () { ctx.lineWidth = 3; ctx.strokeStyle = c.panel; ctx.strokeText(m.text, 0, -scale * 2 - t / 40); ctx.fillText(m.text, 0, -scale * 2 - t / 40); });
+      } else if (m.kind === "hit" && t < 500) {
+        ctx.globalAlpha = 1 - t / 500; ctx.strokeStyle = c.warm; ctx.lineWidth = scale * 0.6;
+        ctx.beginPath(); ctx.arc(m.x, m.y, scale * (2 + t / 60), 0, 2 * Math.PI); ctx.stroke();
+      }
+    });
+    sparks = sparks.filter(function (p) { return now - p.at < p.life; });
+    ctx.lineCap = "round";
+    sparks.forEach(function (p) {
+      var t = Math.max(0, now - p.at) / 1000, k = t * 1000 / p.life;
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = c[p.color] || c.warm; ctx.lineWidth = scale * 0.3 + 1;
+      ctx.beginPath(); ctx.moveTo(p.x + p.vx * t, p.y + p.vy * t); ctx.lineTo(p.x + p.vx * (t + 0.03), p.y + p.vy * (t + 0.03)); ctx.stroke();
+    });
+    ctx.lineCap = "butt";
+    // The number of the next wave, away from the place of the rover at the start.
+    if (x && x.phase === "between" && x.wave < x.waves) {
+      ctx.globalAlpha = 0.55; ctx.fillStyle = c.ink; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = "600 " + Math.round(scale * 7 * boost) + "px sans-serif";
+      view.upright(80 * scale, height * scale * 0.28, function () { ctx.fillText("Wave " + (x.wave + 1), 0, 0); });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The motion of the phone is off: a key for the shockwave shows on the field.
+  function noMotion() {
+    var motion = scene.sense && scene.sense.motion;
+    return motion === "denied" || motion === "none";
+  }
+
+  var scene = Boids.scene({
+    name: "ark-arena", message: el("message"),
+    // The left stick moves the rover, and the right stick aims and fires
+    // while it is held (a thumb on each half of the field, W A S D and the
+    // mouse, or a controller). A shake sends a shockwave.
+    sense: {
+      use: {sticks: ["move the rover", "aim and fire"], shake: "send a shockwave"},
+      help: el("help"),
+      codes: {shake: ["Space"]},
+      sticks: {from: function () { return rover; }},
+      on: {shake: function (shake) { scene.sense.post({wave: shake.strength}); }},
+      send: function (sense) {
+        var move = sense.sticks.left, stick = sense.sticks.right, aim = [0, 0];
+        if (stick.down) { aim = [stick.x, stick.y]; }
+        else if (sense.device === "computer" && sense.pointer && rover) {
+          // On a computer, the sight follows the mouse.
+          var dx = sense.pointer[0] - rover[0], dy = sense.pointer[1] - rover[1], d = Math.sqrt(dx * dx + dy * dy);
+          if (d > 1) { aim = [dx / d, dy / d]; }
+        }
+        return {move: [round(move.x), round(move.y)], aim: [round(aim[0]), round(aim[1])], fire: stick.down};
+      }
+    },
+    // No key of its own: a copy of Play again at the end, and of the key
+    // Shockwave on a phone with no motion. A controller gives them with A
+    // and Start.
+    keys: {mirror: [el("again"), {button: el("blast"), when: noMotion, end: false}]},
+    shapes: {rover: drawRover, sight: drawSight, grunt: drawGrunt, runner: drawRunner, splitter: drawSplitter, goat: drawGoat, ring: drawRing},
+    beneath: beneath, above: above,
+    canvas: el("field"), readings: el("readings"), source: el("source"),
+    onStart: function () { x = null; body = null; seen = 0; marks = []; sparks = []; },
+    onMore: show,
+    onError: function (text) { el("error").textContent = text; }
+  });
+  scene.onMoment(function (moment) {
+    for (var i = 0; i < moment.b.length; i += 6) {
+      if (moment.b[i + 4] === 0) { rover = [moment.b[i + 1], moment.b[i + 2]]; return; }
+    }
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+  Boids.toggle(el("links"), scene.links);
+  el("again").addEventListener("click", function () { scene.send({again: true}); });
+  el("blast").addEventListener("click", function () { scene.send({wave: 0.7}); });
+</script>
+</body>
+</html>
