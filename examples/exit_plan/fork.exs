@@ -224,15 +224,15 @@ plan = fn
   %{world: world, keys: keys, pointer: pointer, time: t}, %{phase: :planning, pillars: pillars, signs: signs} = game ->
     %{pillars: most_pillars, signs: most_signs} = Enum.at(levels, game.number - 1)
     pressed = keys -- game.last
-    near = for p <- pillars, pointer != nil, :boids_vec.dist(p, pointer) <= pillar + 1, do: p
-    on_sign = for s <- signs, pointer != nil, in_sign.(pointer, s), do: s
+    near = for p <- pillars, pointer != :undefined, :boids_vec.dist(p, pointer) <= pillar + 1, do: p
+    on_sign = for s <- signs, pointer != :undefined, in_sign.(pointer, s), do: s
     arrow = Enum.find(pressed, &Map.has_key?(arrows, &1))
 
     cond do
       :b in pressed ->
         %{game | phase: :leaving, start: t}
 
-      pointer == nil ->
+      pointer == :undefined ->
         game
 
       :a in pressed and near != [] ->

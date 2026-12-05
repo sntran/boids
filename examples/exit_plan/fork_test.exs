@@ -83,6 +83,10 @@ defmodule BoidsExamples.Fork.ExitPlanTest do
       scene = started(@language, String.replace(code(@language), from, String.replace(from, "0", "1"), global: false))
       assert reading(scene, "Pillars") == "0 of 2"
 
+      # With no pointer, A does nothing.
+      press(scene, "a")
+      assert reading(scene, "Pillars") == "0 of 2" and view(scene).error == nil
+
       Fork.input(scene, %{"point" => [80.0, 30.0]})
       press(scene, "a")
       assert within(1000, fn -> reading(scene, "Pillars") == "1 of 2" end)
