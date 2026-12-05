@@ -2459,6 +2459,7 @@ its steps, because a fork sends no messages.
 | Game | What its fork shows |
 |---|---|
 | Ant Trail | The scent as a map of cells in the state of the game: an ant with food marks it, and an ant that searches follows it with the rule `flow`. A, B and an arrow put food, a rock and rain at the pointer. The layout is a variable of the script. |
+| Ark Arena | A rover that two sticks drive and aim (W, A, S, D and the mouse on a computer) against waves of grunts, runners and splitters, the goats to save, and a shockwave at a shake of the phone (or Space). |
 | Caterpillar Drop | A chain of segments with `leader` on the relation `follows`, heads that crawl with a rule that is a fun and turn at stones and leaves, and steps for the drops, the score, the lives and the 5 gardens. |
 | Crab Crossing | A race of your crab against 2 crabs of the computer across 6 lanes of fish (`flow`, `contain`, `dodge`). The game on the site is one world for all the visitors; a fork runs in your own VM. |
 | Deep Reef | You are the predator of a reef: schools of fish with `evade`, and a step that finds the schools with `boids:flocks/2`. |
@@ -2475,6 +2476,8 @@ its steps, because a fork sends no messages.
 | Night Fold | You are a sheepdog: bring the sheep into the fold before the night, when the wolves take the sheep that are outside. |
 | Quiet Herd | The fear of each deer as rules and a state, the wave of fear from deer to deer, the alarm, and the guards that hunt the fox (you). |
 | Rock Patrol | The ship with a rule `Engine` that reads the keys and an autopilot of library rules, the queen and her drones with `leader` on the relation `guards`, and steps for the shots, the shield, the wreck and the hive. |
+| Sky Gallery | Balloon drones over a fair that dodge the sight: point the phone (or the mouse) to aim, tap to fire, and tap with two fingers or turn the phone face down and up to load. |
+| Spin Well | A lantern on the rim of a well: a finger in a circle around the well, or a turn of the phone, moves it, and a finger that holds (or Space) shoots down the lane at the beetles and the bats. |
 | Swoop Wing | Wings of swifts fly in along curved paths to a formation, then dive at your ship behind their leader. A wing with no leader scatters. |
 | Tag Yard | The tag goes in the data of the children, the rules of a child change with its role, and B starts a round of the other mode (Classic or Freeze). |
 
@@ -2542,6 +2545,7 @@ thus the numbers are approximate):
 | Game | A step of the game (Erlang, Elixir) | The busiest boid (Erlang, Elixir) | The script (Erlang, Elixir) | An edit of a weight |
 |---|---|---|---|---|
 | Ant Trail (40 ants) | 104,000, 107,000; about 190,000 more at the fade of the scent, one time each second | An ant: 29,000, 32,000 | 15,572, 12,391 bytes | `ToFood` 3.0 to 0.0: the mean distance of 6 ants to the food after 0.8 s is 1.4 to 1.6, and 5.4 to 10.4 |
+| Ark Arena | 143,000, 152,000 | A goat: 35,000, 50,000 | 19,096, 17,860 bytes | `pursue` of a grunt 3.0 to 0.0: 4 grunts come 10.0 nearer to the rover in 1.5 s, and 0.03 |
 | Caterpillar Drop | 27,000 to 133,000; 70,000 to 121,000 | A drop: 25,000, 27,000 | 15,474, 14,148 bytes | `leader` 10.0 to 0.0: the head to the second segment, 2.6 to 3.7, and 20.8 to 26.4 |
 | Crab Crossing | 65,000 to 70,000 | A crab of the computer: 44,000, 45,000 | 9,800, 8,978 bytes | `Legs` 1.0 to 0.0: a crab of the computer goes 9.9 to 10.2 in 1.5 s, and 0.0 |
 | Deep Reef | 27,000 | The predator: 19,000, 21,000 | 9,005, 7,570 bytes | `evade` 3.2 to 0.0: the spread of a school 1 s after the predator comes into it, 4.6 to 4.8, and 1.8 to 1.9 |
@@ -2556,6 +2560,8 @@ thus the numbers are approximate):
 | Long Flight | 34,000 to 40,000; 54,000 | A hawk: 2,600, 3,700 | 14,647, 12,670 bytes | `flow` 1.0 to 0.0: the mean speed to the exit, 7.1, and 5.0 |
 | Quiet Herd | 29,000, 31,000 | A deer: 22,000 to 29,000; 32,000 to 33,000 | 15,294, 13,072 bytes | `Legs` 1.0 to 0.0: the fox walks about 7 in 1.5 s, and about 0 |
 | Rock Patrol | 103,000 to 300,000; 147,000 to 309,000 (with fights) | The ship: 43,000, 38,000 | 16,564, 15,607 bytes | `Engine` 1.0 to 0.0: the ship goes 27 to 28 in 1.5 s with up, and 0.0 |
+| Sky Gallery | 175,000 to 190,000 (390,000 to 490,000 in round 4, with about 45 boids) | A leader: 54,000, 36,000 | 19,708, 19,101 bytes | `flee` of a drone 3.0 to 0.0: a drone goes 2.7 farther from a shot that misses in 0.4 s, and 0.0 |
+| Spin Well | 245,000, 258,000 | A bat: 25,000; the lantern: 29,000 | 19,834, 19,341 bytes | `follow` of a leader 3.0 to 0.0: the leader climbs 6.0 up its lane in 1.5 s, and 0.0 |
 | Tag Yard | 36,000 to 39,000; 48,000 to 49,000 | A child: 19,000 to 20,000; 26,000 to 27,000 | 19,085, 15,027 bytes | `Escape` 2.0 to 0.0: 4 runners go 9.8 to 10.2 away from "it" in 1.5 s, and −0.8 to 3.4 |
 
 - The steps of all the forks are far under the budgets. A new boid
@@ -2569,9 +2575,10 @@ thus the numbers are approximate):
   more variables. With small funs and `maps:get/2` in the code for each
   neighbor, a step of a child of Tag Yard went from 58,000 reductions
   to 19,000.
-- A script has 20,000 bytes at most. The scripts in Erlang of Hill
-  Fort, Last Seen and Tag Yard have about 19,000 bytes: an addition to
-  them can need a shorter part.
+- A script has 20,000 bytes at most. The scripts of Ark Arena, Hill
+  Fort, Last Seen, Sky Gallery, Spin Well and Tag Yard (in Erlang, and
+  some in Elixir) have more than 19,000 bytes: an addition to them can
+  need a shorter part.
 
 The VM in WebAssembly has no JIT: there, each number of time is larger,
 but the reductions are the same.
