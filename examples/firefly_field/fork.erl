@@ -34,36 +34,46 @@ Clock = fun(C0, Dt, Period, Flashes) ->
         end,
 %% The new flashes of the neighbors: a flash that the firefly did not see
 %% before, or a recent flash (500 ms) of a firefly that it did not know.
+%% (In a fork, map_get costs less than a map pattern: the funs that run
+%% for each neighbor use it.)
 NewFlashes = fun(Near, Known, T) ->
-                     Flashes = [{Id, F} || #{id := Id, group := fireflies, data := #{flash := F}} <- Near, is_integer(F)],
-                     New = [Id || {Id, F} <- Flashes, case Known of #{Id := F} -> false; #{Id := _} -> true; _ -> T - F =< 500 end],
+                     Flashes = [{map_get(id, N), F} || N <- Near, map_get(group, N) =:= fireflies,
+                                                      F <- [map_get(flash, map_get(data, N))], is_integer(F)],
+                     New = [Id || {Id, F} <- Flashes, case maps:get(Id, Known, none) of F -> false; none -> T - F =< 500; _ -> true end],
                      {length(New), maps:from_list(Flashes)}
              end,
 
 %% The rules that are funs. Home: back to the place where the lantern
 %% left the firefly. Lantern: to the lantern, in its light. Wind: in the
 %% direction of the wind (the steer flow of the library).
-Home = fun(B = #{pos := Pos, state := #{home := H}}, _Near, _Seen) ->
-               case boids_vec:dist(Pos, H) > 3 of true -> boids_steer:arrive(B, H, 10); false -> {0.0, 0.0} end
+Home = fun(B, _Near, _Seen) ->
+               H = map_get(home, map_get(state, B)),
+               case boids_vec:dist(map_get(pos, B), H) > 3 of true -> boids_steer:arrive(B, H, 10); false -> {0.0, 0.0} end
        end,
-Lantern = fun(B = #{pos := Pos}, _Near, #{game := #{lantern := L}}) ->
-                  case boids_vec:dist(Pos, L) =< Radius of true -> boids_steer:arrive(B, L, 8); false -> {0.0, 0.0} end
+Lantern = fun(B, _Near, Seen) ->
+                  L = map_get(lantern, map_get(game, Seen)),
+                  case boids_vec:dist(map_get(pos, B), L) =< Radius of true -> boids_steer:arrive(B, L, 8); false -> {0.0, 0.0} end
           end,
-Wind = fun(B, _Near, #{game := #{wind := W}}) -> boids_steer:flow(B, W) end,
+Wind = fun(B, _Near, Seen) -> boids_steer:flow(B, map_get(wind, map_get(game, Seen))) end,
 
 %% Decide: the new flashes move the clock forward, and the firefly
 %% flashes at the end of its clock. Its data has the time of its flash
 %% (the signal for its neighbors) and its light for the page. In the
 %% light of the lantern, its home goes with it.
-Firefly = fun(#{neighbors := Near, game := #{lantern := L}},
-              B = #{pos := Pos, data := Data, state := S = #{clock := C, period := P, known := Known, time := T0}}) ->
+%% The light for the page: 10 at the flash, and 0 after 0.7 second.
+Light = fun(Flash, T) when is_integer(Flash) -> round(10 * max(0.0, 1.0 - (T - Flash) / 700));
+             (_, _) -> 0
+          end,
+Firefly = fun(Seen, B) ->
+                  S = map_get(state, B),
                   T = Now(),
-                  {Count, Known1} = NewFlashes(Near, Known, T),
-                  {C1, Flashed} = Clock(C, (T - T0) / 1000, P, Count),
-                  Flash = case Flashed of true -> T; false -> maps:get(flash, Data) end,
-                  Light = case is_integer(Flash) of true -> round(10 * max(0.0, 1.0 - (T - Flash) / 700)); false -> 0 end,
-                  Home1 = case boids_vec:dist(Pos, L) =< Radius of true -> Pos; false -> maps:get(home, S) end,
-                  B#{data := Data#{flash := Flash, size := Light}, state := S#{clock := C1, known := Known1, time := T, home := Home1}}
+                  {Count, Known1} = NewFlashes(map_get(neighbors, Seen), map_get(known, S), T),
+                  {C1, Flashed} = Clock(map_get(clock, S), (T - map_get(time, S)) / 1000, map_get(period, S), Count),
+                  Flash = case Flashed of true -> T; false -> map_get(flash, map_get(data, B)) end,
+                  Pos = map_get(pos, B),
+                  Home1 = case boids_vec:dist(Pos, map_get(lantern, map_get(game, Seen))) =< Radius of true -> Pos; false -> map_get(home, S) end,
+                  B#{data := (map_get(data, B))#{flash := Flash, size := Light(Flash, T)},
+                     state := S#{clock := C1, known := Known1, time := T, home := Home1}}
           end,
 Fireflies = fun(#{groups := Groups, windy := Windy}) ->
                     [begin
@@ -138,7 +148,8 @@ Close = fun(G = #{burst := {_, _, Ids}, total := Total, streak := Streak, best :
 Flashes = fun(#{world := W, dt := Dt}, G0 = #{known := Known}) ->
                   T = Now(),
                   Rows = boids:snapshot(W),
-                  New = lists:sort([{F, Id} || #{id := Id, data := #{flash := F}} <- Rows, is_integer(F), maps:get(Id, Known, none) =/= F]),
+                  Pairs = [{map_get(id, R), F} || R <- Rows, F <- [map_get(flash, map_get(data, R))], is_integer(F)],
+                  New = lists:sort([{F, Id} || {Id, F} <- Pairs, maps:get(Id, Known, none) =/= F]),
                   G1 = lists:foldl(fun({F, Id}, G = #{burst := {First, Last, Ids}}) ->
                                            case Same(First, Last, F) of
                                                true -> G#{burst := {First, F, Ids#{Id => true}}};
@@ -146,8 +157,7 @@ Flashes = fun(#{world := W, dt := Dt}, G0 = #{known := Known}) ->
                                            end;
                                       ({F, Id}, G) -> G#{burst := {F, F, #{Id => true}}}
                                    end,
-                                   G0#{known := maps:from_list([{Id, F} || #{id := Id, data := #{flash := F}} <- Rows, is_integer(F)]),
-                                       total := length(Rows)}, New),
+                                   G0#{known := maps:from_list(Pairs), total := length(Rows)}, New),
                   case maps:get(burst, G1) of
                       {First, Last, _} -> case Same(First, Last, T - round(Dt * 1000)) of true -> G1; false -> Close(G1) end;
                       none -> G1
@@ -163,20 +173,21 @@ End = fun(#{time := T}, G = #{level := N, title := Title, phase := Phase0, start
               #{last := Last, best := Best, total := Total, count := Count, streak := Streak, time := Time} = G,
               Left = max(0, Dawn - floor(T - T0)),
               Phase = case Phase0 =:= night andalso Left =< 0 of true -> dawn; false -> Phase0 end,
-              Text = fun(Format, Args) -> iolist_to_binary(io_lib:format(Format, Args)) end,
+              Num = fun(I) -> integer_to_binary(I) end,
+              Of = fun(I, J) -> <<(Num(I))/binary, " of ", (Num(J))/binary>> end,
               G#{phase := Phase,
                  time := case Phase of night -> floor(T - T0); _ -> Time end,
                  message => case Phase of
-                                night -> Text("Level ~b of ~b: ~s. The field has ~b groups. Flashes of all, in a row: ~b of 3.",
-                                              [N, length(Levels), Title, Count, Streak]);
-                                done -> Text("All ~b fireflies flashed together, three times in a row, in ~b seconds. Press B for the next level.",
-                                             [Total, Time]);
-                                dawn -> Text("The dawn came. The best flash had ~b of ~b fireflies. Press B to try again.", [Best, Total])
+                                night -> <<"Level ", (Of(N, length(Levels)))/binary, ": ", Title/binary, ". The field has ", (Num(Count))/binary,
+                                           " groups. Flashes of all, in a row: ", (Of(Streak, 3))/binary, ".">>;
+                                done -> <<"All ", (Num(Total))/binary, " fireflies flashed together, three times in a row, in ", (Num(Time))/binary,
+                                          " seconds. Press B for the next level.">>;
+                                dawn -> <<"The dawn came. The best flash had ", (Of(Best, Total))/binary, " fireflies. Press B to try again.">>
                             end,
                  zones => [{X - Radius, Y - Radius, X + Radius, Y + Radius, gold}],
                  marks => [{X, Y, gold, 1.4}, {X, Y, wool, 0.6}],
-                 readings => [{<<"Level">>, N}, {<<"Groups">>, Count}, {<<"Last flash">>, Text("~b of ~b", [Last, Total])},
-                              {<<"Best">>, Text("~b of ~b", [Best, Total])}, {<<"Dawn in">>, Text("~b s", [Left])}]}
+                 readings => [{<<"Level">>, N}, {<<"Groups">>, Count}, {<<"Last flash">>, Of(Last, Total)},
+                              {<<"Best">>, Of(Best, Total)}, {<<"Dawn in">>, <<(Num(Left))/binary, " s">>}]}
       end,
 %% Next: B after the level is done starts the next level; after the
 %% dawn, the same level again.

@@ -54,15 +54,22 @@ end
 
 # The new flashes of the neighbors: a flash that the firefly did not see
 # before, or a recent flash (500 ms) of a firefly that it did not know.
+# (In a fork, Map.get costs less than map.key or a map pattern: the
+# funs that run for each neighbor use it.)
 new_flashes = fn near, known, t ->
-  flashes = for %{id: id, group: :fireflies, data: %{flash: f}} <- near, is_integer(f), do: {id, f}
+  flashes =
+    for n <- near,
+        Map.get(n, :group) == :fireflies,
+        f = Map.get(Map.get(n, :data), :flash),
+        is_integer(f),
+        do: {Map.get(n, :id), f}
 
   new =
     Enum.count(flashes, fn {id, f} ->
-      case known do
-        %{^id => ^f} -> false
-        %{^id => _} -> true
-        _ -> t - f <= 500
+      case Map.get(known, id) do
+        ^f -> false
+        nil -> t - f <= 500
+        _ -> true
       end
     end)
 
@@ -72,28 +79,43 @@ end
 # The rules that are funs. home: back to the place where the lantern
 # left the firefly. lantern: to the lantern, in its light. wind: in the
 # direction of the wind (the steer flow of the library).
-home = fn %{pos: pos, state: %{home: h}} = boid, _near, _seen ->
-  if :boids_vec.dist(pos, h) > 3, do: :boids_steer.arrive(boid, h, 10), else: {0.0, 0.0}
+home = fn boid, _near, _seen ->
+  h = Map.get(Map.get(boid, :state), :home)
+  if :boids_vec.dist(Map.get(boid, :pos), h) > 3, do: :boids_steer.arrive(boid, h, 10), else: {0.0, 0.0}
 end
 
-lantern = fn %{pos: pos} = boid, _near, %{game: %{lantern: l}} ->
-  if :boids_vec.dist(pos, l) <= radius, do: :boids_steer.arrive(boid, l, 8), else: {0.0, 0.0}
+lantern = fn boid, _near, seen ->
+  l = Map.get(Map.get(seen, :game), :lantern)
+  if :boids_vec.dist(Map.get(boid, :pos), l) <= radius, do: :boids_steer.arrive(boid, l, 8), else: {0.0, 0.0}
 end
 
-wind = fn boid, _near, %{game: %{wind: w}} -> :boids_steer.flow(boid, w) end
+wind = fn boid, _near, seen -> :boids_steer.flow(boid, Map.get(Map.get(seen, :game), :wind)) end
 
 # Decide: the new flashes move the clock forward, and the firefly
 # flashes at the end of its clock. Its data has the time of its flash
 # (the signal for its neighbors) and its light for the page. In the
 # light of the lantern, its home goes with it.
-firefly = fn %{neighbors: near, game: %{lantern: l}}, %{pos: pos, data: data, state: s} = boid ->
+# The light for the page: 10 at the flash, and 0 after 0.7 second.
+light = fn
+  flash, t when is_integer(flash) -> round(10 * max(0.0, 1.0 - (t - flash) / 700))
+  _, _ -> 0
+end
+
+firefly = fn seen, boid ->
+  s = Map.get(boid, :state)
   t = now.()
-  {count, known} = new_flashes.(near, s.known, t)
-  {c, flashed} = clock.(s.clock, (t - s.time) / 1000, s.period, count)
-  flash = if flashed, do: t, else: data.flash
-  light = if is_integer(flash), do: round(10 * max(0.0, 1.0 - (t - flash) / 700)), else: 0
-  home = if :boids_vec.dist(pos, l) <= radius, do: pos, else: s.home
-  %{boid | data: %{data | flash: flash, size: light}, state: %{s | clock: c, known: known, time: t, home: home}}
+  {count, known} = new_flashes.(Map.get(seen, :neighbors), Map.get(s, :known), t)
+  {c, flashed} = clock.(Map.get(s, :clock), (t - Map.get(s, :time)) / 1000, Map.get(s, :period), count)
+  data = Map.get(boid, :data)
+  flash = if flashed, do: t, else: Map.get(data, :flash)
+  pos = Map.get(boid, :pos)
+  home = if :boids_vec.dist(pos, Map.get(Map.get(seen, :game), :lantern)) <= radius, do: pos, else: Map.get(s, :home)
+
+  %{
+    boid
+    | data: %{data | flash: flash, size: light.(flash, t)},
+      state: %{s | clock: c, known: known, time: t, home: home}
+  }
 end
 
 fireflies = fn %{groups: groups, windy: windy} ->
@@ -232,10 +254,9 @@ flashes = fn %{world: world, dt: dt}, game ->
   t = now.()
   rows = :boids.snapshot(world)
 
-  new =
-    Enum.sort(for %{id: id, data: %{flash: f}} <- rows, is_integer(f), Map.get(game.known, id) != f, do: {f, id})
-
-  known = Map.new(for %{id: id, data: %{flash: f}} <- rows, is_integer(f), do: {id, f})
+  pairs = for r <- rows, f = Map.get(Map.get(r, :data), :flash), is_integer(f), do: {Map.get(r, :id), f}
+  new = Enum.sort(for {id, f} <- pairs, Map.get(game.known, id) != f, do: {f, id})
+  known = Map.new(pairs)
 
   game =
     Enum.reduce(new, %{game | known: known, total: length(rows)}, fn
