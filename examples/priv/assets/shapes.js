@@ -1181,4 +1181,80 @@
   })();
 
   // Swarm Table
+  // The ball, the flippers, the plunger and the wasps. The ball has a
+  // radius of 1.6, and its size is 0 when it is gone (it is not shown). A
+  // flipper is 13 long, with a radius of 1.3, and boid.angle is its angle
+  // from its pivot. The plunger goes from the left side of the field to
+  // its knob, and its size is the pull, in tenths. The size of a wasp is
+  // its mode: 0 at home, 1 in a scatter (the wings beat fast), 2 when it
+  // builds the nest.
+  (function () {
+    var RADIUS = 1.6, LENGTH = 13, R = 1.3;
+
+    // The pixels of the screen for one unit of the world, with no growth
+    // on a phone: the ball, the flippers and the plunger have their true
+    // sizes.
+    function unit(size, boid) {
+      var scene = Boids.scenes[0];
+      return size / boid.kind.size / ((scene && scene.view().boost) || 1);
+    }
+
+    // The ball: a ball of steel with a light side.
+    function ball(ctx, boid, s, c) {
+      if (boid.size <= 0) { return; }
+      var r = RADIUS * unit(s, boid);
+      ctx.fillStyle = c.shade; circle(ctx, r * 0.25, r * 0.35, r); ctx.fill();
+      var g = ctx.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r);
+      g.addColorStop(0, c.wool); g.addColorStop(1, c.rock);
+      ctx.fillStyle = g; circle(ctx, 0, 0, r); ctx.fill();
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, r * 0.1); ctx.stroke();
+    }
+
+    // A flipper: from its pivot to its tip, thinner at the tip.
+    function flipper(ctx, boid, s, c) {
+      var u = unit(s, boid), length = LENGTH * u, base = (R + 0.3) * u, tip = (R - 0.3) * u;
+      ctx.rotate(-boid.angle);
+      ctx.beginPath();
+      ctx.arc(0, 0, base, Math.PI / 2, 3 * Math.PI / 2);
+      ctx.lineTo(length, -tip);
+      ctx.arc(length, 0, tip, -Math.PI / 2, Math.PI / 2);
+      ctx.closePath();
+      ctx.fillStyle = c.warm; ctx.fill();
+      ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, u * 0.25); ctx.stroke();
+      ctx.fillStyle = c.wool; circle(ctx, 0, 0, base * 0.4); ctx.fill();
+    }
+
+    // The plunger: a knob under the ball, and its spring down to the edge
+    // of the field (boid.x is the distance to it).
+    function plunger(ctx, boid, s, c) {
+      var u = unit(s, boid), down = boid.x, half = 2.6 * u;
+      ctx.strokeStyle = c.rock; ctx.lineWidth = Math.max(1, u * 0.35);
+      ctx.beginPath(); ctx.moveTo(-u, 0);
+      for (var k = 1; k <= 8; k++) { ctx.lineTo(-u - (down - u) * k / 8, (k % 2 ? 1 : -1) * half * 0.7); }
+      ctx.stroke();
+      ctx.fillStyle = boid.size > 0 ? c.warm : c.wool;
+      ctx.fillRect(-u, -half, u, 2 * half);
+    }
+
+    // A wasp: a striped body, a thin waist and two wings.
+    function wasp(ctx, boid, s, c, now) {
+      var p = (boid.number % 97) / 97 * 2 * Math.PI;
+      var beat = Math.sin(now * (boid.size === 1 ? 0.09 : 0.045) + p);
+      ctx.rotate(-boid.angle);
+      ctx.fillStyle = c.wool; ctx.globalAlpha = 0.55;
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.ellipse(0, side * s * (0.42 + 0.12 * beat), s * 0.6, s * 0.2, side * (0.45 + 0.3 * beat), 0, 2 * Math.PI); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      if (boid.size === 1) { ctx.fillStyle = c.warm; ctx.globalAlpha = 0.35; circle(ctx, 0, 0, s * 1.3); ctx.fill(); ctx.globalAlpha = 1; }
+      ctx.fillStyle = c.gold;
+      ctx.beginPath(); ctx.ellipse(-s * 0.55, 0, s * 0.55, s * 0.3, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = c.night; ctx.lineWidth = Math.max(1, s * 0.13);
+      [-0.35, -0.65, -0.92].forEach(function (k) { ctx.beginPath(); ctx.moveTo(s * k, -s * 0.27); ctx.lineTo(s * k, s * 0.27); ctx.stroke(); });
+      ctx.fillStyle = c.gold; ctx.beginPath(); ctx.ellipse(s * 0.15, 0, s * 0.24, s * 0.19, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = c.night; circle(ctx, s * 0.48, 0, s * 0.16); ctx.fill();
+    }
+
+    Object.assign(Boids.shapes, {ball: ball, flipper: flipper, plunger: plunger, wasp: wasp});
+  })();
 })();
