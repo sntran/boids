@@ -919,6 +919,118 @@
   })();
 
   // Bloom Guard
+  // The rain cloud, the showers and the locusts. The page draws the cloud
+  // over all the other boids, with a size that is the rain in the cloud
+  // (10 for a full cloud). A shower has its radius now as its size
+  // (negative for a large shower), and a kind with the color plum is
+  // also a large shower. A shower of the kind downpour or flood is at its
+  // full size. The color of a locust is the color of its kind, and a
+  // locust of the kind scared beats its wings faster.
+  (function () {
+    // The puffs of the cloud: x, y and radius, as parts of its size.
+    var PUFFS = [[-0.62, 0.12, 0.4], [-0.25, -0.22, 0.5], [0.25, -0.18, 0.5], [0.66, 0.08, 0.38], [0.2, 0.25, 0.46], [-0.25, 0.28, 0.42]];
+
+    // A number from 0 to 1 for a seed.
+    function seeded(n) { var x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+
+    // The pixels of the screen for one unit of the world, with no growth
+    // of the animals on a phone.
+    function unit(size, boid) {
+      var scene = Boids.scenes[0];
+      return size / boid.kind.size / ((scene && scene.view().boost) || 1);
+    }
+
+    // The cloud: puffs with an outline, a dark bottom, and a gray tint
+    // that is darker with more rain in the cloud. It is drawn on a canvas
+    // of its own, and that canvas goes on the field with a part of its
+    // light: the locusts under the cloud show.
+    var puffs = null, puffsKey = "";
+    function cloudImage(s, c, rain) {
+      var key = Math.round(s) + "|" + c.wool + "|" + c.rock + "|" + c.edge + "|" + Math.round(rain * 10);
+      if (key === puffsKey) { return puffs; }
+      puffsKey = key;
+      puffs = puffs || document.createElement("canvas");
+      puffs.width = puffs.height = Math.ceil(s * 2.4);
+      var g = puffs.getContext("2d"), o = s * 1.2;
+      g.clearRect(0, 0, puffs.width, puffs.height);
+      g.strokeStyle = c.edge; g.lineWidth = Math.max(2, s * 0.06);
+      PUFFS.forEach(function (q) { g.beginPath(); g.arc(o + q[0] * s, o + q[1] * s, q[2] * s, 0, 2 * Math.PI); g.stroke(); });
+      g.fillStyle = c.rock;
+      PUFFS.forEach(function (q) { g.beginPath(); g.arc(o + q[0] * s, o + q[1] * s, q[2] * s, 0, 2 * Math.PI); g.fill(); });
+      g.fillStyle = c.wool;
+      PUFFS.forEach(function (q) { g.beginPath(); g.arc(o + q[0] * s - s * 0.05, o + q[1] * s - s * 0.08, q[2] * s * 0.9, 0, 2 * Math.PI); g.fill(); });
+      g.globalCompositeOperation = "source-atop";
+      g.fillStyle = c.rock; g.globalAlpha = 0.05 + 0.3 * rain;
+      g.fillRect(0, 0, puffs.width, puffs.height);
+      return puffs;
+    }
+
+    function raincloud(ctx, boid, size, c, now) {
+      var u = unit(size, boid), rain = Math.max(0, Math.min(boid.size / 10, 1));
+      var image = cloudImage(size * 13 / 12, c, rain), bob = Math.sin(now * 0.002) * u * 0.25;
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(image, -image.width / 2, -image.height / 2 + bob);
+      ctx.globalAlpha = 1;
+      // The point at the middle of the cloud, where the rain falls.
+      ctx.fillStyle = c.cool; circle(ctx, 0, 0, Math.max(2, u * 0.35)); ctx.fill();
+    }
+
+    // A shower: a disk of rain, with lines of rain that fall in it. Its
+    // rim is a line of dashes while it grows, and a full line at its full
+    // size.
+    function shower(ctx, boid, size, c, now) {
+      var u = unit(size, boid), r = Math.abs(boid.size) * u, name = boid.kind.name;
+      var full = name === "downpour" || name === "flood", tint = boid.size < 0 || boid.kind.color === "plum" ? c.plum : c.cool;
+      if (r < u * 0.3) { return; }
+      ctx.fillStyle = tint; ctx.globalAlpha = full ? 0.2 : 0.09;
+      circle(ctx, 0, 0, r); ctx.fill();
+      ctx.globalAlpha = full ? 0.8 : 0.55; ctx.strokeStyle = tint; ctx.lineWidth = u * (full ? 0.4 : 0.25);
+      if (!full) { ctx.setLineDash([u * 1.1, u * 0.8]); }
+      circle(ctx, 0, 0, r); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.save();
+      circle(ctx, 0, 0, r); ctx.clip();
+      ctx.strokeStyle = c.cool; ctx.lineWidth = Math.max(1, u * 0.16); ctx.lineCap = "round"; ctx.globalAlpha = full ? 0.75 : 0.5;
+      ctx.beginPath();
+      var count = Math.round(Math.abs(boid.size) * 3), fall = 2 * r + 3 * u;
+      for (var i = 0; i < count; i++) {
+        var seed = i * 7.31 + boid.number, x = (seeded(seed) * 2 - 1) * r, y = -r - 1.5 * u + ((now / 520 + seeded(seed + 1.7)) % 1) * fall;
+        ctx.moveTo(x, y); ctx.lineTo(x - u * 0.25, y + u * 1.3);
+      }
+      ctx.stroke();
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+
+    // A locust with its head to its way: long hind legs, a body of three
+    // parts, and wings that beat (faster in a flight from the rain).
+    function locust(ctx, boid, s, c, now) {
+      var name = boid.kind.name, fill = c[boid.kind.color] || c.leaf, p = (boid.number % 97) / 97 * 2 * Math.PI;
+      ctx.fillStyle = c.shade; ctx.beginPath(); ctx.ellipse(s * 0.12, s * 0.22, s * 0.75, s * 0.28, -boid.angle, 0, 2 * Math.PI); ctx.fill();
+      ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07); ctx.lineCap = "round";
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.moveTo(s * 0.05, side * s * 0.12); ctx.lineTo(-s * 0.22, side * s * 0.4); ctx.lineTo(-s * 0.8, side * s * 0.2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(s * 0.25, side * s * 0.1); ctx.lineTo(s * 0.42, side * s * 0.28); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(s * 0.6, side * s * 0.05); ctx.lineTo(s * 0.92, side * s * 0.24); ctx.stroke();
+      });
+      var beat = 0.55 + 0.45 * Math.sin(now * (name === "scared" ? 0.09 : 0.05) + p);
+      ctx.fillStyle = c.wool; ctx.globalAlpha = 0.55;
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.ellipse(-s * 0.15, side * s * 0.32 * beat, s * 0.5, s * 0.16, side * (0.35 + 0.3 * beat), 0, 2 * Math.PI); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.ellipse(-s * 0.3, 0, s * 0.52, s * 0.16, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(s * 0.2, 0, s * 0.22, s * 0.18, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      circle(ctx, s * 0.5, 0, s * 0.14); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = c.ink;
+      circle(ctx, s * 0.55, -s * 0.08, s * 0.045); ctx.fill();
+      circle(ctx, s * 0.55, s * 0.08, s * 0.045); ctx.fill();
+    }
+
+    Object.assign(Boids.shapes, {raincloud: raincloud, shower: shower, locust: locust});
+  })();
 
   // Flock Wall
 
