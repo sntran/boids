@@ -154,9 +154,10 @@ defmodule BoidsExamples.Games.BloomGuard do
   @doc """
   The seconds that a shower of a radius takes to grow to its full size:
   a larger shower grows slower, so the locusts near its edge have time to
-  fly out of it. A large shower grows in 1 second.
+  fly out of it. A large shower grows in 0.6 second: it also washes a
+  fast swarm in its middle.
   """
-  def grow(radius) when radius >= @storm, do: 1.0
+  def grow(radius) when radius >= @storm, do: 0.6
   def grow(radius), do: 0.08 * radius
 
   @doc "The water that a shower of a radius takes: about its area."
@@ -222,8 +223,8 @@ defmodule BoidsExamples.Games.BloomGuard do
     @push 110.0
     @push_top 45.0
     # The spring to the mouse, and its damping.
-    @spring 10.0
-    @damping 4.4
+    @spring 20.0
+    @damping 7.0
     # The cloud keeps this far from a side, and keeps this part of its
     # speed after a bounce.
     @edge 3.0
@@ -336,15 +337,15 @@ defmodule BoidsExamples.Games.BloomGuard do
       flies away from the middle of the shower, for 1 second.
     - `gather`: the swarm forms again (`cohesion`, and it sees farther),
       and comes to its target slowly. After 1.5 seconds it dives again.
-    - `fed`: its swarm reached its target and ate there. It flies away
-      from the target, out of the garden, and stops (its group is `fed`:
-      no shower scares it).
+    - `leave`: its swarm reached its target and ate there, or the rain
+      washed most of its swarm. It flies away from the target, out of
+      the garden, and stops (its group is `away`: no shower scares it).
 
     A locust that reaches its target tells the director (`{reach, Id,
-    Target}`), and is `fed`. `{wash, Shower}`: a shower covers the locust
+    Target}`), and leaves. `{wash, Shower}`: a shower covers the locust
     fully. It tells the director, and stops: it left the garden for good.
-    `{target, Target, Point}` gives it a new target, and `fed` tells it
-    that its swarm ate.
+    `{target, Target, Point}` gives it a new target, and `leave` tells it
+    to leave.
     """
     @behaviour :gen_boid
     alias BoidsExamples.Games.BloomGuard, as: Game
@@ -366,7 +367,7 @@ defmodule BoidsExamples.Games.BloomGuard do
     @doc """
     The rules of a locust in a mode, with their weights (`combine =>
     sum`). The argument is the point of its target (`dive`, `gather`,
-    `fed`), or the middle and the radius of the shower that scared it
+    `leave`), or the middle and the radius of the shower that scared it
     (`flee`).
     """
     def rules(:dive, point) do
@@ -393,7 +394,7 @@ defmodule BoidsExamples.Games.BloomGuard do
       ]
     end
 
-    def rules(:fed, point), do: [{:flee, 2.0, %{target: point}}, {:separation, 1.0, %{radius: 2.6}}]
+    def rules(:leave, point), do: [{:flee, 2.0, %{target: point}}, {:separation, 1.0, %{radius: 2.6}}]
 
     @doc """
     The speed of a locust in a mode, from the speed of the dive of its
@@ -402,7 +403,7 @@ defmodule BoidsExamples.Games.BloomGuard do
     def speed(:dive, speed), do: speed
     def speed(:flee, speed), do: 4.0 + 0.6 * speed
     def speed(:gather, speed), do: max(8.0, 0.4 * speed)
-    def speed(:fed, speed), do: max(12.0, 0.8 * speed)
+    def speed(:leave, speed), do: max(12.0, 0.8 * speed)
 
     @impl true
     def init(%{id: id, pos: pos, swarm: swarm, target: {target, point}, speed: speed, director: director} = args) do
@@ -437,9 +438,9 @@ defmodule BoidsExamples.Games.BloomGuard do
     def handle_decide(%{dt: dt}, %{pos: pos, data: %{mode: mode}, state: state} = boid) do
       boid = %{boid | state: %{state | since: state.since + dt}}
 
-      if mode != :fed and Game.reach?(pos, state.target) do
+      if mode != :leave and Game.reach?(pos, state.target) do
         GenServer.cast(state.director, {:reach, boid.id, state.target})
-        {:ok, switch(boid, :fed)}
+        {:ok, switch(boid, :leave)}
       else
         {:ok, decide(mode, boid)}
       end
@@ -449,15 +450,15 @@ defmodule BoidsExamples.Games.BloomGuard do
     defp decide(:gather, %{state: %{since: since}} = boid) when since >= @gathering, do: switch(boid, :dive)
     defp decide(_mode, boid), do: boid
 
-    # Act: the direction for the page, the ground, and the end of a fed
-    # locust out of the garden.
+    # Act: the direction for the page, the ground, and the end of a locust
+    # that leaves, out of the garden.
     @impl true
     def handle_act(%{pos: {x, y}, vel: {vx, vy}, data: data, state: state} = boid) do
       data = if vx * vx + vy * vy > 0.25, do: %{data | face: Float.round(:math.atan2(vy, vx), 2)}, else: data
       boid = if y < @floor, do: %{boid | pos: {x, @floor}, vel: {vx, abs(vy) * 0.3}}, else: boid
       boid = %{boid | data: data}
 
-      if data.mode == :fed and (Game.out?(boid.pos, 3.0) or state.since > 15.0) do
+      if data.mode == :leave and (Game.out?(boid.pos, 3.0) or state.since > 15.0) do
         GenServer.cast(state.director, {:left, boid.id})
         {:stop, :normal, boid}
       else
@@ -468,12 +469,12 @@ defmodule BoidsExamples.Games.BloomGuard do
     @impl true
     # A shower scares the locust. It keeps the showers that scared it
     # since it dived.
-    def handle_cast({:scare, point, radius, by}, %{data: %{mode: mode}, state: state} = boid) when mode != :fed,
+    def handle_cast({:scare, point, radius, by}, %{data: %{mode: mode}, state: state} = boid) when mode != :leave,
       do: {:noreply, switch(%{boid | state: %{state | scare: {point, radius}, by: [by | state.by]}}, :flee)}
 
     # A shower covers the locust: a chain when another shower scared it
     # before, and it did not dive again.
-    def handle_cast({:wash, by}, %{id: id, pos: pos, data: %{mode: mode}, state: state} = boid) when mode != :fed do
+    def handle_cast({:wash, by}, %{id: id, pos: pos, data: %{mode: mode}, state: state} = boid) when mode != :leave do
       chain = mode in [:flee, :gather] and Enum.any?(state.by, &(&1 != by))
       GenServer.cast(state.director, {:washed, id, pos, chain})
       {:stop, :normal, boid}
@@ -481,13 +482,13 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     # A new target: a locust that flies away from a shower takes it at
     # its next mode.
-    def handle_cast({:target, target, point}, %{data: %{mode: mode}, state: state} = boid) when mode != :fed do
+    def handle_cast({:target, target, point}, %{data: %{mode: mode}, state: state} = boid) when mode != :leave do
       boid = %{boid | state: %{state | target: target, point: point}}
       if mode == :flee, do: {:noreply, boid}, else: {:noreply, switch(boid, mode)}
     end
 
-    # Its swarm ate: it flies away.
-    def handle_cast(:fed, %{data: %{mode: mode}} = boid) when mode != :fed, do: {:noreply, switch(boid, :fed)}
+    # Its swarm ate, or lost most of its locusts: it flies away.
+    def handle_cast(:leave, %{data: %{mode: mode}} = boid) when mode != :leave, do: {:noreply, switch(boid, :leave)}
     def handle_cast(_request, boid), do: {:noreply, boid}
 
     # A new mode: its rules, its speed, its group, and the time in the
@@ -495,7 +496,7 @@ defmodule BoidsExamples.Games.BloomGuard do
     defp switch(%{data: data, state: state} = boid, mode) do
       argument = if mode == :flee, do: state.scare, else: state.point
       speed = speed(mode, state.speed)
-      group = if mode == :fed, do: :fed, else: {:swarm, state.swarm}
+      group = if mode == :leave, do: :away, else: {:swarm, state.swarm}
       force = if mode == :flee, do: @flee_force * speed, else: @force * speed
       sight = if mode == :gather, do: @gather_sight, else: @sight
       changes = %{rules: rules(mode, argument), max_speed: speed, max_force: force, group: group, perception: sight}
@@ -578,10 +579,12 @@ defmodule BoidsExamples.Games.BloomGuard do
       to a bed or a barrel that stands. A swarm comes only when the garden
       has room for its locusts (`BloomGuard.most/0`).
     - `reach`: a locust reached its target. The swarm eats there, and all
-      its locusts fly away. A bed that a swarm reaches is lost at once,
+      its locusts leave. A bed that a swarm reaches is lost at once,
       for all the game. A barrel that a swarm reaches is empty until the
       next wave. The swarms to that target go to the nearest bed or barrel
       that stands. When no bed is in bloom, the game ends.
+    - `washed`: a shower washed a locust. A swarm that keeps a third of
+      its locusts or less gives up, and its last locusts leave.
     - A tap makes a shower under the cloud, with the water of the cloud
       (`BloomGuard.cost/1`). The water comes back only from the barrels
       that stand. A tap of two fingers makes a large shower: 3 in a game.
@@ -650,14 +653,14 @@ defmodule BoidsExamples.Games.BloomGuard do
       state =
         case Map.get(state.owner, id) do
           nil -> state
-          n -> feed(state, n)
+          n -> leave(state, n)
         end
 
       {:noreply, if(target in standing(state), do: lose(state, target), else: state)}
     end
 
     def handle_cast({:washed, id, pos, chain}, state) do
-      state = forget(state, id)
+      state = state |> forget(id) |> remnant(Map.get(state.owner, id))
 
       if state.state == :play do
         points = if chain, do: Game.points(:chain), else: Game.points(:washed)
@@ -838,7 +841,7 @@ defmodule BoidsExamples.Games.BloomGuard do
         state
         | count: state.count + state.wave.size,
           made: n + 1,
-          swarms: Map.put(state.swarms, n, %{target: target, ids: MapSet.new(ids)}),
+          swarms: Map.put(state.swarms, n, %{target: target, ids: MapSet.new(ids), size: state.wave.size}),
           owner: Enum.reduce(ids, state.owner, &Map.put(&2, &1, n))
       }
 
@@ -862,7 +865,7 @@ defmodule BoidsExamples.Games.BloomGuard do
 
     defp blooming(state), do: Enum.count(state.beds, & &1)
 
-    # A locust left the garden: washed, or fed.
+    # A locust left the garden: washed, or away.
     defp forget(state, id) do
       case Map.pop(state.owner, id) do
         {nil, _owner} ->
@@ -881,16 +884,25 @@ defmodule BoidsExamples.Games.BloomGuard do
       end
     end
 
-    # A swarm reached its target and ate there: all its locusts fly away.
-    # It has no target now.
-    defp feed(state, n) do
+    # A swarm reached its target and ate there, or lost most of its
+    # locusts: all its locusts leave. It has no target now.
+    defp leave(state, n) do
       case state.swarms[n] do
         %{target: target, ids: ids} = swarm when target != nil ->
-          for id <- ids, do: locust(state, id, :fed)
+          for id <- ids, do: locust(state, id, :leave)
           %{state | swarms: Map.put(state.swarms, n, %{swarm | target: nil})}
 
         _ ->
           state
+      end
+    end
+
+    # A swarm that the rain washed down to a third of its locusts or less
+    # gives up: its last locusts leave.
+    defp remnant(state, n) do
+      case state.swarms[n] do
+        %{ids: ids, size: size} -> if MapSet.size(ids) * 3 <= size, do: leave(state, n), else: state
+        nil -> state
       end
     end
 
@@ -908,7 +920,7 @@ defmodule BoidsExamples.Games.BloomGuard do
         end
 
       if blooming(state) == 0 do
-        for {id, _n} <- state.owner, do: locust(state, id, :fed)
+        for {id, _n} <- state.owner, do: locust(state, id, :leave)
         %{state | state: :over}
       else
         from = Game.point(target)
@@ -1040,7 +1052,7 @@ defmodule BoidsExamples.Games.BloomGuard do
       %{name: "downpour", shape: "shower", color: "cool", size: 1.0},
       %{name: "locust", shape: "locust", color: "leaf", size: 1.5},
       %{name: "scared", shape: "locust", color: "warm", size: 1.5},
-      %{name: "fed", shape: "locust", color: "rock", size: 1.5}
+      %{name: "leaving", shape: "locust", color: "rock", size: 1.5}
     ]
   end
 
@@ -1068,7 +1080,7 @@ defmodule BoidsExamples.Games.BloomGuard do
   def look(_scene, %{group: :rain, data: %{r: r, full: full, storm: storm}}),
     do: {if(full, do: 2, else: 1), 0.0, if(storm, do: -r, else: r)}
 
-  def look(_scene, %{group: :fed, data: %{face: face}}), do: {5, face, 0}
+  def look(_scene, %{group: :away, data: %{face: face}}), do: {5, face, 0}
 
   def look(_scene, %{group: {:swarm, n}, data: %{mode: mode, face: face}}) do
     kind = if mode == :flee, do: 4, else: 3

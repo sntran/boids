@@ -104,7 +104,7 @@ defmodule BoidsExamples.Games.BloomGuardTest do
   test "the game starts with the cloud in the sky, five beds and two barrels on the ground, and the first swarm" do
     %{space: space} = scene = scene(%{})
     header = Scene.header(scene)
-    assert Enum.map(header.kinds, & &1.name) == ["cloud", "shower", "downpour", "locust", "scared", "fed"]
+    assert Enum.map(header.kinds, & &1.name) == ["cloud", "shower", "downpour", "locust", "scared", "leaving"]
     assert [[12.0, 8.0, 6.0] | _] = header.beds
     assert length(header.beds) == 5 and header.barrels == [[57.0, 4.0, 8.0], [103.0, 4.0, 8.0]]
     assert header.flowers == 7 and header.sizes == [5.0, 14.0, 20.0]
@@ -288,7 +288,7 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     assert [[_, :bare, 80.0, 6.0, 0, 2] | _] = status(scene).x.events
     # All the locusts of the swarm ate: they fly away, out of the garden.
     assert eventually(fn -> locusts(space) == [] end, 20)
-    assert eventually(fn -> rows(space, :fed) == [] end, 300)
+    assert eventually(fn -> rows(space, :away) == [] end, 300)
     # The wave ends: 4 beds in bloom.
     assert eventually(fn -> status(scene).x.state == :won end, 20)
     assert %{score: 400} = status(scene).x
@@ -334,7 +334,7 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     positions = fn rows -> Enum.map(rows, & &1.pos) end
     {_, with} = drift(:all, all, fn rows, _ -> spread(positions.(rows)) end)
     {_, without} = drift(:loose, less.(:cohesion), fn rows, _ -> spread(positions.(rows)) end)
-    # About 3.2 with cohesion, and 5.5 to 6 without.
+    # About 2.8 with cohesion, and 5.4 without.
     assert with < without - 1.5, "spread #{with} with cohesion, #{without} without"
     {_, apart} = drift(:all, all, fn rows, _ -> closest(positions.(rows)) end)
     {_, touch} = drift(:touch, less.(:separation), fn rows, _ -> closest(positions.(rows)) end)
@@ -359,8 +359,9 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     Process.sleep(900)
     assert Enum.all?(rows.(), &(&1.data.mode == :flee))
     d1 = side.()
-    # From about 3 to about 12 units in one second.
-    assert d1 > d0 + 5, "from #{d0} to #{d1}"
+    # From 3 to about 9 units in 0.9 second; with no scare, the swarm dives
+    # straight down, and stays 3 units to the side.
+    assert d1 > d0 + 4, "from #{d0} to #{d1}"
 
     # Then the swarm forms again (cohesion), and dives again at its bed.
     assert eventually(fn -> Enum.all?(rows.(), &(&1.data.mode == :gather)) end, 20)
@@ -422,10 +423,10 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     assert eventually(fn -> status(scene).x.barrels == [false, true] end, 200)
     assert [[_, :spill, 57.0, 8.0, 0, 0] | _] = status(scene).x.events
     assert %{refill: 6.0, blooming: 4} = status(scene).x
-    # The wave ends when the fed locusts left: the lost bed does not grow
+    # The wave ends when the locusts that ate left: the lost bed does not grow
     # again, and the barrels are full at the next wave.
     assert eventually(fn -> status(scene).x.state == :clear end, 300)
-    assert locusts(space) == [] and rows(space, :fed) == []
+    assert locusts(space) == [] and rows(space, :away) == []
     assert %{score: 400, beds: [true, true, false, true, true]} = status(scene).x
     :ok = Scene.input(scene, %{"go" => true})
     assert eventually(fn -> status(scene).x.state == :play end, 20)
@@ -470,7 +471,7 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     %{space: space} = scene = scene(options)
     assert eventually(fn -> status(scene).x.state == :over end, 200)
     assert %{blooming: 0, beds: [false, false, false, false, false]} = status(scene).x
-    # All the locusts are fed, and leave the garden.
+    # All the locusts leave the garden.
     assert eventually(fn -> locusts(space) == [] end, 20)
     :ok = Scene.input(scene, %{"rain" => 8})
     Process.sleep(100)

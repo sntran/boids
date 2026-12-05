@@ -40,7 +40,7 @@
     <span><i class="bg-cool"></i>A shower: at its full size, it washes the locusts that it covers</span>
     <span><i class="border border-rock bg-leaf"></i>A locust of a swarm that dives</span>
     <span><i class="border border-rock bg-warm"></i>A locust that flies away from the rain</span>
-    <span><i class="border border-rock bg-rock"></i>A locust that ate: it leaves</span>
+    <span><i class="border border-rock bg-rock"></i>A locust that leaves: its swarm ate, or the rain washed most of it</span>
   </div>
 
   <div class="panel data-[state=clear]:border-gold data-[state=won]:border-gold data-[state=over]:border-warm" id="panel" data-state="play" aria-live="polite">
@@ -112,7 +112,7 @@
 
   // The color of the flowers of each bed, and of each kind of locust.
   var PETALS = ["warm", "gold", "plum", "cool", "warm"];
-  var LOCUSTS = {locust: "leaf", scared: "warm", fed: "rock"};
+  var LOCUSTS = {locust: "leaf", scared: "warm", leaving: "rock"};
   // The puffs of the cloud: x, y and radius, as parts of its size.
   var PUFFS = [[-0.62, 0.12, 0.4], [-0.25, -0.22, 0.5], [0.25, -0.18, 0.5], [0.66, 0.08, 0.38], [0.2, 0.25, 0.46], [-0.25, 0.28, 0.42]];
 
