@@ -777,6 +777,146 @@
   })();
 
   // Sky Gallery
+  // The balloon drones, seen from above. The size of a drone is its mode:
+  // 0 in its flock, 1 when it scatters (a ring), 2 when it goes back to
+  // its leader, 3 when it is lost (gray), 4 when it leaves. The size of a
+  // leader is 1 while it calls its flock. The size of a decoy is its life,
+  // from 10 to 0. The shape gunsight is the sight of the fork of the game.
+  (function () {
+    // The four rotors of a drone, with blades that turn. The canvas is
+    // turned to the way of the drone.
+    function rotors(ctx, s, c, now, spin) {
+      ctx.lineWidth = Math.max(1, s * 0.08);
+      for (var k = 0; k < 4; k++) {
+        var a = Math.PI / 4 + k * Math.PI / 2, x = Math.cos(a) * s * 1.05, y = Math.sin(a) * s * 1.05;
+        ctx.strokeStyle = c.edge;
+        ctx.beginPath(); ctx.moveTo(Math.cos(a) * s * 0.5, Math.sin(a) * s * 0.5); ctx.lineTo(x, y); ctx.stroke();
+        ctx.globalAlpha = 0.35; ctx.fillStyle = c.wool;
+        ctx.beginPath(); ctx.arc(x, y, s * 0.36, 0, 2 * Math.PI); ctx.fill();
+        ctx.globalAlpha = 1;
+        var b = now * spin + k;
+        ctx.beginPath(); ctx.moveTo(x - Math.cos(b) * s * 0.34, y - Math.sin(b) * s * 0.34); ctx.lineTo(x + Math.cos(b) * s * 0.34, y + Math.sin(b) * s * 0.34); ctx.stroke();
+      }
+    }
+
+    // A balloon: a round body with a light spot.
+    function balloon(ctx, s, fill, c) {
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.72, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07); ctx.stroke();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.beginPath(); ctx.ellipse(-s * 0.24, -s * 0.26, s * 0.24, s * 0.14, -0.6, 0, 2 * Math.PI); ctx.fill();
+    }
+
+    function drone(ctx, boid, s, c, now) {
+      var lost = boid.size === 3;
+      if (lost) { ctx.globalAlpha = 0.75; }
+      ctx.save(); ctx.rotate(-boid.angle);
+      rotors(ctx, s, c, now, boid.size === 1 ? 0.09 : 0.05);
+      ctx.restore();
+      balloon(ctx, s, lost ? c.rock : c.cool, c);
+      ctx.save(); ctx.rotate(-boid.angle);
+      ctx.fillStyle = c.wool; ctx.beginPath(); ctx.arc(s * 0.52, 0, s * 0.11, 0, 2 * Math.PI); ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = 1;
+      if (boid.size === 1) {
+        ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(1.5, s * 0.08); ctx.setLineDash([s * 0.2, s * 0.2]);
+        ctx.beginPath(); ctx.arc(0, 0, s * 1.25, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+
+    // A leader: larger, gold, with a lamp. While it calls, rings go out
+    // from it, and its lamp blinks.
+    function leadDrone(ctx, boid, s, c, now) {
+      var calling = boid.size === 1;
+      if (calling) {
+        ctx.strokeStyle = c.gold; ctx.lineWidth = Math.max(1.5, s * 0.08);
+        for (var k = 0; k < 2; k++) {
+          var t = (now / 900 + k / 2) % 1;
+          ctx.globalAlpha = 1 - t;
+          ctx.beginPath(); ctx.arc(0, 0, s * (0.8 + 2.4 * t), 0, 2 * Math.PI); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      ctx.save(); ctx.rotate(-boid.angle);
+      rotors(ctx, s, c, now, 0.05);
+      ctx.restore();
+      balloon(ctx, s, c.gold, c);
+      var on = !calling || Math.floor(now / 200) % 2 === 0;
+      ctx.fillStyle = on ? c.warm : c.edge;
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.17, 0, 2 * Math.PI); ctx.fill();
+    }
+
+    // A racer of a bonus flock: small and long, with a trail.
+    function racer(ctx, boid, s, c, now) {
+      ctx.rotate(-boid.angle);
+      var trail = ctx.createLinearGradient(-s * 3.2, 0, 0, 0);
+      trail.addColorStop(0, "rgba(255, 255, 255, 0)"); trail.addColorStop(1, c.leaf);
+      ctx.globalAlpha = 0.5; ctx.fillStyle = trail;
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.lineTo(-s * 3.2, 0); ctx.lineTo(0, s * 0.4); ctx.fill();
+      ctx.globalAlpha = 1;
+      rotors(ctx, s * 0.85, c, now, 0.12);
+      ctx.fillStyle = c.leaf;
+      ctx.beginPath(); ctx.ellipse(0, 0, s * 0.8, s * 0.45, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06); ctx.stroke();
+      ctx.fillStyle = c.gold;
+      ctx.beginPath();
+      for (var k = 0; k < 10; k++) {
+        var r = k % 2 ? s * 0.12 : s * 0.3, a = k * Math.PI / 5;
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+
+    // A decoy: a balloon with stripes and a ribbon, and no rotors. It
+    // fades at the end of its life.
+    function decoy(ctx, boid, s, c, now) {
+      ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, boid.size / 10));
+      ctx.save(); ctx.rotate(-boid.angle);
+      ctx.strokeStyle = c.plum; ctx.lineWidth = Math.max(1, s * 0.07);
+      ctx.beginPath(); ctx.moveTo(-s * 0.75, 0);
+      for (var k = 1; k <= 8; k++) { ctx.lineTo(-s * (0.75 + k * 0.22), Math.sin(now * 0.012 + k * 0.9) * s * 0.18); }
+      ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.75, 0, 2 * Math.PI); ctx.fillStyle = c.plum; ctx.fill(); ctx.clip();
+      ctx.fillStyle = c.wool;
+      for (var i = -3; i <= 3; i += 2) { ctx.fillRect(i * s * 0.18 - s * 0.07, -s, s * 0.14, 2 * s); }
+      ctx.restore();
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06);
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.75, 0, 2 * Math.PI); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // The sight of the gun: a ring with the radius of the reach of a shot
+    // (the size of the kind), four ticks, and the shots that are left
+    // (boid.size) under it. With no shot left, the ring has dashes and
+    // the label "Load". A size of 7 or more is the sight out of a round.
+    function gunsight(ctx, boid, s, c, now, view) {
+      var left = boid.size, empty = left === 0, w = Math.max(1, s * 0.12);
+      ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(2, s * 0.1);
+      if (empty) { ctx.setLineDash([s * 0.2, s * 0.17]); }
+      ctx.beginPath(); ctx.arc(0, 0, s, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath();
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { ctx.moveTo(d[0] * s * 0.45, d[1] * s * 0.45); ctx.lineTo(d[0] * s * 1.5, d[1] * s * 1.5); });
+      ctx.stroke();
+      ctx.fillStyle = c.warm; ctx.beginPath(); ctx.arc(0, 0, Math.max(2, s * 0.08), 0, 2 * Math.PI); ctx.fill();
+      view.upright(0, 0, function () {
+        if (empty) {
+          ctx.font = "600 " + Math.round(s * 0.8) + "px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.lineWidth = 4; ctx.strokeStyle = "rgba(7, 12, 19, 0.75)"; ctx.strokeText("Load", 0, -s * 1.9);
+          ctx.fillStyle = c.warm; ctx.fillText("Load", 0, -s * 1.9);
+        }
+        for (var k = 0; k < left && left < 7; k++) {
+          var bx = (k - (left - 1) / 2) * w * 2.2;
+          ctx.fillStyle = c.gold; ctx.fillRect(bx - w / 2, s * 1.65, w, w * 2.4);
+          ctx.strokeStyle = c.edge; ctx.lineWidth = 1; ctx.strokeRect(bx - w / 2, s * 1.65, w, w * 2.4);
+        }
+      });
+    }
+
+    Object.assign(Boids.shapes, {drone: drone, lead_drone: leadDrone, racer: racer, decoy: decoy, gunsight: gunsight});
+  })();
 
   // Bloom Guard
 

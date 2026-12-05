@@ -89,6 +89,7 @@
   </footer>
 </div>
 <script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
 <script>
   var el = function (id) { return document.getElementById(id); };
 
@@ -180,113 +181,8 @@
 
   // --- The drawings ------------------------------------------------------
 
-  // The four rotors of a balloon drone, seen from above, with blades that
-  // turn. The canvas is turned to the way of the drone.
-  function rotors(ctx, s, c, now, spin) {
-    ctx.lineWidth = Math.max(1, s * 0.08);
-    for (var k = 0; k < 4; k++) {
-      var a = Math.PI / 4 + k * Math.PI / 2, x = Math.cos(a) * s * 1.05, y = Math.sin(a) * s * 1.05;
-      ctx.strokeStyle = c.edge;
-      ctx.beginPath(); ctx.moveTo(Math.cos(a) * s * 0.5, Math.sin(a) * s * 0.5); ctx.lineTo(x, y); ctx.stroke();
-      ctx.globalAlpha = 0.35; ctx.fillStyle = c.wool;
-      ctx.beginPath(); ctx.arc(x, y, s * 0.36, 0, 2 * Math.PI); ctx.fill();
-      ctx.globalAlpha = 1;
-      var b = now * spin + k;
-      ctx.beginPath(); ctx.moveTo(x - Math.cos(b) * s * 0.34, y - Math.sin(b) * s * 0.34); ctx.lineTo(x + Math.cos(b) * s * 0.34, y + Math.sin(b) * s * 0.34); ctx.stroke();
-    }
-  }
-
-  // A balloon from above: a round body with a light spot.
-  function balloon(ctx, s, fill, c) {
-    ctx.fillStyle = fill;
-    ctx.beginPath(); ctx.arc(0, 0, s * 0.72, 0, 2 * Math.PI); ctx.fill();
-    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07); ctx.stroke();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
-    ctx.beginPath(); ctx.ellipse(-s * 0.24, -s * 0.26, s * 0.24, s * 0.14, -0.6, 0, 2 * Math.PI); ctx.fill();
-  }
-
-  // A drone. Its size is its mode: 0 in its flock, 1 when it scatters (a
-  // ring), 2 when it goes back to its leader, 3 when it is lost (gray), 4
-  // when it leaves.
-  function drawDrone(ctx, boid, s, c, now) {
-    var lost = boid.size === 3;
-    if (lost) { ctx.globalAlpha = 0.75; }
-    ctx.save(); ctx.rotate(-boid.angle);
-    rotors(ctx, s, c, now, boid.size === 1 ? 0.09 : 0.05);
-    ctx.restore();
-    balloon(ctx, s, lost ? c.rock : c.cool, c);
-    ctx.save(); ctx.rotate(-boid.angle);
-    ctx.fillStyle = c.wool; ctx.beginPath(); ctx.arc(s * 0.52, 0, s * 0.11, 0, 2 * Math.PI); ctx.fill();
-    ctx.restore();
-    ctx.globalAlpha = 1;
-    if (boid.size === 1) {
-      ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(1.5, s * 0.08); ctx.setLineDash([s * 0.2, s * 0.2]);
-      ctx.beginPath(); ctx.arc(0, 0, s * 1.25, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
-    }
-  }
-
-  // A leader: larger, gold, with a lamp. Its size is 1 while it calls its
-  // flock: rings go out from it, and its lamp blinks.
-  function drawLeader(ctx, boid, s, c, now) {
-    var calling = boid.size === 1;
-    if (calling) {
-      ctx.strokeStyle = c.gold; ctx.lineWidth = Math.max(1.5, s * 0.08);
-      for (var k = 0; k < 2; k++) {
-        var t = (now / 900 + k / 2) % 1;
-        ctx.globalAlpha = 1 - t;
-        ctx.beginPath(); ctx.arc(0, 0, s * (0.8 + 2.4 * t), 0, 2 * Math.PI); ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    }
-    ctx.save(); ctx.rotate(-boid.angle);
-    rotors(ctx, s, c, now, 0.05);
-    ctx.restore();
-    balloon(ctx, s, c.gold, c);
-    var on = !calling || Math.floor(now / 200) % 2 === 0;
-    ctx.fillStyle = on ? c.warm : c.edge;
-    ctx.beginPath(); ctx.arc(0, 0, s * 0.17, 0, 2 * Math.PI); ctx.fill();
-  }
-
-  // A racer of a bonus flock: small and long, with a trail.
-  function drawRacer(ctx, boid, s, c, now) {
-    ctx.rotate(-boid.angle);
-    var trail = ctx.createLinearGradient(-s * 3.2, 0, 0, 0);
-    trail.addColorStop(0, "rgba(255, 255, 255, 0)"); trail.addColorStop(1, c.leaf);
-    ctx.globalAlpha = 0.5; ctx.fillStyle = trail;
-    ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.lineTo(-s * 3.2, 0); ctx.lineTo(0, s * 0.4); ctx.fill();
-    ctx.globalAlpha = 1;
-    rotors(ctx, s * 0.85, c, now, 0.12);
-    ctx.fillStyle = c.leaf;
-    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.8, s * 0.45, 0, 0, 2 * Math.PI); ctx.fill();
-    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06); ctx.stroke();
-    ctx.fillStyle = c.gold;
-    ctx.beginPath();
-    for (var k = 0; k < 10; k++) {
-      var r = k % 2 ? s * 0.12 : s * 0.3, a = k * Math.PI / 5;
-      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    ctx.closePath(); ctx.fill();
-  }
-
-  // A decoy: a balloon with stripes and a ribbon, and no rotors. Its size
-  // is its life, from 10 to 0: it fades.
-  function drawDecoy(ctx, boid, s, c, now) {
-    ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, boid.size / 10));
-    ctx.save(); ctx.rotate(-boid.angle);
-    ctx.strokeStyle = c.plum; ctx.lineWidth = Math.max(1, s * 0.07);
-    ctx.beginPath(); ctx.moveTo(-s * 0.75, 0);
-    for (var k = 1; k <= 8; k++) { ctx.lineTo(-s * (0.75 + k * 0.22), Math.sin(now * 0.012 + k * 0.9) * s * 0.18); }
-    ctx.stroke();
-    ctx.restore();
-    ctx.save();
-    ctx.beginPath(); ctx.arc(0, 0, s * 0.75, 0, 2 * Math.PI); ctx.fillStyle = c.plum; ctx.fill(); ctx.clip();
-    ctx.fillStyle = c.wool;
-    for (var i = -3; i <= 3; i += 2) { ctx.fillRect(i * s * 0.18 - s * 0.07, -s, s * 0.14, 2 * s); }
-    ctx.restore();
-    ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06);
-    ctx.beginPath(); ctx.arc(0, 0, s * 0.75, 0, 2 * Math.PI); ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
+  // The page draws the drones with the shapes of shapes.js (drone,
+  // lead_drone, racer and decoy).
 
   // A text over the field, upright on a phone, that goes up and fades.
   function label(ctx, view, x, y, text, color, alpha, size, rise) {
@@ -466,7 +362,7 @@
       ],
       mirror: [el("go"), {button: el("center"), end: false}]
     },
-    shapes: {sight: function () {}, drone: drawDrone, leader: drawLeader, racer: drawRacer, decoy: drawDecoy},
+    shapes: {sight: function () {}, drone: Boids.shapes.drone, leader: Boids.shapes.lead_drone, racer: Boids.shapes.racer, decoy: Boids.shapes.decoy},
     beneath: beneath, above: above,
     canvas: el("field"), readings: el("readings"), source: el("source"),
     onStart: function () { more = null; seen = -1; effects = []; shots = []; flashes = []; },
