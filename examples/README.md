@@ -42,7 +42,7 @@ a part of the library: the Hex package does not have them.
 | [Tag Yard](tag_yard/tag_yard.ex) | Play tag in a school yard. Run from the child that is "it". When it touches you, you are it, and you must touch another child. | A state that goes from boid to boid by a message, rules that change with the state, and a role that moves through a crowd. |
 | [Firefly Field](firefly_field/firefly_field.ex) | Lead groups of fireflies with a lantern at night. The fireflies that see each other flash together. Make all of them flash at one moment before the dawn. | Data that the neighbors see as a signal (the time of a flash), a sync that no firefly makes: it comes from small changes of each clock. Also the groups from flocks/2. |
 | [Swoop Wing](swoop_wing/swoop_wing.ex) | Move your ship along the ground and shoot at the sky. Wings of swifts fly in and take their places in a formation, then a wing dives at you behind its leader. Shoot a leader, and its wing scatters until a new leader takes it. | The rule follow along a curved path, arrive at a place that moves, pursue of a boid, the rule leader with the target {related, follows}, separation and flee, and relations that change while the game runs (a new leader for a wing). |
-| [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option walkable, and the rules flow, wander, pursue, follow and evade. |
+| [Hedge Run](hedge_run/hedge_run.ex) | Run through a hedge maze as a mouse, and eat all the seeds of three gardens. Four cats hunt you, each in its own way. After a berry, the cats run from you, and you can send a cat back to its den. | Fields of directions whose goal moves: each field is made again only when the cell of its goal changes, with a limit and a window. A grid of hedges with the option grid, and the rules flow, wander, pursue, follow and evade. |
 | [Caterpillar Drop](caterpillar_drop/caterpillar_drop.ex) | A caterpillar comes out of the hedge and winds through a garden of stones and leaves to your bed. Spray it with water: a hit removes one segment and cuts the caterpillar in two, and each part crawls on with a head of its own. | A chain of boids with the rule leader and the target {related, follows}, relations that change while the game runs (a hit splits a chain, and a segment with no leader becomes a head with new rules), the rules avoid and contain, and drops that send a message to the segment that they hit. |
 | [Crab Crossing](crab_crossing/crab_crossing.ex) | Race other people across lanes of fish, from the beach to the rocks. A slow school parts around your crab, but a fast school sends it back to the beach. The first crab on the rocks wins the round. | One world that all the visitors share (see [A world that the visitors share](#a-world-that-the-visitors-share)). Lanes of fish as two streams in a narrow way (`contain`, and `alignment` and `cohesion` with `oncoming => false`), and schools that part around a crab with `dodge` and `separation`. |
 | [Hill Fort](hill_fort/hill_fort.ex) | Defend a fort on a hill in a maze of hexagons, with one or two tanks on one device (couch co-op, with the keyboard or two controllers). Waves of enemy squads come through the maze: around a wall, or through it. Shoot through timber and stone to open your own ways. | Fields of directions where a wall is a cost and not a block: a squad goes around a wall, or stops and breaks through it. A grid of hexagons that changes while the world runs (a broken wall is a new grid for the same name), fields made again only where a broken wall changes them, squads with the rules leader and separation and a relation to the leader, a squad that forms again under a new leader, and pursue. |
@@ -794,7 +794,7 @@ the permission there on an iPhone yet.
 - Hedge Run is the example for fields of directions whose goal moves:
   [`hedge_run.ex`](hedge_run/hedge_run.ex). The maze is a grid of the
   world (`boids:set_grid/3`) of 27 by 15 cells of 6 units, and each
-  animal has the option `walkable` with it. The force of the mouse is a
+  animal has the option `grid` with it. The force of the mouse is a
   rule of its own (`Mouse.legs/3`, weight 1). Each cat hunts in its own
   way, with these rules (`combine => sum`):
 
@@ -889,7 +889,7 @@ the permission there on an iPhone yet.
   The lower half and the upper half are mirrors. The keep is at the
   edge, with rock behind it and a palisade of timber in front of it, in
   a bailey with a gate of timber and two gates of stone. Each tank has
-  the option `walkable` with the grid `land` (all the walls, the keep
+  the option `grid` with the grid `land` (all the walls, the keep
   and the water), and each shell with the grid `shots` (the walls and
   the keep, not the water). The rules of each kind of boid
   (`combine => sum`):
@@ -1779,7 +1779,7 @@ rule (see [The table of the rules](#the-table-of-the-rules)).
   The definition has the rectangle of each one (`"blocks": [[X0, Y0,
   X1, Y1]]`), and the scene adds a margin of 3 units. A grid of the page
   (cells of 2 units) has the blocks blocked, and the hawk has
-  `walkable`: no force can move it into a block, as the library tells
+  the option `grid` with it: no force can move it into a block, as the library tells
   for the walls of a world. The rule `walls` turns it away 4 units
   before a block, as `contain` turns it away from the side of the view.
   The hawk takes only a word and a place of rest that it can reach. A

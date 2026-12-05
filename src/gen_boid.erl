@@ -7,11 +7,11 @@ step, the boid does three things:
 
 1. **Sense.** It finds the neighbors that it sees, and the obstacles.
    The walls of its grid hide the boids behind them: see the option
-   `walkable` of `boids_boid`.
+   `grid` of `boids_boid`.
 2. **Decide.** It calculates the force of its rules.
 3. **Act.** It moves, and it writes its new position to the world.
    It does not go into a place where it cannot walk: see the option
-   `walkable` of `boids_boid`.
+   `grid` of `boids_boid`.
 
 The library does these three things. Your module tells what the boid is,
 and it can add to each of them with a callback:

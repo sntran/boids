@@ -867,7 +867,7 @@ In an open cell with a way:
   stays in the middle of a narrow way. A move in the direction, to that
   center, does not go into a blocked cell.
 
-A field does not stop a boid at a wall: only the option `walkable` of a
+A field does not stop a boid at a wall: only the option `grid` of a
 boid does that. A boid with no such limit that other forces push into a
 blocked cell, or out of the grid, gets the direction out of it, so it
 comes back to the way.

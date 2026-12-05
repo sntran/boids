@@ -11,7 +11,7 @@
 # Each boid goes to one of 12 goals on all the parts of the land, and to
 # another goal when it comes to its goal (1.5 or nearer).
 # A field of directions for each goal (boids_field) leads the boids around
-# the water. The boids have the option walkable, and the rules flow,
+# the water. The boids have the option grid, and the rules flow,
 # wander, separation and walls. 350 boids walk for 60 s, with 10 steps
 # each second.
 #
@@ -126,7 +126,7 @@ run = fn mode ->
       max_speed: 2.0,
       max_force: 8.0,
       perception: 2.0,
-      walkable: {:named, :land},
+      grid: :land,
       rules: rules.(0)
     })
 

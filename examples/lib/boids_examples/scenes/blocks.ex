@@ -6,7 +6,7 @@ defmodule BoidsExamples.Scenes.Blocks do
   scene adds a margin to each one.
 
   - **A hard limit.** A grid of the page (cells of 2 units) has the cells
-    of the blocks blocked, and the hawk has `walkable => {named, hawk}`:
+    of the blocks blocked, and the hawk has `grid => hawk`:
     no force can move it into a block (`boids_boid`, "The places where a
     boid can walk"). The rule `walls` turns it away before it touches a
     block, as `contain` turns it away from the side of the view.

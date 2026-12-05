@@ -262,7 +262,7 @@ each boid gets a random direction, and a random speed between its
 `min_speed` and its `max_speed`. With `seed`, the boid number N gets the
 seed `seed + N`.
 
-With the option `walkable` (`boids_boid`), each position is a place
+With the option `grid` (`boids_boid`), each position is a place
 where the boid can walk: an open cell of its grid. When 1,000 random
 positions of the area give no such place, the result is `{error,
 {not_walkable, Area}}`.
@@ -306,7 +306,7 @@ area(Area) ->
     error({bad_option, {area, Area}}).
 
 %% The grid that limits a boid in a world, or none.
-limit(Space, #{walkable := {named, Name}}) ->
+limit(Space, #{grid := Name}) when Name =/= none ->
     case boids_space:grid(Space, Name) of
         {ok, Grid} -> Grid;
         error -> none
@@ -661,11 +661,11 @@ set(World, Key, Value) ->
     end.
 
 -doc """
-Give the name `Name` to a grid (`boids_grid`): the places of the world
-where a boid can walk, and where it cannot. A boid with the option
-`walkable => {named, Name}` does not go into a blocked cell of this
-grid (`boids_boid`). A world can have many grids, each with its name:
-walls for people, water for cars.
+Give the name `Name` to a grid (`boids_grid`): the terrains of the
+places of the world. A boid with the option `grid => Name` lives on
+this grid: its cells stop the walk of the boid, stop or dim its sight,
+and change its speed (`boids_boid`, "The grid of a boid"). A world can
+have many grids, each with its name: walls for people, water for boats.
 
 Call the function again to change the grid: a door that opens or closes
 is a new grid for the same name (`boids_grid:set_cost/3`). All the
@@ -674,7 +674,8 @@ is then in a blocked cell goes to the nearest walkable place at its
 next step.
 
 The process of the world writes the grid, as for `set_obstacle/4`. A
-value that is not a grid gives the error `badarg`.
+value that is not a grid gives the error `badarg`. So does the name
+`none`: a boid with `grid => none` has no grid.
 
 A grid is a fact of the world: in a world on several nodes, the change
 is for all the nodes, and the result can be `{error, timeout}` (see
@@ -683,12 +684,14 @@ walls there. The function sends the grid to each node: a grid of 200 x
 200 cells with walls and open cells is 45 KB.
 """.
 -spec set_grid(world(), term(), boids_grid:grid()) -> ok | {error, timeout}.
+set_grid(_World, none, _Grid) ->
+    error(badarg);
 set_grid(World, Name, Grid) ->
     set(World, {grid, Name}, Grid).
 
 -doc """
 Remove the grid with the name `Name` from a world, on all its nodes: see
-`set_grid/3`. The boids with that name have no limit.
+`set_grid/3`. The boids with that name are then as boids with no grid.
 """.
 -spec remove_grid(world(), term()) -> ok | {error, timeout}.
 remove_grid(World, Name) ->
@@ -716,7 +719,7 @@ ok = boids:set_grid(World, land, Grid),
 ok = boids:set_field(World, exit, boids_field:new(Grid, [{8, 0}])),
 {ok, _} = boids:populate(World, 20, #{
     area => {{0, 0}, {4, 3}},
-    walkable => {named, land},
+    grid => land,
     rules => [{flow, 1.0, #{field => {named, exit}}}, {separation, 1.5}]
 }).
 ```
@@ -1064,11 +1067,9 @@ The result is `{ok, Result}`, with a map:
 An export with another number of format gives `{error, {format,
 Number}}`, and the world does not change. So does an export with a grid
 or a field that this version of the library cannot read: `{error,
-{fact, Key}}` for the first such fact. The data of a field of an older
-version can have another form: make the field again, and give it to
-the world with `set_field/3`. A grid of an older version (one float
-for each cell) loads: the import changes it to the form of this version
-(`boids_grid:upgrade/1`), and each of its blocked cells is a wall.
+{fact, Key}}` for the first such fact. The data of a grid or of a field
+of an older version can have another form: make the grid or the field
+again, and give it to the world with `set_grid/3` or `set_field/3`.
 
 In a world with a clock, each boid starts its clock when it starts: the
 first boid moves before the last boid starts. For a start of all the
@@ -1087,35 +1088,16 @@ code that the boid calls.
         facts := ok | {error, badarg | timeout}
     }}
     | {error, {format, term()} | {fact, term()}}.
-import(World, Export = #{format := ?FORMAT, boids := _, facts := Facts0}) ->
-    Facts = upgraded(Facts0),
+import(World, Export = #{format := ?FORMAT, boids := _, facts := Facts}) ->
     case unreadable(Facts) of
         [Key | _] -> {error, {fact, Key}};
-        [] -> restore(World, Export#{facts := Facts})
+        [] -> restore(World, Export)
     end;
 import(_World, #{format := Format}) ->
     {error, {format, Format}}.
 
-%% The facts of a save, with each grid of an older version in the form
-%% of this version (boids_grid:upgrade/1).
-upgraded(Facts) when is_list(Facts) ->
-    [
-        case Fact of
-            {Key = {grid, _Name}, Value, Version} ->
-                case boids_grid:upgrade(Value) of
-                    {ok, Grid} -> {Key, Grid, Version};
-                    error -> Fact
-                end;
-            _ ->
-                Fact
-        end
-     || Fact <- Facts
-    ];
-upgraded(Facts) ->
-    Facts.
-
 %% The grids and the fields of a save that this version cannot read: a
-%% field of an older version has another form. The world would not write
+%% grid or a field of an older version has another form. The world would not write
 %% them, and a boid would find no grid or no field.
 %% Facts that are not a list are an error of merge/2.
 unreadable(Facts) ->
@@ -1379,7 +1361,7 @@ of the world. The default id is the pid of the process. The
 world removes the boid when the process stops. The options of the
 process of a `gen_boid` (`tick`, `search` and the others) have no effect
 here: the process has its own clock. The steps of `plan/3` and
-`advance/3` obey the option `walkable`, as the steps of a `gen_boid`.
+`advance/3` obey the option `grid`, as the steps of a `gen_boid`.
 
 ```erlang
 init(World) ->
@@ -1420,7 +1402,8 @@ plan(Space, Boid, Dt) ->
 
 -doc """
 The neighbors that a boid sees now in its world, the nearest first. The
-walls of the grid of the boid (`walkable`) hide the boids behind them.
+walls of the grid of the boid (the option `grid`) hide the boids behind
+them.
 """.
 -spec sense(boids_space:space(), boids_boid:boid()) -> [boids_space:neighbor()].
 sense(Space = #{bounds := Bounds, wrap := Wrap}, Boid = #{pos := Pos, perception := Perception}) ->

@@ -9,10 +9,10 @@ defmodule BoidsExamples.Games.HillFort do
 
   - A grid of hexagons (`boids_grid` with `shape => {hex, pointy, odd}`):
     the walls, the rock and the water are blocked hexagons, and each tank
-    has the option `walkable`. The water is a blocked terrain with the
+    has the option `grid`. The water is a blocked terrain with the
     opacity 0: a tank sees the tanks across it, but the walls and the
     rock hide them. A shot has the
-    option `walkable` with another grid (the walls and the rock, not the
+    option `grid` with another grid (the walls and the rock, not the
     water): it flies over the water.
   - A door is a new grid for the same name: a shot that breaks a wall
     makes the grids again (`boids:set_grid/3`) while the world runs, and
@@ -297,7 +297,7 @@ defmodule BoidsExamples.Games.HillFort do
     The tank of a player. The keys of the player turn it (`left`,
     `right`), move it forward and back (`forward`, `back`), and shoot
     (`fire`). Its force is a rule of its own (`tracks/3`), and the option
-    `walkable` keeps it out of the walls and of the water.
+    `grid` keeps it out of the walls and of the water.
 
     A hit takes one part of its armor (3 parts). After a hit, the tank is
     safe for some time. The last hit makes it a wreck (the group `wreck`):
@@ -345,7 +345,7 @@ defmodule BoidsExamples.Games.HillFort do
          perception: 1.0,
          max_speed: @speed,
          max_force: 400,
-         walkable: {:named, :land},
+         grid: :land,
          rules: [{&Tank.tracks/3, 1.0}],
          state: state,
          data: show(state)
@@ -509,7 +509,7 @@ defmodule BoidsExamples.Games.HillFort do
          search: 3,
          max_speed: speed(role),
          max_force: 30,
-         walkable: {:named, :land},
+         grid: :land,
          rules: rules(role, state),
          state: state,
          data: show(state)
@@ -747,7 +747,7 @@ defmodule BoidsExamples.Games.HillFort do
 
   defmodule Shell do
     @moduledoc """
-    A shell: it flies in a line for a short time. Its option `walkable`
+    A shell: it flies in a line for a short time. Its option `grid`
     is the grid of the shots, so it gets that grid in each step. When its
     line in a step meets a wall, it tells the director which wall it hit,
     and stops. When it passes near a tank of the other side, it tells
@@ -794,7 +794,7 @@ defmodule BoidsExamples.Games.HillFort do
          min_speed: speed,
          max_speed: speed,
          rules: [],
-         walkable: {:named, :shots},
+         grid: :shots,
          data: from,
          state: %{from: from, life: life, director: director}
        }}

@@ -237,7 +237,7 @@ defmodule BoidsExamples.Scenes.Words do
 
     The hawk does not fly in the blocks of the page (each block of code
     and the table of the rules, `BoidsExamples.Scenes.Blocks`). A grid
-    with the blocks blocked is its hard limit (`walkable`), and the rule
+    with the blocks blocked is its hard limit (the option `grid`), and the rule
     `walls` turns it away from them. It takes only a word and a place of
     rest that it can reach: on its side of a block, or on the other side
     when the block has a way around it. When it is out of the view, and
@@ -300,7 +300,7 @@ defmodule BoidsExamples.Scenes.Words do
         state: state
       }
 
-      {:ok, if(blocks == [], do: hawk, else: Map.put(hawk, :walkable, {:named, :hawk}))}
+      {:ok, if(blocks == [], do: hawk, else: Map.put(hawk, :grid, :hawk))}
     end
 
     # The rule walls: away from the blocks, before the hawk touches them.

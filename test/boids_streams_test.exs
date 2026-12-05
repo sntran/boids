@@ -134,7 +134,7 @@ defmodule BoidsStreamsTest do
       goer = %{
         pos: {1.5 + :rand.uniform() * 37, 0.1 + :rand.uniform() * (width - 0.2)},
         seed: 1000 + n,
-        walkable: {:named, :way},
+        grid: :way,
         group: way,
         rules: ways[way],
         data: 0,
@@ -198,12 +198,12 @@ defmodule BoidsStreamsTest do
   # 40 x 36 cells with a river (the rows 14 to 20) and a bridge (the
   # column 19). `count` boids go from the nest to the food, and back, for
   # `seconds`. A field of the world for each end leads them, with a margin
-  # for the water. `walkable` is the option of the boids, and `seed` gives
+  # for the water. `grid` is the option of the boids, and `seed` gives
   # their start: with 1, the start of the example.
   #
   # The result: the trips, the boids in the water (the mean of the
   # steps), the seconds that boids stood, and the near pairs.
-  defp bridge(walkable, rules, seed, count \\ 30, seconds \\ 120) do
+  defp bridge(grid, rules, seed, count \\ 30, seconds \\ 120) do
     water? = fn {x, y} -> floor(y) in 14..20 and floor(x) != 19 end
     land = :boids_grid.new(size: {40, 36}, terrains: [{%{blocked: true, opacity: 0.0}, water?}])
     {:ok, world} = :boids.start_world(%{bounds: {{0.0, 0.0}, {40.0, 36.0}}, cell_size: 2.0})
@@ -224,7 +224,7 @@ defmodule BoidsStreamsTest do
       carrier = %{
         pos: {16 + :rand.uniform() * 8, 2 + :rand.uniform() * 5},
         seed: (seed - 1) * 1000 + n,
-        walkable: walkable,
+        grid: grid,
         group: :food,
         rules: state.rules.food,
         data: 0,
@@ -457,11 +457,11 @@ defmodule BoidsStreamsTest do
     # the trips, and its limits have a margin for each result that was
     # measured.
     test "with oncoming => false and dodge: more trips than with separation as now, and no boid stands" do
-      limit = {:named, :land}
+      limit = :land
 
       runs =
         together(
-          [{:flow, fn -> bridge(:all, [], 1) end}] ++
+          [{:flow, fn -> bridge(:none, [], 1) end}] ++
             for seed <- 1..3, {name, rules} <- [default: [@separation], pair: &pair/1] do
               {{name, seed}, fn -> bridge(limit, rules, seed) end}
             end
@@ -503,7 +503,7 @@ defmodule BoidsStreamsTest do
       runs =
         together(
           for seed <- 1..3, {name, rules} <- [alone: [@alone], pair: &pair/1] do
-            {{name, seed}, fn -> bridge({:named, :land}, rules, seed, 150, 60) end}
+            {{name, seed}, fn -> bridge(:land, rules, seed, 150, 60) end}
           end
         )
 

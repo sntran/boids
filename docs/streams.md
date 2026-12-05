@@ -23,7 +23,7 @@ Way = boids_grid:from_rows([
     "....................",
     "####################"
 ], #{cell_size => 2.0}),
-{ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 6}}, wrap => true, defaults => #{walkable => {named, way}}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 6}}, wrap => true, defaults => #{grid => way}}),
 ok = boids:set_grid(World, way, Way),
 %% The two rules for a stream, with the group of the other stream.
 Streams = fun(Other) -> [{separation, 1.5, #{radius => 0.7, oncoming => false}}, {dodge, 4.0, #{groups => [Other], brake => false}}] end,
@@ -97,14 +97,14 @@ no `dodge`.
 that go two ways across a bridge, with a field of directions for each
 way (`mix run examples/bridge.exs streams 1`). Its mode `pass` has
 `separation` with `oncoming => false` and no `dodge`, and its mode
-`walkable` has `separation` as now. A near pair is a boid that goes one
+`grid` has `separation` as now. A near pair is a boid that goes one
 way and a boid that goes the other way with a distance less than 0.35,
 in one step. The scene is chaotic, so the table has the means of 10
 runs with different seeds (`mix run examples/bridge.exs streams 1 150
 60 SEED`), and the spread of one run in brackets. The other modes are a
 percent of `pass`.
 
-| Bridge | Boids, seconds | `pass`: trips, near pairs | `streams` | `dodge` for all the neighbors, no brake | `walkable` |
+| Bridge | Boids, seconds | `pass`: trips, near pairs | `streams` | `dodge` for all the neighbors, no brake | `grid` |
 |---|---|---|---|---|---|
 | 1 cell | 30, 120 | 187 (1), 3,119 (132) | 82 %, 0.5 % | 83 %, 0.7 % | 55 %, 18 % |
 | 2 cells | 30, 120 | 187 (1), 1,500 (45) | 96 %, 0.5 % | 96 %, 0.6 % | 77 %, 35 % |

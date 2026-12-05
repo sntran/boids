@@ -1621,7 +1621,7 @@ defmodule BoidsSplitTest do
 
       # A boid of the node b, in the middle of a cell. It keeps the grid
       # that it read.
-      walker = %{id: :walker, pos: {border + 85.0, 85.0}, tick: 5, walkable: {:named, :land}}
+      walker = %{id: :walker, pos: {border + 85.0, 85.0}, tick: 5, grid: :land}
       {:ok, :walker} = call(b, :boids, :add, [world, walker])
       Process.sleep(50)
       assert {:ok, %{pos: {x, 85.0}}} = call(b, :boids, :lookup, [world, :walker])
@@ -1650,7 +1650,7 @@ defmodule BoidsSplitTest do
       assert grid(b, world) == {:ok, open}
     end
 
-    test "a boid with walkable that moves to the other node obeys the same walls there", %{nodes: nodes} do
+    test "a boid with a grid that moves to the other node obeys the same walls there", %{nodes: nodes} do
       %{world: world, small: small, large: large, nl: nl, border: border} = world(nodes)
       # A wall in the tile of the node large, 40 after the border.
       wall = land(border, [20])
@@ -1658,7 +1658,7 @@ defmodule BoidsSplitTest do
       mover = %{pos: {border - 10.0, 80.0}, vel: {80.0, 0.0}, max_speed: 80.0, tick: 5}
 
       {:ok, :walker} =
-        call(small, :boids, :add, [world, Map.merge(mover, %{id: :walker, walkable: {:named, :land}})])
+        call(small, :boids, :add, [world, Map.merge(mover, %{id: :walker, grid: :land})])
 
       {:ok, :bird} =
         call(small, :boids, :add, [world, Map.merge(mover, %{id: :bird, pos: {border - 10.0, 100.0}})])
@@ -1674,7 +1674,7 @@ defmodule BoidsSplitTest do
       assert eventually(fn -> abs(x_of(large, world, :walker) - (border + 40.0)) < 1.0e-3 end, 500)
       Process.sleep(100)
       assert_in_delta x_of(large, world, :walker), border + 40.0, 1.0e-3
-      assert {:ok, %{walkable: {:named, :land}}} = call(large, :boids, :boid, [world, :walker])
+      assert {:ok, %{grid: :land}} = call(large, :boids, :boid, [world, :walker])
     end
 
     test "a grid of hexagons is on the two nodes, and a boid that moves obeys it there", %{nodes: nodes} do
@@ -1697,7 +1697,7 @@ defmodule BoidsSplitTest do
       assert grid(large, world) == {:ok, hexes}
       {_, y} = :boids_grid.center(hexes, {20, 8})
       mover = %{id: :walker, pos: {border - 10.0, y}, vel: {80.0, 0.0}, max_speed: 80.0, tick: 5}
-      {:ok, :walker} = call(small, :boids, :add, [world, Map.put(mover, :walkable, {:named, :land})])
+      {:ok, :walker} = call(small, :boids, :add, [world, Map.put(mover, :grid, :land)])
       assert eventually(fn -> node_of(large, world, :walker) == nl end, 500)
       assert eventually(fn -> abs(x_of(large, world, :walker) - (border + 40.0)) < 1.0e-3 end, 500)
       Process.sleep(100)
@@ -1734,7 +1734,7 @@ defmodule BoidsSplitTest do
         Enum.find(0..39, fn i -> call(large, :boids_space, :home, [space, {i * 160.0 + 80, 80.0}]) == nl end)
 
       start = {tile * 160.0 + 55.0, 85.0}
-      walker = %{id: :walker, pos: start, vel: {40.0, 0.0}, max_speed: 40.0, walkable: {:named, :land}}
+      walker = %{id: :walker, pos: start, vel: {40.0, 0.0}, max_speed: 40.0, grid: :land}
       {:ok, :walker} = call(large, :boids, :add, [world, walker])
       assert eventually(fn -> abs(x_of(large, world, :walker) - (tile * 160.0 + 100.0)) < 1.0e-3 end, 500)
       assert node_of(large, world, :walker) == nl
@@ -1746,7 +1746,7 @@ defmodule BoidsSplitTest do
       assert call(small, :boids, :set_grid, [world, :land, wall]) == :ok
       # A boid of the node large, which goes to the wall and stops there.
       walker = %{id: :walker, pos: {border + 20.0, 85.0}, vel: {80.0, 0.0}, max_speed: 80.0, tick: 5}
-      {:ok, :walker} = call(large, :boids, :add, [world, Map.put(walker, :walkable, {:named, :land})])
+      {:ok, :walker} = call(large, :boids, :add, [world, Map.put(walker, :grid, :land)])
       assert eventually(fn -> abs(x_of(large, world, :walker) - (border + 40.0)) < 1.0e-3 end, 500)
 
       split(world, nodes)
@@ -1775,7 +1775,7 @@ defmodule BoidsSplitTest do
       wall = land(border, [20])
       assert call(small, :boids, :set_grid, [world, :land, wall]) == :ok
       walker = %{id: :walker, pos: {border + 20.0, 85.0}, vel: {80.0, 0.0}, max_speed: 80.0, tick: 5}
-      {:ok, :walker} = call(large, :boids, :add, [world, Map.put(walker, :walkable, {:named, :land})])
+      {:ok, :walker} = call(large, :boids, :add, [world, Map.put(walker, :grid, :land)])
       assert eventually(fn -> abs(x_of(large, world, :walker) - (border + 40.0)) < 1.0e-3 end, 500)
 
       # The node small removes the grid: the node large has no grid when
@@ -1868,7 +1868,7 @@ defmodule BoidsSplitTest do
       assert call(small, :boids, :set_grid, [world, :land, land(border, wall)]) == :ok
       assert call(small, :boids, :set_field, [world, :exit, ways(border, wall, {28, 12})]) == :ok
       # The boid starts in the tile of the node small.
-      start = %{pos: {border - 60.0, 125.0}, walkable: {:named, :land}}
+      start = %{pos: {border - 60.0, 125.0}, grid: :land}
       {:ok, :goer} = call(small, :boids, :add, [world, goer(start)])
       assert node_of(small, world, :goer) == ns
       # It moves to the node large, goes through the door, and comes to
@@ -1902,7 +1902,7 @@ defmodule BoidsSplitTest do
       assert call(small, :boids, :set_grid, [world, :land, hexes]) == :ok
       assert call(small, :boids, :set_field, [world, :exit, ways]) == :ok
       assert field(large, world) == {:ok, ways}
-      start = %{pos: {border - 60.0, 125.0}, walkable: {:named, :land}}
+      start = %{pos: {border - 60.0, 125.0}, grid: :land}
       {:ok, :goer} = call(small, :boids, :add, [world, goer(start)])
       assert node_of(small, world, :goer) == ns
       # It moves to the node large, goes through the door, and comes to the

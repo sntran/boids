@@ -832,7 +832,7 @@ defmodule BoidsHexFieldTest do
         rules = [{:flow, 1.0, field: {:named, :exit}}]
 
         boid =
-          :boids_boid.new(pos: a, max_speed: 2.0, max_force: 20.0, rules: rules, walkable: {:named, :land})
+          :boids_boid.new(pos: a, max_speed: 2.0, max_force: 20.0, rules: rules, grid: :land)
 
         seen = %{fields: %{exit: field}, grids: %{land: grid}}
 
@@ -1098,7 +1098,7 @@ defmodule BoidsHexFieldTest do
               pos: pos,
               max_speed: 4.0,
               rules: [{:flow, 1.0, field: {:named, :exit}}],
-              walkable: {:named, :land}
+              grid: :land
             )
 
           Enum.reduce(1..80, {start, start}, fn _, {a, b} ->
@@ -1126,7 +1126,7 @@ defmodule BoidsHexFieldTest do
     test "set_field/3, field/2 and the rule flow: boids go over the bridge to the goal, and never into the water" do
       grid = river({:hex, :pointy, :even})
       goal = center(grid, {28, 30})
-      world = world(bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: :boids_grid.bounds(grid), defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, grid)
       field = :boids_field.new(grid, [{28, 30}], margin: [3, 2])
       :ok = :boids.set_field(world, :exit, field)
@@ -1158,7 +1158,7 @@ defmodule BoidsHexFieldTest do
     test "a save of a world with a field on hexagons loads again, and its boids go on to the goal" do
       grid = river({:hex, :flat, :odd})
       field = :boids_field.new(grid, [{30, 28}], limit: 60)
-      options = [bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual}]
+      options = [bounds: :boids_grid.bounds(grid), defaults: %{grid: :land, tick: :manual}]
       rules = [{:flow, 1.0, field: {:named, :exit}}, {:separation, 1.0, radius: 0.7}]
 
       start = fn ->
@@ -1202,7 +1202,7 @@ defmodule BoidsHexFieldTest do
       # for 60 s).
       grid = issue_map()
       goals = [{5, 5}, {55, 8}, {5, 40}, {56, 52}]
-      world = world(bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: :boids_grid.bounds(grid), defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, grid)
 
       for {goal, n} <- Enum.with_index(goals),

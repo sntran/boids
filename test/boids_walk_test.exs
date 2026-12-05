@@ -1,5 +1,5 @@
 defmodule BoidsWalkTest do
-  # The places where a boid can walk: the option walkable, the grids of a
+  # The places where a boid can walk: the option grid, the grids of a
   # world, and the slide along an edge.
   use ExUnit.Case, async: true
   use ExUnitProperties
@@ -26,7 +26,7 @@ defmodule BoidsWalkTest do
   defp wall, do: :boids_grid.new(size: {20, 20}, blocked: for(j <- 0..19, do: {10, j}))
 
   defp boid(opts),
-    do: :boids_boid.new(Map.merge(%{pos: {0, 0}, rules: [], walkable: {:named, :land}}, Map.new(opts)))
+    do: :boids_boid.new(Map.merge(%{pos: {0, 0}, rules: [], grid: :land}, Map.new(opts)))
 
   defp step(boid, grid, dt \\ 1.0, more \\ %{}) do
     :boids_boid.step(boid, [], Map.merge(%{grids: %{land: grid}}, more), dt)
@@ -42,33 +42,45 @@ defmodule BoidsWalkTest do
     Enum.all?(:boids.snapshot(world), fn %{pos: pos} -> :boids_grid.walkable(grid, pos) end)
   end
 
-  describe "the option walkable" do
-    test "is all the places by default, or the name of a grid of the world" do
-      assert :boids_boid.new(pos: {0, 0}).walkable == :all
-      assert boid(%{}).walkable == {:named, :land}
+  describe "the option grid" do
+    test "is no grid by default, or the name of a grid of the world" do
+      assert :boids_boid.new(pos: {0, 0}).grid == :none
+      assert boid(%{}).grid == :land
       assert :boids_boid.named(:boids_boid.new(pos: {0, 0})) == []
-      assert :boids_boid.named(boid(walkable: {:named, {:floor, 2}})) == [grid: {:floor, 2}]
-      changed = :boids_boid.update(boid(%{}), walkable: :all)
+      assert :boids_boid.named(boid(grid: {:floor, 2})) == [grid: {:floor, 2}]
+      changed = :boids_boid.update(boid(%{}), grid: :none)
       assert :boids_boid.named(changed) == []
     end
 
-    test "a value that is not a name is a bad option: a grid and a function too" do
-      for bad <- [:none, {:named}, :land, wall(), fn _ -> true end] do
-        assert catch_error(boid(walkable: bad)) == {:bad_option, {:walkable, bad}}
+    test "a grid and a function are not names: the world has the grid" do
+      for bad <- [wall(), fn _ -> true end] do
+        assert catch_error(boid(grid: bad)) == {:bad_option, {:grid, bad}}
       end
 
-      assert {:error, {:bad_option, {:walkable, :no}}} = :boids.start_world(defaults: %{walkable: :no})
+      grid = wall()
+      assert {:error, {:bad_option, {:grid, ^grid}}} = :boids.start_world(defaults: %{grid: grid})
+      # Each other term is a name.
+      assert boid(grid: {:floor, 2}).grid == {:floor, 2}
+    end
+
+    test "no grid of a world has the name none" do
+      world = world([])
+      assert catch_error(:boids.set_grid(world, :none, wall())) == :badarg
+      assert :boids.grid(world, :none) == :error
+      # With the functions of the boid, a grid with the key none has no
+      # effect: the boid has no grid.
+      free = boid(pos: {9.5, 5.5}, vel: {1, 0}, grid: :none)
+      assert step(free, wall(), 1.0, %{grids: %{none: wall()}}).pos == {10.5, 5.5}
     end
 
     test "a boid with three dimensions cannot have a grid" do
-      named = {:named, :land}
-      assert catch_error(boid(pos: {0, 0, 0})) == {:bad_option, {:walkable, named}}
+      assert catch_error(boid(pos: {0, 0, 0})) == {:bad_option, {:grid, :land}}
       free = :boids_boid.new(pos: {0, 0, 0})
-      assert free.walkable == :all
-      assert catch_error(:boids_boid.update(free, walkable: named)) == {:bad_option, {:walkable, named}}
-      world = world(defaults: %{walkable: named})
-      assert :boids.add(world, pos: {0, 0, 0}) == {:error, {:bad_option, {:walkable, named}}}
-      assert {:ok, _} = :boids.add(world, pos: {0, 0, 0}, walkable: :all)
+      assert free.grid == :none
+      assert catch_error(:boids_boid.update(free, grid: :land)) == {:bad_option, {:grid, :land}}
+      world = world(defaults: %{grid: :land})
+      assert :boids.add(world, pos: {0, 0, 0}) == {:error, {:bad_option, {:grid, :land}}}
+      assert {:ok, _} = :boids.add(world, pos: {0, 0, 0}, grid: :none)
     end
   end
 
@@ -132,8 +144,8 @@ defmodule BoidsWalkTest do
       assert_vec(:boids_boid.step(boid, [], %{grids: %{sea: wall()}}, 1.0).pos, {10.5, 5.0})
       assert_vec(:boids_boid.step(boid, [], %{grids: %{}}, 1.0).pos, {10.5, 5.0})
       assert_vec(:boids_boid.step(boid, [], %{}, 1.0).pos, {10.5, 5.0})
-      # A boid with no option walkable does not see the grid.
-      bird = :boids_boid.update(boid, walkable: :all)
+      # A boid with no option grid does not see the grid.
+      bird = :boids_boid.update(boid, grid: :none)
       assert_vec(step(bird, wall()).pos, {10.5, 5.0})
     end
 
@@ -191,7 +203,7 @@ defmodule BoidsWalkTest do
   describe "a world with a grid" do
     test "its boids do not go into a wall, and slide along it" do
       grid = :boids_grid.new(size: {20, 10}, blocked: for(j <- 0..9, do: {10, j}))
-      world = world(bounds: {{0, 0}, {20, 10}}, defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: {{0, 0}, {20, 10}}, defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, grid)
       seek = [{:seek, 1.0, target: {19.0, 9.0}}]
 
@@ -213,7 +225,7 @@ defmodule BoidsWalkTest do
       world = world(bounds: {{0, 0}, {20, 20}})
       :ok = :boids.set_grid(world, :land, wall())
       :ok = :boids.set_grid(world, :sea, :boids_grid.new(size: {2, 2}))
-      {:ok, _} = :gen_boid.start(world, Walker, {self(), %{pos: {1, 1}, walkable: {:named, :land}}})
+      {:ok, _} = :gen_boid.start(world, Walker, {self(), %{pos: {1, 1}, grid: :land}})
       :ok = :boids.step(world, 0.1)
       assert_receive {:seen, %{grids: grids}}
       assert grids == %{land: wall()}
@@ -227,7 +239,7 @@ defmodule BoidsWalkTest do
     end
 
     test "a door that opens lets the boids through, from their next step" do
-      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, wall())
       {:ok, id} = :boids.add(world, pos: {9.5, 5.5}, vel: {2.0, 0.0}, rules: [{:cruise, 1.0}], max_speed: 2.0)
       x = fn -> elem(elem(:boids.lookup(world, id), 1).pos, 0) end
@@ -243,7 +255,7 @@ defmodule BoidsWalkTest do
 
     test "a door that closes puts a boid in it at the nearest walkable place, at its next step" do
       open = :boids_grid.set_cost(wall(), [{10, 5}], 1)
-      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, open)
       {:ok, id} = :boids.add(world, pos: {10.3, 5.5}, rules: [])
       {:ok, far} = :boids.add(world, pos: {3.0, 3.0}, rules: [])
@@ -261,7 +273,7 @@ defmodule BoidsWalkTest do
     end
 
     test "with no grid for its name, a boid has no limit" do
-      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{grid: :land, tick: :manual})
       {:ok, id} = :boids.add(world, pos: {9.5, 5.5}, vel: {2.0, 0.0}, rules: [{:cruise, 1.0}], max_speed: 2.0)
       for _ <- 1..5, do: :ok = :boids.step(world, 0.1)
       assert {:ok, %{pos: {x, _}}} = :boids.lookup(world, id)
@@ -285,7 +297,7 @@ defmodule BoidsWalkTest do
         world(bounds: {{0, 0}, {20, 20}}, defaults: %{tick: :manual, rules: [{:cruise, 1.0}], max_speed: 2.0})
 
       :ok = :boids.set_grid(world, :land, wall())
-      {:ok, person} = :boids.add(world, pos: {9.5, 5.5}, vel: {2.0, 0.0}, walkable: {:named, :land})
+      {:ok, person} = :boids.add(world, pos: {9.5, 5.5}, vel: {2.0, 0.0}, grid: :land)
       {:ok, bird} = :boids.add(world, pos: {9.5, 6.5}, vel: {2.0, 0.0})
       for _ <- 1..10, do: :ok = :boids.step(world, 0.1)
       assert {:ok, %{pos: {x, _}}} = :boids.lookup(world, person)
@@ -297,10 +309,10 @@ defmodule BoidsWalkTest do
     test "the grid that a boid keeps is not in the boid, and not in its row" do
       world = world(bounds: {{0, 0}, {20, 20}})
       :ok = :boids.set_grid(world, :land, wall())
-      {:ok, id} = :boids.add(world, pos: {1, 1}, walkable: {:named, :land}, tick: :manual, rules: [])
+      {:ok, id} = :boids.add(world, pos: {1, 1}, grid: :land, tick: :manual, rules: [])
       :ok = :boids.step(world, 0.1)
       {:ok, boid} = :boids.boid(world, id)
-      assert boid.walkable == {:named, :land}
+      assert boid.grid == :land
       {:ok, row} = :boids.lookup(world, id)
       refute :erlang.term_to_binary({boid, row}) =~ "boids_grid"
       # The process of the boid keeps it, in its state.
@@ -309,7 +321,7 @@ defmodule BoidsWalkTest do
 
     test "a boid with its own clock obeys the limit too" do
       grid = :boids_grid.new(size: {20, 20}, blocked: for(j <- 0..19, do: {10, j}))
-      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{walkable: {:named, :land}, tick: 5})
+      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{grid: :land, tick: 5})
       :ok = :boids.set_grid(world, :land, grid)
 
       {:ok, ids} =
@@ -395,7 +407,7 @@ defmodule BoidsWalkTest do
       boid = boid(pos: {9.5, 5.0}, rules: [{:walls, 1.0}], perception: 2.0)
       assert {[walls: {+0.0, +0.0}], _} = :boids_boid.forces(boid, [], %{grids: %{}})
       assert {[walls: {+0.0, +0.0}], _} = :boids_boid.forces(boid, [], %{})
-      free = :boids_boid.update(boid, walkable: :all)
+      free = :boids_boid.update(boid, grid: :none)
       assert {[walls: {+0.0, +0.0}], _} = :boids_boid.forces(free, [], %{grids: %{land: wall()}})
       assert walls_force(wall(), pos: {10.5, 5.0}) == {0.0, 0.0}
       bird = :boids_boid.new(pos: {9.5, 5.0, 1.0}, rules: [{:walls, 1.0}])
@@ -414,7 +426,7 @@ defmodule BoidsWalkTest do
       grid = :boids_grid.new(size: {20, 10}, blocked: for(j <- 0..9, do: {10, j}))
 
       nearest = fn rules ->
-        world = world(bounds: {{0, 0}, {20, 10}}, defaults: %{walkable: {:named, :land}, tick: :manual})
+        world = world(bounds: {{0, 0}, {20, 10}}, defaults: %{grid: :land, tick: :manual})
         :ok = :boids.set_grid(world, :land, grid)
         {:ok, id} = :boids.add(world, pos: {5.0, 5.0}, rules: rules, max_speed: 2.0, perception: 4.0)
         for _ <- 1..80, do: :ok = :boids.step(world, 0.1)
@@ -434,7 +446,7 @@ defmodule BoidsWalkTest do
   describe "populate/3" do
     test "puts boids only in walkable places, and refuses an area with none" do
       grid = :boids_grid.from_rows(["#####", "#...#", "#####"], cell_size: 2.0)
-      world = world(bounds: {{0, 0}, {10, 6}}, defaults: %{walkable: {:named, :land}})
+      world = world(bounds: {{0, 0}, {10, 6}}, defaults: %{grid: :land})
       :ok = :boids.set_grid(world, :land, grid)
       {:ok, ids} = :boids.populate(world, 30, tick: :manual, rules: [])
       assert length(:boids.snapshot(world)) == length(ids)
@@ -447,8 +459,8 @@ defmodule BoidsWalkTest do
       assert :boids.populate(world, 1, area: area, tick: :manual) == {:error, {:not_walkable, area}}
       assert :boids.count(world) == 35
       # A boid of another kind, and a name with no grid: each place.
-      assert {:ok, [_]} = :boids.populate(world, 1, area: area, tick: :manual, walkable: :all)
-      assert {:ok, [_]} = :boids.populate(world, 1, area: area, tick: :manual, walkable: {:named, :sea})
+      assert {:ok, [_]} = :boids.populate(world, 1, area: area, tick: :manual, grid: :none)
+      assert {:ok, [_]} = :boids.populate(world, 1, area: area, tick: :manual, grid: :sea)
     end
   end
 
@@ -475,12 +487,12 @@ defmodule BoidsWalkTest do
     test "a boid with no grid, or with a name that has no grid, sees through the walls" do
       near = near({5.5, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5})
 
-      assert ids(:boids_boid.perceive(eye(walkable: :all), near, %{grids: %{land: wall()}})) == [
+      assert ids(:boids_boid.perceive(eye(grid: :none), near, %{grids: %{land: wall()}})) == [
                :left,
                :right
              ]
 
-      assert ids(:boids_boid.perceive(eye(walkable: {:named, :sea}), near, %{grids: %{land: wall()}})) == [
+      assert ids(:boids_boid.perceive(eye(grid: :sea), near, %{grids: %{land: wall()}})) == [
                :left,
                :right
              ]
@@ -552,7 +564,7 @@ defmodule BoidsWalkTest do
     end
 
     test "a boid sees the boids of each grid, and a boid over a wall is behind it" do
-      # The wall has no height: a bird over the wall (walkable all) is in
+      # The wall has no height: a bird over the wall (no grid) is in
       # a blocked cell of the grid of the boid that looks.
       near = near({5.5, 5.5}, bird: {10.5, 5.5}, far: {9.5, 5.5})
       assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: wall()}})) == [:far]
@@ -620,7 +632,7 @@ defmodule BoidsWalkTest do
       :ok = :boids.set_grid(world, :land, wall())
       {:ok, _} = :boids.add(world, id: :right, pos: {14.5, 5.5}, rules: [])
       {:ok, _} = :boids.add(world, id: :left, pos: {8.5, 5.5}, rules: [])
-      walker = %{id: :walker, pos: {5.5, 5.5}, walkable: {:named, :land}, perception: 20, search: 2}
+      walker = %{id: :walker, pos: {5.5, 5.5}, grid: :land, perception: 20, search: 2}
       {:ok, _} = :gen_boid.start(world, Walker, {self(), walker})
 
       :ok = :boids.step(world, 0.1)
@@ -641,22 +653,22 @@ defmodule BoidsWalkTest do
     test "the rules do not see a boid behind a wall" do
       # Cohesion with a boid behind the wall: a boid with the grid does not
       # move, and a boid with no grid moves to it.
-      after_steps = fn walkable ->
+      after_steps = fn grid ->
         world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{tick: :manual})
         :ok = :boids.set_grid(world, :land, wall())
-        {:ok, _} = :boids.add(world, id: :other, pos: {14.5, 5.5}, rules: [], walkable: :all)
+        {:ok, _} = :boids.add(world, id: :other, pos: {14.5, 5.5}, rules: [], grid: :none)
         rules = [{:cohesion, 1.0, groups: :all}]
 
         {:ok, _} =
-          :boids.add(world, id: :me, pos: {5.5, 5.5}, rules: rules, walkable: walkable, perception: 20)
+          :boids.add(world, id: :me, pos: {5.5, 5.5}, rules: rules, grid: grid, perception: 20)
 
         for _ <- 1..5, do: :ok = :boids.step(world, 0.1)
         {:ok, me} = :boids.lookup(world, :me)
         me.pos
       end
 
-      assert after_steps.({:named, :land}) == {5.5, 5.5}
-      assert elem(after_steps.(:all), 0) > 5.6
+      assert after_steps.(:land) == {5.5, 5.5}
+      assert elem(after_steps.(:none), 0) > 5.6
     end
 
     test "sense/2 of a process with another behavior obeys the walls" do
@@ -666,10 +678,10 @@ defmodule BoidsWalkTest do
       {:ok, _} = :boids.add(world, id: :left, pos: {8.5, 5.5}, rules: [], tick: :manual)
 
       {:ok, space, boid} =
-        :boids.join(world, pos: {5.5, 5.5}, rules: [], walkable: {:named, :land}, perception: 20)
+        :boids.join(world, pos: {5.5, 5.5}, rules: [], grid: :land, perception: 20)
 
       assert ids(:boids.sense(space, boid)) == [:left]
-      assert ids(:boids.sense(space, %{boid | walkable: :all})) == [:left, :right]
+      assert ids(:boids.sense(space, %{boid | grid: :none})) == [:left, :right]
       :ok = :boids.leave(space, boid)
     end
   end
@@ -731,7 +743,7 @@ defmodule BoidsWalkTest do
     test "a grid with no speed and no traction moves a boid as before, and a boid with no grid has no ground" do
       mud = ground(%{speed: 0.5})
       walls = :boids_grid.new(size: {20, 20})
-      free = boid(%{pos: {12.5, 5.5}, vel: {4.0, 0.0}, max_speed: 4.0, walkable: :all})
+      free = boid(%{pos: {12.5, 5.5}, vel: {4.0, 0.0}, max_speed: 4.0, grid: :none})
       on_walls = boid(%{pos: {12.5, 5.5}, vel: {4.0, 0.0}, max_speed: 4.0})
       force = {0.3, -0.7}
       moved = :boids_boid.integrate(free, force, %{grids: %{land: mud}}, 0.1)
@@ -742,10 +754,10 @@ defmodule BoidsWalkTest do
     test "the boids of a world obey the ground" do
       world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{tick: :manual})
       :ok = :boids.set_grid(world, :land, ground(%{speed: 0.5}))
-      walker = [vel: {4.0, 0.0}, max_speed: 4.0, rules: [], walkable: {:named, :land}]
+      walker = [vel: {4.0, 0.0}, max_speed: 4.0, rules: [], grid: :land]
       {:ok, _} = :boids.add(world, [id: :mud, pos: {12.5, 5.5}] ++ walker)
       {:ok, _} = :boids.add(world, [id: :land, pos: {2.5, 5.5}] ++ walker)
-      {:ok, _} = :boids.add(world, [id: :bird, pos: {12.5, 9.5}] ++ Keyword.put(walker, :walkable, :all))
+      {:ok, _} = :boids.add(world, [id: :bird, pos: {12.5, 9.5}] ++ Keyword.put(walker, :grid, :none))
       :ok = :boids.step(world, 0.5)
       assert_vec(elem(:boids.lookup(world, :mud), 1).pos, {13.5, 5.5})
       assert_vec(elem(:boids.lookup(world, :land), 1).pos, {4.5, 5.5})
@@ -757,7 +769,7 @@ defmodule BoidsWalkTest do
     test "join/2 and advance/3 obey the same limit" do
       world = world(bounds: {{0, 0}, {20, 20}})
       :ok = :boids.set_grid(world, :land, wall())
-      options = [pos: {9.5, 5.0}, vel: {1.0, 0.0}, rules: [], walkable: {:named, :land}]
+      options = [pos: {9.5, 5.0}, vel: {1.0, 0.0}, rules: [], grid: :land]
       {:ok, space, boid} = :boids.join(world, options)
       moved = :boids.advance(space, boid, 1.0)
       assert_vec(moved.pos, {10.0, 5.0}, 1.0e-5)
@@ -892,7 +904,7 @@ defmodule BoidsWalkTest do
           ) do
       {:ok, world} = :boids.start_world(bounds: :boids_grid.bounds(grid), cell_size: 2.0)
       :ok = :boids.set_grid(world, :land, grid)
-      options = [tick: :manual, seed: seed, rules: rules, max_speed: max_speed, walkable: {:named, :land}]
+      options = [tick: :manual, seed: seed, rules: rules, max_speed: max_speed, grid: :land]
 
       try do
         {:ok, _} = :boids.populate(world, 12, options)

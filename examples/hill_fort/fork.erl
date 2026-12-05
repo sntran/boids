@@ -149,7 +149,7 @@ end,
 Tank = fun(Id = {enemy, S, K}, Kind, Pos, Field) ->
     Role = case K of 0 -> lead; _ -> follow end,
     #{id => Id, group => enemies, pos => Pos, vel => {-1.0, 0.0}, perception => 24.0, search => 3, max_speed => Speed(Role),
-      max_force => 30, walkable => {named, land}, rules => Rules(Role, Field), decide => Enemy,
+      max_force => 30, grid => land, rules => Rules(Role, Field), decide => Enemy,
       data => #{kind => Kind, squad => S, role => Role, mode => Role, field => Field, aim => 3.14, n => 0, at => none}}
 end,
 
@@ -298,7 +298,7 @@ end,
   draw => #{land => none, shots => none, costs => rock, water => cool},
   fields => #{fort => boids_field:new(Costs, Goals), flank => boids_field:new(Flank(Costs), Goals)},
   boids => [#{id => player, kind => player, group => player, pos => Center(Start), perception => 1.0, max_speed => 11.0,
-              max_force => 400, walkable => {named, land}, rules => [{Tracks, 1.0}], decide => Driver, data => #{heading => 0.0}}],
+              max_force => 400, grid => land, rules => [{Tracks, 1.0}], decide => Driver, data => #{heading => 0.0}}],
   keys => #{a => <<"Shoot">>, up => <<"Forward">>, down => <<"Back">>},
   game => #{time => 0.0, phase => play, fort => 12, armor => 3, tanks => 3, safe => 2.0, back => never, reload => 0.0, reloads => #{},
             downs => 0, hurt => [], wave => 0, waves => Plan, queue => [], next => 0.0, number => 0, squads => #{}, hunted => {none, -9.0}},

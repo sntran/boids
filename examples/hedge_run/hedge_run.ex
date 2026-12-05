@@ -10,7 +10,7 @@ defmodule BoidsExamples.Games.HedgeRun do
   The example shows these parts of the library:
 
   - A grid of walls (`boids_grid`): the hedges are a grid of the world,
-    and each animal has the option `walkable`. No force can push an
+    and each animal has the option `grid`. No force can push an
     animal into a hedge.
   - Fields of directions (`boids_field`) and the rule `flow`. The tracker
     follows a field to the cell of the mouse. The ambusher follows a
@@ -351,7 +351,7 @@ defmodule BoidsExamples.Games.HedgeRun do
     The mouse. The person gives it a direction with the keys or a swipe.
     The force of the mouse is a rule of its own (`legs/3`): it goes along
     the path at its speed, stays in the middle of the path, and stops at
-    a hedge. The option `walkable` keeps it out of the hedges. Its data
+    a hedge. The option `grid` keeps it out of the hedges. Its data
     shows its direction: the director reads it for the goal of the
     ambusher.
     """
@@ -368,7 +368,7 @@ defmodule BoidsExamples.Games.HedgeRun do
          perception: 1.0,
          max_speed: speed,
          max_force: 600,
-         walkable: {:named, :hedges},
+         grid: :hedges,
          rules: [{&Mouse.legs/3, 1.0}],
          data: %{dir: nil},
          state: %{want: nil, dir: nil, speed: speed}
@@ -471,7 +471,7 @@ defmodule BoidsExamples.Games.HedgeRun do
         perception: if(kind == :warden, do: @far, else: @near),
         max_speed: speed,
         max_force: 80,
-        walkable: {:named, :hedges},
+        grid: :hedges,
         rules: rules,
         data: %{kind: kind, mode: mode},
         state: %{state | mode: mode}

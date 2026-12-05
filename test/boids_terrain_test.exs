@@ -1030,40 +1030,4 @@ defmodule BoidsTerrainTest do
       assert :boids_grid.steps(grid, {0, 0}) == [{{1, 0}, 1.5}]
     end
   end
-
-  describe "upgrade/1" do
-    test "a grid of an older version gets the form of this version" do
-      floats = for cost <- [1.0, 1.0, -1.0, 3.0, 1.0, 1.0], into: <<>>, do: <<cost::float-64>>
-      grid = :boids_grid.from_rows(["..#", "3.."], cell_size: 2, origin: {1, -1})
-      old = {:boids_grid, 2.0, {1.0, -1.0}, 3, 2, floats, 5}
-      refute :boids_grid.is_grid(old)
-      assert :boids_grid.upgrade(old) == {:ok, grid}
-      assert :boids_grid.upgrade(grid) == {:ok, grid}
-
-      for shape <- tl(@shapes) do
-        hexes = :boids_grid.from_rows(["..#", "3.."], cell_size: 2, origin: {1, -1}, shape: shape)
-        old = {:boids_hex, 2.0, {1.0, -1.0}, 3, 2, floats, 5, shape, :layout, :none}
-        assert :boids_grid.upgrade(old) == {:ok, hexes}
-        assert :boids_grid.upgrade(hexes) == {:ok, hexes}
-      end
-    end
-
-    test "a term that is not a grid gives error" do
-      floats = <<1.0::float-64, 1.0::float-64>>
-      assert :boids_grid.upgrade(:walls) == :error
-      assert :boids_grid.upgrade({:boids_grid, 1.0, {0.0, 0.0}, 3, 1, floats, 2}) == :error
-      assert :boids_grid.upgrade({:boids_grid, 1.0, {0.0, 0.0}, 0, 1, <<>>, 0}) == :error
-      assert :boids_grid.upgrade({:boids_grid, 1.0, {0.0, 0.0}, 2, 1, :cells, 2}) == :error
-      assert :boids_grid.upgrade({:boids_grid, -1.0, {0.0, 0.0}, 2, 1, floats, 2}) == :error
-
-      assert :boids_grid.upgrade({:boids_hex, 1.0, {0.0, 0.0}, 2, 1, floats, 2, :round, :layout, :none}) ==
-               :error
-
-      # A cost that is not a size.
-      assert :boids_grid.upgrade(
-               {:boids_grid, 1.0, {0.0, 0.0}, 2, 1, <<1.0::float-64, 1.0e300::float-64>>, 2}
-             ) ==
-               :error
-    end
-  end
 end

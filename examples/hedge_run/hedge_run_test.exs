@@ -401,7 +401,7 @@ defmodule BoidsExamples.Games.HedgeRunTest do
     assert state(scene).fright == 0.0
   end
 
-  test "walkable: no animal is in a hedge, in a game of 60 seconds" do
+  test "the grid: no animal is in a hedge, in a game of 60 seconds" do
     scene = start(%{lives: 99})
     grid = state(scene).grid
     keys = Stream.cycle(["down", "left", "up", "right", "left", "down", "right", "up"])

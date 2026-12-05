@@ -94,7 +94,7 @@ true = boids_grid:blocked(Land, {2, 2}),
 - **A change:** `set_terrain/3` gives a terrain to cells, and
   `set_cost/3` gives them a cost, or makes them walls. The result is a
   new grid.
-- **A boid** with the option `walkable` obeys the terrains of its grid:
+- **A boid** with the option `grid` obeys the terrains of its grid:
   it does not go into a blocked cell, it sees less through a cell with
   an opacity, and the speed and the traction of its cell change its
   movement (see `boids_boid`).
@@ -184,9 +184,6 @@ such a field is "sphere tracing".
   each cell (a height, a noise) makes a terrain for each cell: the list
   of the terrains is then larger than the cells, and each process has
   a copy of it. Round such costs to some values.
-- **A save of an older version** has a grid with one float for each
-  cell. `upgrade/1` changes it to this form, and `boids:import/2` does
-  that for the grids of a save.
 
 ## A grid of hexagons
 
@@ -260,7 +257,7 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
   "A field on hexagons" in `boids_field`).
 """.
 
--export([new/1, from_rows/2, is_grid/1, upgrade/1, shape/1]).
+-export([new/1, from_rows/2, is_grid/1, shape/1]).
 -export([size/1, cell_size/1, origin/1, bounds/1]).
 -export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2]).
 -export([terrain/2, terrains/1, set_terrain/3, set_cost/3, ground/2]).
@@ -560,39 +557,6 @@ origin_option(Origin) -> error({bad_option, {origin, Origin}}).
 -doc "True for a grid of this module: of squares or of hexagons.".
 -spec is_grid(term()) -> boolean().
 is_grid(Term) -> is_record(Term, boids_grid) orelse is_record(Term, boids_hex).
-
--doc """
-Change a grid of an older version of the library to a grid of this
-version: `{ok, Grid}`, or `error` for a term that is not a grid. A grid
-of this version does not change.
-
-An older grid had one float for each cell: its cost, or a number less
-than 0 for a blocked cell. Each blocked cell becomes a wall, and each
-open cell an open cell with its cost. `boids:import/2` calls this
-function for each grid of a save.
-""".
--spec upgrade(term()) -> {ok, grid()} | error.
-upgrade(Grid) when is_record(Grid, boids_grid); is_record(Grid, boids_hex) ->
-    {ok, Grid};
-upgrade({boids_grid, Side, Origin, Cols, Rows, Cells, _Open}) ->
-    older(#{cell_size => Side, origin => Origin}, Cols, Rows, Cells);
-upgrade({boids_hex, Side, Origin, Cols, Rows, Cells, _Open, Shape, _Layout, _Period}) ->
-    older(#{cell_size => Side, origin => Origin, shape => Shape}, Cols, Rows, Cells);
-upgrade(_Term) ->
-    error.
-
-older(Opts, Cols, Rows, Cells) ->
-    try
-        {Cols, Rows} = size_option({Cols, Rows}),
-        true = byte_size(Cells) =:= Cols * Rows * 8,
-        {Kinds, Changes} = number([Cost || <<Cost:64/float>> <= Cells], fun
-            (Cost) when Cost > 0 -> kind(#{cost => Cost});
-            (_Blocked) -> ?WALL
-        end),
-        {ok, assemble(make(Opts, Cols, Rows), Kinds, Changes)}
-    catch
-        error:_ -> error
-    end.
 
 -doc """
 The form of the cells: `square`, or `{hex, Orientation, Offset}` for
@@ -1624,7 +1588,7 @@ from 1.0 (nothing dims the line) to 0.0 (a wall is on the line). See
 With `Box`, the sides of the box continue at the opposite sides, as
 with `wrap`.
 
-This is the sight of a boid with the option `walkable`. Where no cell
+This is the sight of a boid with the option `grid`. Where no cell
 near the line has an opacity, the line goes many cells in one step
 (the clearances: see "How a grid keeps its cells"). A line that is
 shorter than `clearance(Grid, From, sight)` costs one read of a byte.

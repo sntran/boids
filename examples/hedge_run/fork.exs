@@ -117,7 +117,7 @@ mouse = %{
   perception: 1.0,
   max_speed: 13.0,
   max_force: 600,
-  walkable: {:named, :hedges},
+  grid: :hedges,
   rules: [{legs, 1.0}],
   state: %{dir: nil, want: nil},
   decide: turn
@@ -223,7 +223,7 @@ cat = fn k, mode ->
     perception: if(k == :warden, do: 42.0, else: 24.0),
     max_speed: speed,
     max_force: 80,
-    walkable: {:named, :hedges},
+    grid: :hedges,
     rules: r,
     data: %{kind: k, cat: k, mode: mode},
     decide: hunt

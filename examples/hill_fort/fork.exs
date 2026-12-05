@@ -240,7 +240,7 @@ tank = fn {:enemy, s, k} = id, kind, pos, field ->
     search: 3,
     max_speed: speed.(role),
     max_force: 30,
-    walkable: {:named, :land},
+    grid: :land,
     rules: rules.(role, field),
     decide: enemy,
     data: %{kind: kind, squad: s, role: role, mode: role, field: field, aim: 3.14, n: 0, at: :none}
@@ -515,7 +515,7 @@ end
       perception: 1.0,
       max_speed: 11.0,
       max_force: 400,
-      walkable: {:named, :land},
+      grid: :land,
       rules: [{tracks, 1.0}],
       decide: driver,
       data: %{heading: 0.0}

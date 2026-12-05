@@ -32,7 +32,7 @@ loads as before.
   of yours (`boids_boid`, `boids_steer`).
 - The walls of a world: a grid with a name is a fact of the world
   (`boids:set_grid/3`, `boids:remove_grid/2`, `boids:grid/2`), and a
-  boid with the option `walkable => {named, Name}` can be only in the
+  boid with the option `grid => Name` can be only in the
   open cells of that grid. The limit is in the movement of each step: a
   boid that goes into a blocked cell slides along the edge, and stops
   only in a corner. A door is a new grid for the same name, and a boid
@@ -63,9 +63,7 @@ loads as before.
   of the walk, the rule `walls` and the sight read one byte when
   nothing is near. A grid of 1,024 x 1,024 cells is 1,152 KB in place
   of 8,192 KB, and a door costs the same in a small grid and in a large
-  grid. The record of a grid changed: `boids:import/2` changes the
-  grids of a save of an older commit to the new form
-  (`boids_grid:upgrade/1`).
+  grid.
 - A grid of hexagons: the option `shape => {hex, Orientation, Offset}`
   of `boids_grid:new/1` and `boids_grid:from_rows/2`, with `pointy` or
   `flat` hexagons and the `odd` or the `even` rows (pointy) or columns
@@ -79,13 +77,13 @@ loads as before.
   cells. All the functions that a boid reads take hexagons:
   `walkable/2`, `hit/4` (a boid slides along an edge at each angle, and
   stops in a corner of two blocked hexagons), `nearest/3`, `walls/4`
-  and `steps/2` (6 steps of the length 1). So do the limit `walkable`,
+  and `steps/2` (6 steps of the length 1). So do the option `grid`,
   the rule `walls`, `boids:populate/3`, a world on several nodes, and
   the save and the load. With `wrap`, a grid of hexagons repeats only
   with an even number of rows (pointy) or columns (flat). A grid of
   hexagons is a record of its own: a grid of squares, its saves and its
   speed do not change. On the map of hexagons of issue 19, 4.3 to 5.0 %
-  of the positions of 350 boids with `walkable` are in a hexagon of
+  of the positions of 350 boids with the option `grid` are in a hexagon of
   water with squares of 0.25 of the width of a hexagon, and none with
   the grid of hexagons (`docs/fields.md`).
 - A field of directions on a grid of hexagons: `boids_field:new/3` with
