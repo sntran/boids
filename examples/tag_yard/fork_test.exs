@@ -42,11 +42,19 @@ defmodule BoidsExamples.Fork.TagYardTest do
     String.replace(code, from, to, global: false)
   end
 
-  # A child by its name, and a child of a role that is not you.
+  # A child by its name, a child that is not you, and the runners that
+  # can be tagged.
   defp child(scene, name), do: Enum.find(:boids.snapshot(scene.space), &(&1.data.name == name))
 
   defp other(scene, test),
     do: Enum.find(:boids.snapshot(scene.space), &(&1.data.name != "You" and test.(&1.data)))
+
+  defp runners(scene),
+    do:
+      Enum.filter(
+        :boids.snapshot(scene.space),
+        &(&1.data.name != "You" and &1.data.role == :runner and not &1.data.immune)
+      )
 
   defp put(scene, %{id: id}, pos), do: :boids.update(scene.space, id, %{pos: pos, vel: {0.0, 0.0}})
   defp dist(scene, a, b), do: :boids_vec.dist(child(scene, a).pos, child(scene, b).pos)
@@ -62,22 +70,38 @@ defmodule BoidsExamples.Fork.TagYardTest do
           scene = started(@language, edit(script(@language), from, String.replace(from, "2.0", weight)))
           assert within(1000, fn -> reading(scene, "It now") not in [nil, "nobody"] end)
 
-          # You are it, and you stand still: a runner 6 units away.
+          # You are it, and you stand still: four runners 6 units away.
+          # The other "it" goes far away.
           you = child(scene, "You")
           :boids.update(scene.space, you.id, %{data: %{you.data | role: :it}})
           assert within(1000, fn -> reading(scene, "It now") =~ "You" end)
-          runner = other(scene, &(&1.role == :runner and &1.immune == false))
+
+          for k <- :boids.snapshot(scene.space),
+              k.data.name != "You",
+              k.data.role == :it,
+              do: put(scene, k, {150.0, 80.0})
+
+          runners = scene |> runners() |> Enum.take(4)
           put(scene, you, {80.0, 45.0})
-          put(scene, runner, {86.0, 45.0})
+
+          for {r, k} <- Enum.with_index(runners),
+              do:
+                put(
+                  scene,
+                  r,
+                  {80 + 6 * :math.cos((2 * k + 1) * :math.pi() / 4), 45 + 6 * :math.sin((2 * k + 1) * :math.pi() / 4)}
+                )
+
           Process.sleep(1500)
-          away = dist(scene, "You", runner.data.name) - 6.0
+          away = Enum.sum(for r <- runners, do: dist(scene, "You", r.data.name) - 6.0) / 4
           :boids.stop_world(scene.space)
           away
         end
 
-      # In 1.5 seconds a runner that flees goes about 10 units away. With
-      # no escape, it only wanders: about 5 units at most, to any side.
-      assert flees > 8.0 and stays < 7.0, "#{@language}: #{flees} and #{stays}"
+      # In 1.5 seconds a runner that flees goes about 10 units away (at 16
+      # it stops). With no escape, it only wanders: about 5 units at most,
+      # to any side, so the mean of four runners is near 0.
+      assert flees > 8.0 and stays < 5.0, "#{@language}: #{flees} and #{stays}"
     end
 
     test "#{language}: the arrows move you, and A makes you sprint while you have stamina" do
