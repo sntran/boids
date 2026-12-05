@@ -126,12 +126,15 @@ defmodule BoidsExamples.Fork.LivingLandTest do
       for _ <- 1..2, do: press(scene, "down")
       assert within(1000, fn -> reading(scene, "Food rate") == "4 a second" end)
 
-      # The new animals are founders: the generation 0.
+      # The new animals are founders: the generation 0. With no hunter on
+      # the land, no new grazer is eaten before the count.
+      for %{id: id} <- group(scene, :hunters), do: :ok = :boids.remove(scene.space, id)
       before = for %{id: id} <- :boids.snapshot(scene.space), do: id
-      new = fn group -> for %{id: id, data: %{gen: 0}} <- group(scene, group), id not in before, do: id end
+      new = fn group -> length(for %{id: id, data: %{gen: 0}} <- group(scene, group), id not in before, do: id) end
       press(scene, "a")
+      assert within(1000, fn -> new.(:grazers) == 5 end), "new grazers: #{new.(:grazers)}"
       press(scene, "b")
-      assert within(1000, fn -> length(new.(:grazers)) == 5 and length(new.(:hunters)) == 3 end)
+      assert within(1000, fn -> new.(:hunters) == 3 end), "new hunters: #{new.(:hunters)}"
 
       # A rock at the pointer: the food under it goes.
       [food | _] = group(scene, :food)
