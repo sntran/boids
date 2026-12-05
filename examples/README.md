@@ -2147,7 +2147,8 @@ and an allowlist checks each call.
   the keys on the field of a phone, from a controller (`gamepad.js`),
   and the pointer from the mouse or a finger on the field. A fork with
   the key `sense` also gets the motion of the phone and the gestures of
-  `sense.js`.
+  `sense.js`. As on the page of its game, the field of a phone then shows
+  no keys: the gestures play the fork there.
 - **The page** sends `{"scene": {"code": TEXT, "language": "erlang"}}`
   to the socket of the playground, and `{"stop": true}`. The server
   evaluates the code, checks the spec, and starts the world of the fork

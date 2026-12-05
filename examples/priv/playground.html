@@ -573,6 +573,10 @@
       marks = [];
       scene.label("a", (h.keys && h.keys.a) || "A");
       scene.label("b", (h.keys && h.keys.b) || "B");
+      // A fork with gestures plays with them on the field of a phone, as
+      // its game: the field shows no keys, which would cover a part of
+      // it. The keyboard and a controller still give the keys.
+      scene.showKeys(mode === "code", !h.sense);
     },
     onMore: function (x) {
       if (mode !== "code") { return; }

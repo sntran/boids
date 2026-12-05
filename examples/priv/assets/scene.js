@@ -48,8 +48,10 @@
 //   The controllers of `gamepad.js` (next to this file) give these keys:
 //   the scene loads that file, and gives it `scene.keys` (the option)
 //   and `scene.hold(id, down)` (a key of the pad, "pad-up", or of an
-//   action). `scene.showKeys(false)` hides the keys and stops them, and
-//   `scene.label(id, text)` gives the key of an action a new label.
+//   action). `scene.showKeys(false)` hides the keys and stops them,
+//   `scene.showKeys(true, false)` keeps them but shows none on the field
+//   of a phone, and `scene.label(id, text)` gives the key of an action a
+//   new label.
 // - `scene.direction("left")` gives the direction of the world for a
 //   direction of the screen.
 // - `sense`: the gestures and the motion of the person, for a game that
@@ -1140,10 +1142,12 @@
         sticks: { left: { x: 0, y: 0, down: false }, right: { x: 0, y: 0, down: false } }
       } : null,
       // The keys work and show, or not: the playground has keys only for
-      // a fork of a game.
-      showKeys: function (on) {
+      // a fork of a game. With `field` false, the keys work (the keyboard,
+      // a controller), but the field of a phone does not show them: a
+      // fork with gestures gets its inputs there.
+      showKeys: function (on, field) {
         keysOn = !!on;
-        thumbs.hidden = !keysOn;
+        thumbs.hidden = !keysOn || field === false;
         if (!keysOn) { Object.keys(down).forEach(function (id) { setKey(id, false); }); }
       },
       // A new label for the key of an action.
