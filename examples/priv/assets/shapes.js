@@ -187,4 +187,29 @@
     mouse: hedgeRun.mouse, cat: hedgeRun.cat,
     skiff: drawSkiff, swift: drawSwift, quill: drawQuill
   };
+
+  // The shapes of the other games. Each game has a line below: put the
+  // block of the game just after its line, and add its shapes with
+  // Object.assign(Boids.shapes, {...}). A block of its own for each game
+  // keeps the changes of two games apart.
+
+  // Rock Patrol
+
+  // Caterpillar Drop
+
+  // Crab Crossing
+
+  // Hill Fort
+
+  // Ark Arena
+
+  // Spin Well
+
+  // Sky Gallery
+
+  // Bloom Guard
+
+  // Flock Wall
+
+  // Swarm Table
 })();
