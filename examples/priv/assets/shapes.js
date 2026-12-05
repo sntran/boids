@@ -194,6 +194,94 @@
   // keeps the changes of two games apart.
 
   // Rock Patrol
+  // The ship, and a piece of a ship that blew up. The size of the ship is
+  // its shield (3 parts, or 0 for a wreck, which is not shown), with 4
+  // more while the ship is safe, and 8 more while its engine pushes.
+  // boid.hit is the time of the last hit, if the page gives it.
+  (function () {
+    // The hull of the ship, with its nose at +x.
+    function hull(ctx, s) {
+      ctx.beginPath();
+      ctx.moveTo(s, 0); ctx.lineTo(-s * 0.8, s * 0.6); ctx.lineTo(-s * 0.4, 0); ctx.lineTo(-s * 0.8, -s * 0.6);
+      ctx.closePath();
+    }
+
+    function crack(ctx, s, points, color) {
+      ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.5, s * 0.09); ctx.lineJoin = "round";
+      ctx.beginPath();
+      points.forEach(function (p, i) { ctx[i ? "lineTo" : "moveTo"](p[0] * s, p[1] * s); });
+      ctx.stroke();
+    }
+
+    // The ship. An arc around it shows each part of the shield. Each lost
+    // part shows more damage: first a darker hull, a burn and a crack;
+    // then a dark wing, a second crack and a fire. While the ship is safe,
+    // it blinks, and after a hit it flashes first. A flame shows while
+    // the engine pushes.
+    function ship(ctx, boid, s, c, now) {
+      var shield = boid.size & 3, safe = (boid.size & 4) !== 0, thrust = (boid.size & 8) !== 0;
+      if (shield <= 0) { return; }
+      var lost = 3 - shield, dark = "rgba(26, 12, 6, 0.85)";
+      var since = now - (typeof boid.hit === "number" ? boid.hit : -1e9);
+      if (safe && since > 300 && Math.floor(now / 125) % 2 === 1) { ctx.globalAlpha = 0.3; }
+      ctx.strokeStyle = "rgba(190, 228, 255, 0.6)"; ctx.lineWidth = Math.max(1.5, s * 0.12);
+      for (var k = 0; k < shield; k++) {
+        ctx.beginPath(); ctx.arc(0, 0, s * 1.6, k * 2 * Math.PI / 3 + 0.3, (k + 1) * 2 * Math.PI / 3 - 0.3); ctx.stroke();
+      }
+      ctx.rotate(-boid.angle);
+      var f = 0.75 + 0.25 * Math.sin(now * 0.037) + 0.15 * Math.sin(now * 0.113);
+      if (thrust) {
+        ctx.fillStyle = c.gold;
+        ctx.beginPath(); ctx.moveTo(-s * 0.45, s * 0.25); ctx.lineTo(-s * (1.1 + 0.3 * f), 0); ctx.lineTo(-s * 0.45, -s * 0.25); ctx.fill();
+      }
+      if (lost >= 2) {
+        // A fire from the dark wing, which trails behind the ship.
+        ctx.fillStyle = "#ff7a22";
+        ctx.beginPath(); ctx.ellipse(-s * (0.75 + 0.2 * f), s * 0.36, s * (0.45 + 0.15 * f), s * 0.15 * f, 0, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = "#ffe08a";
+        ctx.beginPath(); ctx.ellipse(-s * 0.62, s * 0.34, s * 0.22 * f, s * 0.08 * f, 0, 0, 2 * Math.PI); ctx.fill();
+      }
+      hull(ctx, s);
+      ctx.fillStyle = c.warm; ctx.fill();
+      if (lost >= 1) {
+        ctx.fillStyle = "rgba(26, 12, 6, " + 0.18 * lost + ")"; ctx.fill();
+        ctx.fillStyle = "rgba(26, 12, 6, 0.5)";
+        ctx.beginPath(); ctx.ellipse(-s * 0.4, -s * 0.3, s * 0.26, s * 0.15, -0.6, 0, 2 * Math.PI); ctx.fill();
+        crack(ctx, s, [[0.3, -0.04], [0.05, -0.18], [-0.12, -0.14], [-0.5, -0.42]], dark);
+      }
+      if (lost >= 2) {
+        ctx.save(); hull(ctx, s); ctx.clip();
+        ctx.fillStyle = dark;
+        ctx.beginPath(); ctx.moveTo(0.1 * s, 0.05 * s); ctx.lineTo(-s, s * 0.8); ctx.lineTo(-s, 0); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        crack(ctx, s, [[0.6, 0.02], [0.35, 0.14], [0.15, 0.08], [-0.05, 0.3]], dark);
+      }
+      // The flash of a hit.
+      if (since >= 0 && since < 240) { hull(ctx, s); ctx.fillStyle = "rgba(255, 255, 255, " + (1 - since / 240) + ")"; ctx.fill(); }
+    }
+
+    // A piece of the ship: a shard of the hull that turns. It is hot at
+    // first, and it fades at the end of its life (its size: the tenths of
+    // its life that are left).
+    function piece(ctx, boid, s, c, now) {
+      var left = Math.max(0, Math.min(1, boid.size / 10)), n = boid.number;
+      var r = s * (0.7 + (n % 5) * 0.15);
+      ctx.globalAlpha = Math.min(1, left * 3);
+      if (left > 0.5) {
+        var g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+        g.addColorStop(0, "rgba(255, 170, 70, " + (left - 0.5) * 1.6 + ")"); g.addColorStop(1, "rgba(255, 120, 40, 0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, 2 * Math.PI); ctx.fill();
+      }
+      ctx.rotate(n % 7 + now * 0.003 * (n % 2 ? 1 : -1) * (1 + n % 3));
+      ctx.beginPath();
+      ctx.moveTo(r, 0); ctx.lineTo(-r * 0.6, r * (0.45 + (n % 3) * 0.15)); ctx.lineTo(-r * (0.3 + (n % 4) * 0.15), -r * 0.6);
+      ctx.closePath();
+      ctx.fillStyle = c.warm; ctx.fill();
+      ctx.lineWidth = Math.max(1.2, r * 0.16); ctx.strokeStyle = left > 0.5 ? "#ffd36b" : "rgba(26, 12, 6, 0.8)"; ctx.stroke();
+    }
+
+    Object.assign(Boids.shapes, {ship: ship, piece: piece});
+  })();
 
   // Caterpillar Drop
 
