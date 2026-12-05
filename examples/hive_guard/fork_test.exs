@@ -101,7 +101,11 @@ defmodule BoidsExamples.Fork.HiveGuardTest do
         Fork.input(scene, %{"keys" => [key]})
         assert within(1000, fn -> reading(scene, "Nectar") == nectar end)
         Fork.input(scene, %{"keys" => []})
-        assert Enum.any?(group(scene, :guards), &(&1.data.kind == kind and :boids_vec.dist(&1.pos, List.to_tuple(point)) < 3))
+
+        assert Enum.any?(
+                 group(scene, :guards),
+                 &(&1.data.kind == kind and :boids_vec.dist(&1.pos, List.to_tuple(point)) < 3)
+               )
       end
 
       # A third bee needs more nectar.
@@ -116,7 +120,8 @@ defmodule BoidsExamples.Fork.HiveGuardTest do
       scene = started(@language, code)
 
       # The free scout at the first bend stings the beetles: a killed
-      # beetle gives 4 nectar.
+      # beetle gives 4 nectar. The scout is at its post at once.
+      for %{id: id} <- group(scene, :guards), do: :boids.update(scene.space, id, %{pos: {44.0, 66.0}})
       assert within(12_000, fn -> reading(scene, "Nectar") > 80 end)
       assert reading(scene, "Hive") == 1
 

@@ -82,6 +82,8 @@ Zones = fun(Posts) ->
                     ++ [{X - 1.5, Y - 1.5, X + 1.5, Y + 1.5, case Kind of scouts -> cool; soldiers -> warm end}
                         || {Kind, {X, Y}} <- Posts]
         end,
+%% The hive sends a free scout to the first bend of the path: it flies
+%% from the hive to its post.
 First = [{scouts, {44.0, 66.0}}],
 
 %% The steps of the game, at each tick.
@@ -174,7 +176,7 @@ End = fun(#{pointer := Pointer}, G = #{boids := Boids, phase := Phase, wave := N
             #{name => large, shape => beetle, color => plum, size => 2.1},
             #{name => scouts, shape => bee, color => gold, size => 1.4},
             #{name => soldiers, shape => bee, color => warm, size => 1.9}],
-  boids => [Bee(Kind, Post) || {Kind, Post} <- First],
+  boids => [(Bee(Kind, Post))#{pos := {146.0, 40.0}} || {Kind, Post} <- First],
   keys => #{a => <<"Scout">>, b => <<"Soldier">>},
   game => #{phase => building, countdown => 8.0, wave => 0, done => 0, lives => 10, nectar => 80, queue => [], since => 0.0,
             kills => 0, stung => #{}, last => [], posts => First, zones => Zones(First)},

@@ -124,6 +124,8 @@ zones = fn posts ->
     for {kind, {x, y}} <- posts, do: {x - 1.5, y - 1.5, x + 1.5, y + 1.5, if(kind == :scouts, do: :cool, else: :warm)}
 end
 
+# The hive sends a free scout to the first bend of the path: it flies
+# from the hive to its post.
 first = [{:scouts, {44.0, 66.0}}]
 
 # The steps of the game, at each tick.
@@ -267,7 +269,7 @@ end
     %{name: :scouts, shape: :bee, color: :gold, size: 1.4},
     %{name: :soldiers, shape: :bee, color: :warm, size: 1.9}
   ],
-  boids: for({kind, post} <- first, do: bee.(kind, post)),
+  boids: for({kind, post} <- first, do: %{bee.(kind, post) | pos: {146.0, 40.0}}),
   keys: %{a: "Scout", b: "Soldier"},
   game: %{
     phase: :building,
