@@ -181,8 +181,8 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     :ok = Scene.input(scene, %{"roll" => [-10, 0, 2]})
     assert eventually(fn -> :boids_vec.dist(cloud(space).pos, {80.0, 39.0}) < 0.2 end, 20)
 
-    # The mouse: a mass on a spring. The cloud comes in about a second,
-    # and goes past the point a little.
+    # The mouse: a mass on a spring. The cloud comes 40 units in less than
+    # a second, and does not go far past the point.
     :ok = Scene.input(scene, %{"to" => [40, 39]})
 
     xs =
@@ -191,8 +191,9 @@ defmodule BoidsExamples.Games.BloomGuardTest do
         elem(cloud(space).pos, 0)
       end
 
-    assert Enum.min(xs) < 40 and Enum.min(xs) > 37, "#{Enum.min(xs)}"
-    assert abs(List.last(xs) - 40) < 1.0
+    assert Enum.min(xs) > 38.5, "#{inspect(xs)}"
+    assert abs(Enum.at(xs, 17) - 40) < 1.5, "#{inspect(xs)}"
+    assert abs(List.last(xs) - 40) < 0.5
 
     # The keys or a stick push the cloud, and it glides on when they go up.
     :ok = Scene.input(scene, %{"push" => [0, 1]})

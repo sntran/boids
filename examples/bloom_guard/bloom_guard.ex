@@ -202,8 +202,8 @@ defmodule BoidsExamples.Games.BloomGuard do
       (from -1 to 1). They push the cloud, and it glides on when they go
       up.
     - `{place, Point}`: the mouse. The cloud goes to the point as a mass
-      on a spring: it comes with inertia, and goes past the point a
-      little.
+      on a spring: it comes with inertia, in less than a second, and
+      stops at the point.
 
     The cloud bounces on the sides of the field.
     """
