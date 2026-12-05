@@ -560,7 +560,7 @@ end
   obstacles: Map.get(elem(levels, first - 1), :rocks, []),
   boids: flock,
   relations: follows,
-  keys: %{a: "Again", b: "Program"},
+  keys: %{a: "Start", b: "Program"},
   game: new_try.(first, 0, 0.0),
   step: [watch, judge, keys, view]
 }

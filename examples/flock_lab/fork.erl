@@ -291,6 +291,6 @@ end,
   obstacles => maps:get(rocks, element(First, Levels), []),
   boids => Start,
   relations => Follows,
-  keys => #{a => <<"Again">>, b => <<"Program">>},
+  keys => #{a => <<"Start">>, b => <<"Program">>},
   game => NewTry(First, 0, 0.0),
   step => [Watch, Judge, Keys, View]}.
