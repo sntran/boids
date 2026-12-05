@@ -356,6 +356,64 @@
   });
 
   // Crab Crossing
+  Object.assign(Boids.shapes, {
+    // The crab: drawn from above, with its claws to the rocks (+x of the
+    // world). Its number shows over it, upright. Your crab has a ring.
+    crab: function (ctx, boid, s, c, now, view) {
+      var fill = c[boid.kind.color] || c.ink;
+      var walk = Math.sin(now * 0.018 + boid.number) * s * 0.18;
+      ctx.fillStyle = c.shade;
+      ctx.beginPath(); ctx.ellipse(s * 0.12, s * 0.18, s * 0.9, s * 1.15, 0, 0, 2 * Math.PI); ctx.fill();
+      // Three legs at each side.
+      ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1.5, s * 0.13); ctx.lineCap = "round";
+      ctx.beginPath();
+      [-1, 1].forEach(function (side) {
+        for (var k = 0; k < 3; k++) {
+          var x = -s * 0.35 + k * s * 0.28, swing = (k % 2 ? walk : -walk);
+          ctx.moveTo(x, side * s * 0.55);
+          ctx.lineTo(x - s * 0.15 + swing, side * s * 0.95);
+          ctx.lineTo(x - s * 0.3 + swing, side * s * 1.15);
+        }
+      });
+      ctx.stroke();
+      // The arms and the claws, to the front.
+      ctx.lineWidth = Math.max(1.5, s * 0.16);
+      ctx.beginPath();
+      [-1, 1].forEach(function (side) { ctx.moveTo(s * 0.35, side * s * 0.4); ctx.lineTo(s * 0.8, side * s * 0.6); });
+      ctx.stroke();
+      ctx.lineCap = "butt";
+      [-1, 1].forEach(function (side) {
+        var open = 0.35 + 0.15 * Math.sin(now * 0.006 + boid.number + side);
+        ctx.beginPath();
+        ctx.moveTo(s * 0.8, side * s * 0.6);
+        ctx.arc(s * 0.95, side * s * 0.6, s * 0.3, side * open, side * open + side * (2 * Math.PI - 2 * open), side < 0);
+        ctx.closePath();
+        ctx.fillStyle = fill; ctx.fill();
+        ctx.lineWidth = 1.2; ctx.strokeStyle = c.edge; ctx.stroke();
+      });
+      // The shell, and the eyes on their stalks.
+      ctx.beginPath(); ctx.ellipse(0, 0, s * 0.62, s * 0.8, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = fill; ctx.fill();
+      ctx.lineWidth = 1.4; ctx.strokeStyle = c.edge; ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.beginPath(); ctx.ellipse(-s * 0.1, -s * 0.25, s * 0.25, s * 0.35, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = c.ink;
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.arc(s * 0.62, side * s * 0.22, s * 0.12, 0, 2 * Math.PI); ctx.fill();
+      });
+      if (boid.kind.name === "you") {
+        ctx.strokeStyle = fill; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.arc(0, 0, s * 1.7, 0, 2 * Math.PI); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      view.upright(0, 0, function () {
+        ctx.font = "700 " + Math.round(s * 0.95) + "px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 3; ctx.strokeStyle = c.panel; ctx.strokeText(String(boid.size), 0, -s * 1.75);
+        ctx.fillStyle = c.ink; ctx.fillText(String(boid.size), 0, -s * 1.75);
+      });
+    }
+  });
 
   // Hill Fort
 
