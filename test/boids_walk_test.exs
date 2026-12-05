@@ -490,13 +490,65 @@ defmodule BoidsWalkTest do
       assert ids(:boids_boid.perceive(eye(), near)) == [:left, :right]
     end
 
-    test "water hides no boid: a see-through cell stops the walk, not the sight" do
-      river = :boids_grid.new(size: {20, 20}, see_through: for(j <- 0..19, do: {10, j}))
+    # A grid with the cells of the column 10 of a terrain.
+    defp column(terrain),
+      do: :boids_grid.new(size: {20, 20}, terrains: [{terrain, for(j <- 0..19, do: {10, j})}])
+
+    test "water hides no boid: a blocked terrain with the opacity 0 stops the walk, not the sight" do
+      river = column(%{blocked: true, opacity: 0.0})
       near = near({5.5, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5}, duck: {10.5, 5.5})
-      assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: river}})) == [:left, :duck, :right]
+      seen = :boids_boid.perceive(eye(), near, %{grids: %{land: river}})
+      assert ids(seen) == [:left, :duck, :right]
+      # A neighbor that the boid sees with all its clarity has no key clarity.
+      assert seen == near
+      # The water stops the walk.
+      moved = step(eye(vel: {10.0, 0.0}), river)
+      assert_vec(moved.pos, {10.0, 5.5}, 1.0e-5)
       # A rock in the water hides the boids behind it.
       rock = :boids_grid.set_cost(river, [{10, 5}], :blocked)
       assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: rock}})) == [:left]
+    end
+
+    test "glass dims the sight: a boid sees a neighbor to the distance perception * clarity" do
+      glass = column(%{blocked: true, opacity: 0.5})
+      # The line to "behind" has 1 cell of glass, and the line to "bird"
+      # (a boid over the glass) a quarter of a cell.
+      near = near({5.5, 5.5}, left: {8.5, 5.5}, behind: {12.0, 5.5}, bird: {10.25, 5.5})
+      # 10 * 0.5 is less than the distance 6.5.
+      seen = :boids_boid.perceive(eye(perception: 10), near, %{grids: %{land: glass}})
+      assert ids(seen) == [:left, :bird]
+      # 14 * 0.5 is more.
+      seen = :boids_boid.perceive(eye(perception: 14), near, %{grids: %{land: glass}})
+      assert ids(seen) == [:left, :bird, :behind]
+      [left, bird, behind] = seen
+      refute is_map_key(left, :clarity)
+      assert_in_delta bird.clarity, :math.pow(0.5, 0.25), 1.0e-9
+      assert_in_delta behind.clarity, 0.5, 1.0e-9
+      assert Map.delete(behind, :clarity) == Enum.at(near, 2)
+      # At the limit: the distance 6.5 is 13 * 0.5.
+      assert ids(:boids_boid.perceive(eye(perception: 13.001), near, %{grids: %{land: glass}})) == [
+               :left,
+               :bird,
+               :behind
+             ]
+
+      assert ids(:boids_boid.perceive(eye(perception: 12.999), near, %{grids: %{land: glass}})) == [
+               :left,
+               :bird
+             ]
+    end
+
+    test "a bush hides a boid far in it, and two boids in it see each other when they are near" do
+      cells = for i <- 10..15, j <- 0..19, do: {i, j}
+      bush = :boids_grid.new(size: {20, 20}, terrains: [{%{opacity: 0.5}, cells}])
+      near = near({5.5, 5.5}, side: {10.5, 5.5}, deep: {13.5, 5.5})
+      seen = :boids_boid.perceive(eye(), near, %{grids: %{land: bush}})
+      assert ids(seen) == [:side]
+      assert_in_delta hd(seen).clarity, :math.pow(0.5, 0.5), 1.0e-9
+      # In the bush: a boid at half a cell, and a boid at 4 cells.
+      near = near({12.5, 5.5}, beside: {13.0, 5.5}, other: {12.5, 9.5})
+      seen = :boids_boid.perceive(eye(pos: {12.5, 5.5}), near, %{grids: %{land: bush}})
+      assert ids(seen) == [:beside]
     end
 
     test "a boid sees the boids of each grid, and a boid over a wall is behind it" do
@@ -619,6 +671,85 @@ defmodule BoidsWalkTest do
       assert ids(:boids.sense(space, boid)) == [:left]
       assert ids(:boids.sense(space, %{boid | walkable: :all})) == [:left, :right]
       :ok = :boids.leave(space, boid)
+    end
+  end
+
+  describe "the ground" do
+    # The cells of the columns 10 to 19 have a terrain.
+    defp ground(terrain) do
+      :boids_grid.new(size: {20, 20}, terrains: [{terrain, for(i <- 10..19, j <- 0..19, do: {i, j})}])
+    end
+
+    test "the speed of a terrain changes the limits of the speed of a boid in it" do
+      mud = ground(%{speed: 0.5})
+      fast = %{vel: {4.0, 0.0}, max_speed: 4.0}
+      # In open land, and in the mud.
+      assert_vec(step(boid(Map.merge(fast, %{pos: {5.5, 5.5}})), mud, 0.1).vel, {4.0, 0.0})
+      slow = step(boid(Map.merge(fast, %{pos: {12.5, 5.5}})), mud, 0.1)
+      assert_vec(slow.vel, {2.0, 0.0})
+      assert_vec(slow.pos, {12.7, 5.5})
+      # The least speed changes also.
+      least = %{vel: {0.5, 0.0}, min_speed: 3.0, max_speed: 4.0, pos: {12.5, 5.5}}
+      assert_vec(step(boid(least), mud, 0.1).vel, {1.5, 0.0})
+      # A road: more than the speed of the boid.
+      road = ground(%{speed: 1.5})
+
+      pushed =
+        :boids_boid.integrate(
+          boid(Map.merge(fast, %{pos: {12.5, 5.5}})),
+          {100.0, 0.0},
+          %{grids: %{land: road}},
+          0.1
+        )
+
+      assert_vec(pushed.vel, {6.0, 0.0})
+    end
+
+    test "the traction of a terrain is the part of the force that moves a boid in it" do
+      ice = ground(%{traction: 0.1})
+      still = %{vel: {0.0, 0.0}, max_speed: 40.0, max_force: 100.0}
+      seen = %{grids: %{land: ice}}
+
+      push = fn pos ->
+        :boids_boid.integrate(boid(Map.merge(still, %{pos: pos})), {10.0, 0.0}, seen, 0.1).vel
+      end
+
+      assert_vec(push.({5.5, 5.5}), {1.0, 0.0})
+      assert_vec(push.({12.5, 5.5}), {0.1, 0.0})
+      # A boid on the ice keeps its velocity: the force turns it only a little.
+      glide = :boids_boid.integrate(boid(%{pos: {12.5, 5.5}, vel: {3.0, 0.0}}), {0.0, 10.0}, seen, 0.1)
+      assert_vec(glide.vel, {3.0, 0.1})
+      # With no traction, no force moves the boid.
+      none = %{grids: %{land: ground(%{traction: 0})}}
+
+      assert_vec(
+        :boids_boid.integrate(boid(%{pos: {12.5, 5.5}, vel: {3.0, 0.0}}), {0.0, 10.0}, none, 0.1).vel,
+        {3.0, 0.0}
+      )
+    end
+
+    test "a grid with no speed and no traction moves a boid as before, and a boid with no grid has no ground" do
+      mud = ground(%{speed: 0.5})
+      walls = :boids_grid.new(size: {20, 20})
+      free = boid(%{pos: {12.5, 5.5}, vel: {4.0, 0.0}, max_speed: 4.0, walkable: :all})
+      on_walls = boid(%{pos: {12.5, 5.5}, vel: {4.0, 0.0}, max_speed: 4.0})
+      force = {0.3, -0.7}
+      moved = :boids_boid.integrate(free, force, %{grids: %{land: mud}}, 0.1)
+      assert moved.vel == :boids_boid.integrate(on_walls, force, %{grids: %{land: walls}}, 0.1).vel
+      assert moved.pos == :boids_boid.integrate(on_walls, force, %{grids: %{land: walls}}, 0.1).pos
+    end
+
+    test "the boids of a world obey the ground" do
+      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{tick: :manual})
+      :ok = :boids.set_grid(world, :land, ground(%{speed: 0.5}))
+      walker = [vel: {4.0, 0.0}, max_speed: 4.0, rules: [], walkable: {:named, :land}]
+      {:ok, _} = :boids.add(world, [id: :mud, pos: {12.5, 5.5}] ++ walker)
+      {:ok, _} = :boids.add(world, [id: :land, pos: {2.5, 5.5}] ++ walker)
+      {:ok, _} = :boids.add(world, [id: :bird, pos: {12.5, 9.5}] ++ Keyword.put(walker, :walkable, :all))
+      :ok = :boids.step(world, 0.5)
+      assert_vec(elem(:boids.lookup(world, :mud), 1).pos, {13.5, 5.5})
+      assert_vec(elem(:boids.lookup(world, :land), 1).pos, {4.5, 5.5})
+      assert_vec(elem(:boids.lookup(world, :bird), 1).pos, {14.5, 9.5})
     end
   end
 

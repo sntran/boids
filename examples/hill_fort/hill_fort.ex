@@ -9,8 +9,9 @@ defmodule BoidsExamples.Games.HillFort do
 
   - A grid of hexagons (`boids_grid` with `shape => {hex, pointy, odd}`):
     the walls, the rock and the water are blocked hexagons, and each tank
-    has the option `walkable`. The water is see-through: a tank sees the
-    tanks across it, but the walls and the rock hide them. A shot has the
+    has the option `walkable`. The water is a blocked terrain with the
+    opacity 0: a tank sees the tanks across it, but the walls and the
+    rock hide them. A shot has the
     option `walkable` with another grid (the walls and the rock, not the
     water): it flies over the water.
   - A door is a new grid for the same name: a shot that breaks a wall
@@ -176,9 +177,9 @@ defmodule BoidsExamples.Games.HillFort do
 
   @doc """
   The grid of the tanks: the walls, the rock, the keep and the water are
-  blocked. The water is see-through: it does not hide a tank.
+  blocked. The water has the opacity 0: it does not hide a tank.
   """
-  def grid(rows), do: :boids_grid.set_cost(shot_grid(rows), cells(rows, ["~"]), :see_through)
+  def grid(rows), do: :boids_grid.set_terrain(shot_grid(rows), cells(rows, ["~"]), %{blocked: true, opacity: 0.0})
 
   @doc "The grid of the shots: the walls, the rock and the keep are blocked. A shot flies over the water."
   def shot_grid(rows), do: from_rows(rows, ~r/[ts#K]/)

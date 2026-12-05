@@ -615,6 +615,21 @@ defmodule BoidsSaveTest do
       assert {:ok, _} = :boids.grid(new, :land)
     end
 
+    test "a grid of an older version loads in the form of this version" do
+      world = world()
+      grid = :boids_grid.from_rows(["..#", "3.."], %{})
+      :ok = :boids.set_grid(world, :land, grid)
+      {:ok, :a} = :boids.add(world, still(id: :a, pos: {0.5, 0.5}, walkable: {:named, :land}))
+      save = :boids.export(world)
+      # The record of a grid of an older version: a float for each cell.
+      floats = for cost <- [1.0, 1.0, -1.0, 3.0, 1.0, 1.0], into: <<>>, do: <<cost::float-64>>
+      old = {:boids_grid, 1.0, {0.0, 0.0}, 3, 2, floats, 5}
+      facts = for {k, v, version} <- save.facts, do: {k, if(k == {:grid, :land}, do: old, else: v), version}
+      new = world()
+      assert {:ok, %{started: [:a]}} = :boids.import(new, %{save | facts: facts})
+      assert :boids.grid(new, :land) == {:ok, grid}
+    end
+
     test "facts that are not facts give the error badarg in the result, and the boids start" do
       world = world()
       {:ok, :a} = :boids.add(world, still(id: :a))

@@ -39,11 +39,11 @@ Grid = fun(Blocked) ->
                          #{cell_size => Cell, shape => {hex, pointy, odd}})
 end,
 %% The grids. land: tanks do not go into walls, rock, water or the keep,
-%% and they see over the water (see-through). shots: a shell flies over
+%% and they see over the water (the opacity 0). shots: a shell flies over
 %% water. costs: a way of the enemy goes through
 %% a wall at a cost, about the time to break it (timber 4, stone 7).
 %% Flank(Costs): the middle costs 5 more, for the squads that go around.
-Land = boids_grid:set_cost(Grid("ts#K"), Cells("~"), see_through),
+Land = boids_grid:set_terrain(Grid("ts#K"), Cells("~"), #{blocked => true, opacity => 0.0}),
 Costs = lists:foldl(fun({C, Cost}, G) -> boids_grid:set_cost(G, Cells([C]), Cost) end, Grid(""),
                     [{$t, 4}, {$s, 7}, {$#, blocked}, {$~, blocked}, {$K, blocked}]),
 Middle = [C || C = {I, J} <- Cells(".tsPE"), I >= 5, I =< 21, J >= 5, J =< 11],

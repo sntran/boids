@@ -136,19 +136,19 @@ defmodule BoidsHexTest do
       end
     end
 
-    test "a grid of squares is as before: the shape square, and a record of 7 fields" do
+    test "a grid of squares has the shape square, and the grid of an older commit gets its form" do
       grid = :boids_grid.from_rows(["..", "#."], [])
       assert :boids_grid.shape(grid) == :square
       assert :boids_grid.new(size: {2, 2}, shape: :square) == :boids_grid.new(size: {2, 2})
-      # The form of a grid of an older commit, in a save: it is a grid,
-      # and the functions read it.
+      # The form of a grid of an older commit, in a save: upgrade/1
+      # changes it to the form of this version.
       old =
         {:boids_grid, 1.0, {0.0, 0.0}, 2, 2, <<1.0::float-64, 1.0::float-64, -1.0::float-64, 1.0::float-64>>,
          3}
 
-      assert old == grid
-      assert :boids_grid.is_grid(old)
-      refute :boids_grid.walkable(old, {0.5, 1.5})
+      refute :boids_grid.is_grid(old)
+      assert :boids_grid.upgrade(old) == {:ok, grid}
+      refute :boids_grid.walkable(grid, {0.5, 1.5})
     end
 
     test "refuse a bad shape" do

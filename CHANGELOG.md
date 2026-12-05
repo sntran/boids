@@ -39,15 +39,33 @@ loads as before.
   in a cell that became blocked goes to the nearest walkable place at
   its next step. A wall also stops the sight: a boid with a grid does
   not see a boid behind a wall of that grid, and its rules do not act
-  through a wall (`boids_boid:perceive/3`). A see-through cell (water,
-  a window: `~` in `boids_grid:from_rows/2`, the option `see_through`
-  of `boids_grid:new/1`) stops the walk, but not the sight
-  (`boids_grid:hides/2`, `boids_grid:clear/4`). A wall has no height
-  yet. `boids:plan/3` and `boids:advance/3` obey the limit,
-  and `boids:populate/3` puts boids only in walkable places. The rule
+  through a wall (`boids_boid:perceive/3`). A wall has no height yet.
+  `boids:plan/3` and `boids:advance/3` obey the limit, and
+  `boids:populate/3` puts boids only in walkable places. The rule
   `walls` moves a boid away from a wall before it touches it. In a
   world on several nodes, a grid is on all the nodes, as the other
   facts of the world.
+- The terrains of a grid: each cell has a terrain, a map with the keys
+  `blocked`, `opacity`, `speed`, `traction`, `cost` and `data` (the
+  option `terrains` of `boids_grid:new/1` and `boids_grid:from_rows/2`,
+  `boids_grid:set_terrain/3`, `boids_grid:terrain/2`). Water stops the
+  walk and not the sight. Deep water and dark glass remove a part of
+  the sight for each cell of the line (`boids_grid:clarity/4`): a boid
+  sees a neighbor to the distance `perception * clarity`, and such a
+  neighbor has the key `clarity`. A bush hides, and does not stop. Mud
+  changes the limits of the speed of a boid in it, and ice the force of
+  its rules (`boids_grid:ground/2`). The cost of a terrain for a way is
+  `1 / speed` when you give no cost.
+- A grid keeps the list of its terrains, and the number of the terrain
+  of each cell in 1 to 32 bits. It also keeps one byte for each cell:
+  the number of steps to the nearest blocked cell, and to the nearest
+  cell with an opacity (`boids_grid:clearance/3`). With it, the limit
+  of the walk, the rule `walls` and the sight read one byte when
+  nothing is near. A grid of 1,024 x 1,024 cells is 1,152 KB in place
+  of 8,192 KB, and a door costs the same in a small grid and in a large
+  grid. The record of a grid changed: `boids:import/2` changes the
+  grids of a save of an older commit to the new form
+  (`boids_grid:upgrade/1`).
 - A grid of hexagons: the option `shape => {hex, Orientation, Offset}`
   of `boids_grid:new/1` and `boids_grid:from_rows/2`, with `pointy` or
   `flat` hexagons and the `odd` or the `even` rows (pointy) or columns

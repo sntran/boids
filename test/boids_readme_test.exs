@@ -274,12 +274,19 @@ defmodule BoidsReadmeTest do
     assert Enum.map(seen, & &1.id) == [:cat, :thief]
   end
 
-  # The code of docs/walls.md, "Water and windows".
-  test "water and windows" do
-    river = :boids_grid.from_rows([~c"....~....", ~c"....#...."], %{cell_size: 10.0})
-    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {90, 20}}, defaults: %{tick: :manual}})
+  # The code of docs/walls.md, "The terrains": water, a rock and glass.
+  test "the terrains: water, a rock and glass" do
+    terrains = %{?~ => %{blocked: true, opacity: 0.0}, ?g => %{blocked: true, opacity: 0.5}}
+
+    land =
+      :boids_grid.from_rows([~c"....~....", ~c"....#....", ~c"....g...."], %{
+        cell_size: 10.0,
+        terrains: terrains
+      })
+
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {90, 30}}, defaults: %{tick: :manual}})
     on_exit(fn -> :boids.stop_world(world) end)
-    :ok = :boids.set_grid(world, :land, river)
+    :ok = :boids.set_grid(world, :land, land)
     {:ok, :deer} = :boids.add(world, %{id: :deer, pos: {75, 5}})
     {:ok, :fox} = :boids.add(world, %{id: :fox, pos: {75, 15}})
     options = %{id: :fisher, pos: {15, 5}, perception: 70, walkable: {:named, :land}}
@@ -288,14 +295,54 @@ defmodule BoidsReadmeTest do
     # What the fisher sees: the deer across the water, and not the fox
     # behind the rock.
     fisher = :boids_boid.new(options)
-    seen = :boids_boid.perceive(fisher, :boids.near(world, {15, 5}, 70), %{grids: %{land: river}})
+    seen = :boids_boid.perceive(fisher, :boids.near(world, {15, 5}, 70), %{grids: %{land: land}})
     assert Enum.map(seen, & &1.id) == [:deer]
     # The fisher cannot walk on the water: a step into it stops at the
     # bank.
-    refute :boids_grid.walkable(river, {45, 5})
-    {at, normal} = :boids_grid.hit(river, {35, 5}, {45, 5})
+    refute :boids_grid.walkable(land, {45, 5})
+    {at, normal} = :boids_grid.hit(land, {35, 5}, {45, 5})
     assert normal == {1.0, 0.0}
     assert_in_delta elem(at, 0), 40.0, 1.0e-3
+
+    # One cell of the glass keeps half of the sight.
+    clarity = :boids_grid.clarity(land, {35, 25}, {55, 25})
+    assert abs(clarity - 0.5) < 1.0e-9
+    # A boid sees through it to half of its perception: a cat at 20,
+    # and not an owl at 40.
+    {:ok, :cat} = :boids.add(world, %{id: :cat, pos: {55, 25}})
+    {:ok, :owl} = :boids.add(world, %{id: :owl, pos: {75, 25}})
+    guard = :boids_boid.new(%{id: :guard, pos: {35, 25}, perception: 70, fov: 1.0, walkable: {:named, :land}})
+
+    seen =
+      :boids_boid.perceive(%{guard | vel: {1.0, 0.0}}, :boids.near(world, {35, 25}, 70), %{
+        grids: %{land: land}
+      })
+
+    assert [%{id: :cat, clarity: half}] = seen
+    assert_in_delta half, 0.5, 1.0e-9
+  end
+
+  # The code of docs/walls.md, "The terrains": mud and ice.
+  test "the terrains: mud and ice" do
+    field =
+      :boids_grid.from_rows([~c"..mmm..iii.."], %{terrains: %{?m => %{speed: 0.5}, ?i => %{traction: 0.1}}})
+
+    assert :boids_grid.ground(field, {3.5, 0.5}) == {0.5, 1.0}
+    assert :boids_grid.cost(field, {3, 0}) == 2.0
+    assert :boids_grid.ground(field, {8.5, 0.5}) == {1.0, 0.1}
+
+    # A boid with a force along the row: half of its speed in the mud,
+    # and a tenth of the force on the ice.
+    seen = %{grids: %{land: field}}
+
+    boid = fn x ->
+      :boids_boid.new(%{pos: {x, 0.5}, vel: {4.0, 0.0}, max_speed: 4.0, walkable: {:named, :land}})
+    end
+
+    assert_vec(:boids_boid.integrate(boid.(0.5), {0.0, 0.0}, seen, 0.1).vel, {4.0, 0.0})
+    assert_vec(:boids_boid.integrate(boid.(3.5), {0.0, 0.0}, seen, 0.1).vel, {2.0, 0.0})
+    slow = :boids_boid.update(boid.(8.5), %{vel: {1.0, 0.0}})
+    assert_vec(:boids_boid.integrate(slow, {10.0, 0.0}, seen, 0.1).vel, {1.1, 0.0})
   end
 
   # The code of docs/walls.md, "A grid of hexagons".

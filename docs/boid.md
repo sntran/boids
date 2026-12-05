@@ -115,8 +115,10 @@ end
 
 Each rule has a weight. A boid has two or three dimensions, a maximum
 speed, a maximum force, a distance and an angle that it sees, and a
-group. The walls of its grid hide the boids behind them (see
-[The sight](walls.md#the-sight)). A target is a point, a boid, or the
+group. The walls of its grid hide the boids behind them, and the
+terrains of its grid change its sight and its movement (see
+[The sight](walls.md#the-sight) and
+[The terrains](walls.md#the-terrains)). A target is a point, a boid, or the
 nearest boid of a group. The module `boids_boid` has all the options.
 
 The option `rules` is a list. Each rule is `{Name, Weight}` or `{Name,

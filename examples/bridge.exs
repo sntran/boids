@@ -18,8 +18,9 @@
 #              in the same direction (the group changes at each end).
 #   walkable - flow and separation, with the option walkable: the land is
 #              a grid of the world (boids:set_grid/3), and the water is
-#              its see-through cells: blocked, but they do not hide the
-#              boids on the other bank. A boid slides along the water.
+#              a terrain of the grid: blocked, with the opacity 0, thus
+#              it does not hide the boids on the other bank. A boid
+#              slides along the water.
 #   walls    - as "walkable", with the rule walls: a boid moves away from
 #              the water before it touches it.
 #   streams  - as "walkable", with the two rules for two streams in a
@@ -46,7 +47,8 @@ water? = fn i, j -> j in 14..20 and not (i >= bridge and i < bridge + width) end
 
 # The land as a grid: the library asks one time for each cell if it is
 # water.
-land = :boids_grid.new(size: {cols, rows}, see_through: fn {x, y} -> water?.(floor(x), floor(y)) end)
+water = %{blocked: true, opacity: 0.0}
+land = :boids_grid.new(size: {cols, rows}, terrains: [{water, fn {x, y} -> water?.(floor(x), floor(y)) end}])
 
 :persistent_term.put(:bridge, %{mode: mode, water?: water?, ends: %{food: food, nest: nest}})
 

@@ -299,30 +299,25 @@ least(Values, Ix, Step, Count, Least) ->
 rectangle({Grid, Flat, Even, {Cols, Rows}}, Window = {I0, J0, I1, J1}, Margin) ->
     M = length(Margin),
     Large = {E0, F0, E1, _F1} = {max(0, I0 - M), max(0, J0 - M), min(Cols - 1, I1 + M), min(Rows - 1, J1 + M)},
-    Lines = lines(Grid, Flat, Large),
-    Least = lists:min([Cost || Line <- Lines, Cost <- Line, Cost > 0]),
+    {Least, Lines} = lines(Grid, Flat, Large),
     Width = E1 - E0 + 1,
     Border = lists:duplicate(Width + 2, 0),
-    Fixed = [[0 | [fixed(Cost, Least) || Cost <- Line]] ++ [0] || Line <- Lines],
+    Fixed = [[0 | Line] ++ [0] || Line <- Lines],
     Costs = margin(list_to_tuple(lists:append([Border | Fixed] ++ [Border])), Margin, Width + 2, parity(F0, Even)),
     {{I0, J0}, {I1 - I0 + 1, J1 - J0 + 1}, inner(Costs, Large, Window), Least}.
 
 %% The costs of the grid in the rows F0 to F1 and the columns E0 to E1 of
-%% the frame: a list of rows. A row of the frame of a pointy grid is a
-%% row of the binary of the grid, and of a flat grid a column of it.
-lines(Grid, false, {E0, F0, E1, F1}) ->
-    {Cols, _} = boids_grid:size(Grid),
-    Cells = boids_grid:costs(Grid),
-    Size = (E1 - E0 + 1) * 8,
-    [[Cost || <<Cost:64/float>> <= binary_part(Cells, (J * Cols + E0) * 8, Size)] || J <- lists:seq(F0, F1)];
+%% the frame, as boids_grid:ways/3 gives them: the least cost, and a
+%% list of rows of integers. A row of the frame of a pointy grid is a
+%% row of the grid, and of a flat grid a column of it.
+lines(Grid, false, Window) ->
+    boids_grid:ways(Grid, Window, ?ONE);
 lines(Grid, true, {E0, F0, E1, F1}) ->
-    {Cols, _} = boids_grid:size(Grid),
-    Cells = boids_grid:costs(Grid),
-    [[at(Cells, (J * Cols + I) * 8) || J <- lists:seq(E0, E1)] || I <- lists:seq(F0, F1)].
+    {Least, Columns} = boids_grid:ways(Grid, {F0, E0, F1, E1}, ?ONE),
+    {Least, transpose(Columns)}.
 
-at(Cells, Offset) ->
-    <<_:Offset/binary, Cost:64/float, _/binary>> = Cells,
-    Cost.
+transpose([[] | _]) -> [];
+transpose(Lines) -> [[Head || [Head | _] <- Lines] | transpose([Tail || [_ | Tail] <- Lines])].
 
 inner(Costs, Window, Window) ->
     Costs;
@@ -334,10 +329,6 @@ inner(Costs, {E0, F0, E1, _F1}, {I0, J0, I1, J1}) ->
      || J <- lists:seq(J0, J1)
     ],
     list_to_tuple(lists:append([Edge | Rows] ++ [Edge])).
-
-fixed(Least, Least) -> ?ONE;
-fixed(Cost, Least) when Cost > 0 -> round(Cost / Least * ?ONE);
-fixed(_Blocked, _Least) -> 0.
 
 %% The costs with the option margin: the cost of an open cell near a wall
 %% is multiplied by the number of its distance, in rings of hexagons. The

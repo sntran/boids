@@ -680,7 +680,7 @@ A grid is a fact of the world: in a world on several nodes, the change
 is for all the nodes, and the result can be `{error, timeout}` (see
 `set_obstacle/4`). A boid that moves to another node finds the same
 walls there. The function sends the grid to each node: a grid of 200 x
-200 cells is 320 KB.
+200 cells with walls and open cells is 45 KB.
 """.
 -spec set_grid(world(), term(), boids_grid:grid()) -> ok | {error, timeout}.
 set_grid(World, Name, Grid) ->
@@ -1066,7 +1066,9 @@ Number}}`, and the world does not change. So does an export with a grid
 or a field that this version of the library cannot read: `{error,
 {fact, Key}}` for the first such fact. The data of a field of an older
 version can have another form: make the field again, and give it to
-the world with `set_field/3`.
+the world with `set_field/3`. A grid of an older version (one float
+for each cell) loads: the import changes it to the form of this version
+(`boids_grid:upgrade/1`), and each of its blocked cells is a wall.
 
 In a world with a clock, each boid starts its clock when it starts: the
 first boid moves before the last boid starts. For a start of all the
@@ -1085,13 +1087,32 @@ code that the boid calls.
         facts := ok | {error, badarg | timeout}
     }}
     | {error, {format, term()} | {fact, term()}}.
-import(World, Export = #{format := ?FORMAT, boids := _, facts := Facts}) ->
+import(World, Export = #{format := ?FORMAT, boids := _, facts := Facts0}) ->
+    Facts = upgraded(Facts0),
     case unreadable(Facts) of
         [Key | _] -> {error, {fact, Key}};
-        [] -> restore(World, Export)
+        [] -> restore(World, Export#{facts := Facts})
     end;
 import(_World, #{format := Format}) ->
     {error, {format, Format}}.
+
+%% The facts of a save, with each grid of an older version in the form
+%% of this version (boids_grid:upgrade/1).
+upgraded(Facts) when is_list(Facts) ->
+    [
+        case Fact of
+            {Key = {grid, _Name}, Value, Version} ->
+                case boids_grid:upgrade(Value) of
+                    {ok, Grid} -> {Key, Grid, Version};
+                    error -> Fact
+                end;
+            _ ->
+                Fact
+        end
+     || Fact <- Facts
+    ];
+upgraded(Facts) ->
+    Facts.
 
 %% The grids and the fields of a save that this version cannot read: a
 %% field of an older version has another form. The world would not write

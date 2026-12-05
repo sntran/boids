@@ -205,7 +205,7 @@ defmodule BoidsStreamsTest do
   # steps), the seconds that boids stood, and the near pairs.
   defp bridge(walkable, rules, seed, count \\ 30, seconds \\ 120) do
     water? = fn {x, y} -> floor(y) in 14..20 and floor(x) != 19 end
-    land = :boids_grid.new(size: {40, 36}, see_through: water?)
+    land = :boids_grid.new(size: {40, 36}, terrains: [{%{blocked: true, opacity: 0.0}, water?}])
     {:ok, world} = :boids.start_world(%{bounds: {{0.0, 0.0}, {40.0, 36.0}}, cell_size: 2.0})
     :ok = :boids.set_grid(world, :land, land)
     :ok = :boids.set_field(world, :food, :boids_field.new(land, [{12, 29}], margin: [3, 2]))

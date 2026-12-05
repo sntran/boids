@@ -816,6 +816,9 @@ defmodule BoidsFieldTest do
     # The work of a function in reductions: they do not change with the
     # other work of the computer.
     defp reductions(fun) do
+      # The garbage of the work before (the build of a grid) is not a
+      # part of the count.
+      :erlang.garbage_collect()
       {:reductions, before} = Process.info(self(), :reductions)
       value = fun.()
       {:reductions, later} = Process.info(self(), :reductions)
