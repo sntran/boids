@@ -680,6 +680,101 @@
   })();
 
   // Spin Well
+  // The lantern, the beetles and the bats. The size of the lantern is 0
+  // when its flames are out, 1, 2 while it is safe (it blinks), and 3 in a
+  // dive; it looks with its glass to the middle of the well (boid.angle).
+  // The kind "leaders" is a beetle with a gold shell. The size of a beetle
+  // or a bat is 1 at the rim: a glow shows that it comes to the lantern.
+  (function () {
+    function lantern(ctx, boid, s, c, now) {
+      var out = boid.size === 0, flicker = 0.85 + 0.15 * Math.sin(now * 0.03);
+      if (boid.size === 2 && Math.floor(now / 120) % 2 === 1) { ctx.globalAlpha = 0.35; }
+      if (!out) {
+        var g = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 2.6 * flicker);
+        g.addColorStop(0, "rgba(255, 214, 120, 0.6)"); g.addColorStop(1, "rgba(255, 214, 120, 0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, s * 2.6 * flicker, 0, 2 * Math.PI); ctx.fill();
+      }
+      ctx.rotate(-boid.angle);
+      // The cap, the four posts and the glass.
+      ctx.fillStyle = out ? c.rock : c.fur; ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.07);
+      ctx.beginPath(); ctx.rect(-s * 0.75, -s * 0.75, s * 1.5, s * 1.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = out ? c.shade : "#fff1c2";
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.55, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = out ? c.edge : c.gold;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) { ctx.beginPath(); ctx.arc(q[0] * s * 0.62, q[1] * s * 0.62, s * 0.18, 0, 2 * Math.PI); ctx.fill(); });
+      // The flame, and the handle at the back.
+      if (!out) {
+        ctx.fillStyle = c.warm; ctx.beginPath(); ctx.ellipse(s * 0.05, 0, s * 0.3 * flicker, s * 0.18, 0, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = c.gold; ctx.beginPath(); ctx.ellipse(s * 0.1, 0, s * 0.15 * flicker, s * 0.09, 0, 0, 2 * Math.PI); ctx.fill();
+      }
+      ctx.strokeStyle = out ? c.edge : c.fur; ctx.lineWidth = Math.max(1, s * 0.12);
+      ctx.beginPath(); ctx.arc(-s * 0.75, 0, s * 0.45, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // A glow under a creature at the rim: it comes to the lantern.
+    function danger(ctx, s, c, now) {
+      var pulse = 0.6 + 0.4 * Math.sin(now * 0.012);
+      ctx.globalAlpha = 0.5 * pulse; ctx.strokeStyle = c.warm; ctx.lineWidth = Math.max(1.5, s * 0.18);
+      ctx.beginPath(); ctx.arc(0, 0, s * 1.35, 0, 2 * Math.PI); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // A beetle, seen from above, with its head to its way: six legs, a
+    // shell of two halves and two feelers. A leader has a gold shell with a
+    // mark.
+    function crawler(ctx, boid, s, c, now) {
+      var leader = boid.kind.name === "leaders", p = (boid.number % 89) / 89 * 2 * Math.PI;
+      if (boid.size === 1) { danger(ctx, s, c, now); }
+      ctx.rotate(-boid.angle);
+      var step = Math.sin(now * 0.03 + p) * s * 0.16, shell = leader ? c.gold : c.leaf;
+      ctx.strokeStyle = c.wool; ctx.globalAlpha = 0.75; ctx.lineWidth = Math.max(1, s * 0.08);
+      ctx.beginPath();
+      [-0.35, 0, 0.35].forEach(function (x, n) {
+        var swing = (n % 2 === 0 ? 1 : -1) * step;
+        ctx.moveTo(x * s, -s * 0.3); ctx.lineTo(x * s + swing, -s * 0.78);
+        ctx.moveTo(x * s, s * 0.3); ctx.lineTo(x * s - swing, s * 0.78);
+      });
+      ctx.moveTo(s * 0.7, -s * 0.1); ctx.lineTo(s * 1.05, -s * 0.38);
+      ctx.moveTo(s * 0.7, s * 0.1); ctx.lineTo(s * 1.05, s * 0.38);
+      ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.fillStyle = c.ink; ctx.beginPath(); ctx.ellipse(s * 0.62, 0, s * 0.2, s * 0.22, 0, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = shell; ctx.strokeStyle = c.edge; ctx.lineWidth = Math.max(1, s * 0.06);
+      ctx.beginPath(); ctx.ellipse(-s * 0.08, 0, s * 0.62, s * 0.46, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.45, 0); ctx.lineTo(-s * 0.7, 0); ctx.stroke();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+      ctx.beginPath(); ctx.ellipse(0, -s * 0.22, s * 0.25, s * 0.08, -0.2, 0, 2 * Math.PI); ctx.fill();
+      if (leader) {
+        ctx.fillStyle = c.warm;
+        ctx.beginPath(); ctx.moveTo(s * 0.32, 0); ctx.lineTo(s * 0.05, s * 0.18); ctx.lineTo(-s * 0.2, 0); ctx.lineTo(s * 0.05, -s * 0.18); ctx.closePath(); ctx.fill();
+      }
+    }
+
+    // A bat, seen from above, with its head to its way: two wings that
+    // beat, with a pale edge so that it shows in the dark of the well.
+    function bat(ctx, boid, s, c, now) {
+      var p = (boid.number % 97) / 97 * 2 * Math.PI, beat = 0.55 + 0.45 * Math.sin(now * 0.035 + p);
+      if (boid.size === 1) { danger(ctx, s, c, now); }
+      ctx.rotate(-boid.angle);
+      ctx.fillStyle = c.plum; ctx.strokeStyle = c.wool; ctx.lineWidth = Math.max(1, s * 0.06);
+      [-1, 1].forEach(function (side) {
+        var span = side * s * (0.45 + 0.85 * beat);
+        ctx.beginPath();
+        ctx.moveTo(s * 0.2, side * s * 0.12);
+        ctx.quadraticCurveTo(s * 0.5, span * 0.7, s * 0.05, span);
+        ctx.quadraticCurveTo(-s * 0.05, span * 0.72, -s * 0.22, span * 0.82);
+        ctx.quadraticCurveTo(-s * 0.25, span * 0.5, -s * 0.48, span * 0.5);
+        ctx.quadraticCurveTo(-s * 0.35, span * 0.25, -s * 0.3, side * s * 0.1);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      });
+      ctx.beginPath(); ctx.ellipse(0, 0, s * 0.42, s * 0.2, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      [-1, 1].forEach(function (side) {
+        ctx.beginPath(); ctx.moveTo(s * 0.3, side * s * 0.05); ctx.lineTo(s * 0.62, side * s * 0.18); ctx.lineTo(s * 0.38, side * s * 0.16); ctx.closePath(); ctx.fill();
+      });
+    }
+
+    Object.assign(Boids.shapes, {lantern: lantern, crawler: crawler, bat: bat});
+  })();
 
   // Sky Gallery
 
