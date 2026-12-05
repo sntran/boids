@@ -40,6 +40,21 @@ defmodule BoidsExamples.Games.SwarmTableTest do
   defp status(scene), do: Director.status(scene.director).x
   defp director(scene), do: :sys.get_state(scene.director)
   defp wasps(space, nest), do: for(%{group: {:wasps, ^nest}} = row <- :boids.snapshot(space), do: row)
+
+  # The last point of each wasp of a nest in its scatter: look each 50 ms
+  # until no wasp of the nest is in a scatter (`tries` times at most).
+  defp ends(space, nest, points, tries) do
+    rows = wasps(space, nest)
+    points = for %{data: %{mode: :scatter}} = row <- rows, into: points, do: {row.id, row.pos}
+
+    if tries > 0 and Enum.any?(rows, &(&1.data.mode == :scatter)) do
+      Process.sleep(50)
+      ends(space, nest, points, tries - 1)
+    else
+      points
+    end
+  end
+
   # A ball at a point with a velocity. The world has the new row of the
   # ball after its next step.
   defp place(scene, pos, vel) do
@@ -402,15 +417,21 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     %{space: space} = scene = scene(nil)
     launch(scene)
     assert built(scene, 1)
+    # The launched ball can score before the test places it: only the
+    # events after the place count.
+    %{score: before, events: old} = status(scene)
+    last = Enum.max([0 | for([seq | _] <- old, do: seq)])
+    new = fn -> for [seq | _] = event <- status(scene).events, seq > last, do: event end
     {x, y} = Enum.at(Table.build().nests, 1)
-    # Fast, across the swarm: the wasps cannot fly away in time.
+    # Fast, across the swarm: the wasps cannot fly away in time. The ball
+    # starts in the nest, thus it also hits the nest.
     place(scene, {x + 4.0, y + 0.5}, {-110.0, 0.0})
-    assert eventually(fn -> status(scene).score > 0 end, 20)
-    %{score: score, events: events} = status(scene)
-    struck = for [_, :wasps, _, _, points, count] <- events, do: {points, count}
-    assert [_ | _] = struck
+    kinds = fn -> for [_, kind | _] <- new.(), do: kind end
+    assert eventually(fn -> :wasps in kinds.() and :nest in kinds.() end, 20), "events #{inspect(new.())}"
+    %{score: score} = status(scene)
+    struck = for [_, :wasps, _, _, points, count] <- new.(), do: {points, count}
     assert Enum.sum(for({points, _} <- struck, do: points)) == Enum.sum(for({_, count} <- struck, do: 10 * count))
-    assert score >= 250 + 10
+    assert score - before >= 250 + 10
     assert Enum.count(wasps(space, 1), &(&1.data.mode == :scatter)) >= 1
   end
 
@@ -467,15 +488,15 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     %{space: space} = scene(nil)
     Process.sleep(1000)
     [nest | _] = Table.build().nests
-    before = mean(for w <- wasps(space, 0), do: :boids_vec.dist(w.pos, nest))
+    away = fn -> mean(for w <- wasps(space, 0), do: :boids_vec.dist(w.pos, nest)) end
+    before = away.()
     # A ball that does not move, at the nest: a boid of the group ball.
     {:ok, _} = :boids.add(space, %{id: :still, pos: nest, group: :ball, rules: [], max_speed: 0.0})
-    Process.sleep(1500)
-    away = for w <- wasps(space, 0), do: :boids_vec.dist(w.pos, nest)
-    # Most of them are at the radius of flee (9) or farther; the other
-    # swarms do not move away.
+    # They fly to the radius of flee (9): the mean distance increases by
+    # about 4 in each second, and it is 9.0 after about 2.3 seconds. The
+    # other swarms do not move away.
     assert before < 4.0
-    assert mean(away) > 7.5, "mean #{mean(away)}"
+    assert eventually(fn -> away.() > 8.5 end, 80), "mean #{away.()}"
     other = Enum.at(Table.build().nests, 1)
     assert mean(for w <- wasps(space, 1), do: :boids_vec.dist(w.pos, other)) < 5.0
   end
@@ -485,20 +506,25 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     nest = Enum.at(Table.build().nests, 2)
     assert built(scene, 2)
     for pid <- Map.fetch!(director(scene).wasps, 2), do: :gen_boid.cast(pid, {:scatter, nest, 1000})
+    assert eventually(fn -> Enum.all?(wasps(space, 2), &(&1.data.mode == :scatter)) end, 20)
     assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) == 0 end, 20)
-    Process.sleep(1000)
-    scattered = Map.new(wasps(space, 2), &{&1.id, &1.pos})
+    # The scatter of each wasp ends at a random time, 1 to 2 seconds after
+    # the hit. Then the swarm is far from the nest (about 20 in the mean,
+    # less when the machine is busy).
+    scattered = ends(space, 2, %{}, 60)
+    assert map_size(scattered) == length(wasps(space, 2))
     far = mean(for {_id, p} <- scattered, do: :boids_vec.dist(p, nest))
     assert far > 8.0, "far #{far}"
     t0 = System.monotonic_time(:millisecond)
 
     # The nest is built again (9 of the 12 wasps at home near it), and the
-    # swarm is near it: in about 4 seconds after the end of the scatter.
+    # swarm is near it: in about 3 seconds after the end of the last
+    # scatter.
     near = fn -> mean(for w <- wasps(space, 2), do: :boids_vec.dist(w.pos, nest)) end
     assert eventually(fn -> hd(Enum.at(status(scene).nests, 2)) >= 9 and near.() < 4.0 end, 200)
-    assert System.monotonic_time(:millisecond) - t0 < 9000
+    assert System.monotonic_time(:millisecond) - t0 < 8000
     home = wasps(space, 2)
-    # Each wasp is nearer to the nest than at the end of the scatter, and
+    # Each wasp is nearer to the nest than at the end of its scatter, and
     # the swarm is together again.
     for w <- home, do: assert(:boids_vec.dist(w.pos, nest) < :boids_vec.dist(scattered[w.id], nest))
     assert spread(Enum.map(home, & &1.pos)) < spread(Map.values(scattered)) / 2
