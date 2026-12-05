@@ -74,9 +74,14 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     mean(for p <- points, do: :boids_vec.dist(p, c))
   end
 
+  # Launch the ball, and wait for its first step: the first tick of a new
+  # boid comes after a random part of the period (gen_boid), thus a ball
+  # that a test places before that tick can make a very short step.
   defp launch(scene) do
+    {:ok, %{pos: rest}} = :boids.lookup(scene.space, :ball)
     :ok = Scene.input(scene, %{"launch" => 1.0})
     assert eventually(fn -> status(scene).state == :play end, 20)
+    assert eventually(fn -> elem(:boids.lookup(scene.space, :ball), 1).pos != rest end, 20)
   end
 
   # A nest is built: half of its wasps or more are at home near it.
