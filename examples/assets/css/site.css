@@ -135,8 +135,7 @@
    smaller than its text. The optimizer gives each step as a number: the
    CSS has no variable for the sizes of the text. */
 @function --step(--n, --base: 0.9375rem) {
-  --ratio: 1.2;
-  result: calc(var(--base) * pow(var(--ratio), var(--n)));
+  result: calc(var(--base) * pow(1.2, var(--n)));
 }
 
 /* A color that is transparent in part: --part of the color, and the rest

@@ -2373,7 +2373,7 @@ mix assets.deploy   # with --minify: for a release
 **A NIF or a file.** tailwind.com is a NIF when the `beam.com` of the
 build has it (a build of BEAM.com with `nifs+=tailwind`). Else
 `mix assets.build` downloads the file `tailwind.com` (about 23 MB) of the
-release v0.6.0 of tailwind.com into `_build/ENV/lib/tailwind/priv`, one
+release v0.6.1 of tailwind.com into `_build/ENV/lib/tailwind/priv`, one
 time for each Mix environment. beam.com 0.1.0-rc.8 (the version in
 `package.json`) has no NIF of tailwind.com, so its build downloads the
 file.
