@@ -33,7 +33,9 @@ defmodule BoidsExamples.Fork.DeepReefTest do
 
   defp view(scene), do: Warden.read(scene.session.table)
 
+  # A reading of the game, after the first step of the game.
   defp reading(scene, label) do
+    assert within(2000, fn -> view(scene).readings != [] end)
     Enum.find_value(view(scene).readings, fn [name, value] -> if name == label, do: value end)
   end
 
