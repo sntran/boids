@@ -147,39 +147,23 @@ end
 # The leader is slower: the other tanks keep up with it.
 speed = fn role -> if role == :lead, do: 7.0, else: 9.1 end
 
-# The wall in front of a tank: a wall next to its cell, 60 degrees or
-# less from the way of the field, with a cost to the fort of not much
-# more than here. Rock has no cost in a field: no shot breaks it.
+# The wall in front of a tank: the cell 4.5 ahead on the way of its
+# field, when that cell is a wall. Rock has no cost in a field: no shot
+# breaks it.
 ahead = fn l, f, pos ->
-  own = :boids_grid.cell(l, pos)
-
-  case {:boids_field.direction(f, pos), :boids_field.distance(f, center.(own))} do
-    {{dx, dy}, here} when dx * dx + dy * dy > 0 and is_number(here) ->
-      fronts =
-        for c <- :boids_hex.neighbors(hex, own),
-            :boids_grid.blocked(l, c) and :boids_field.distance(f, center.(c)) < here + 12,
-            to = :boids_vec.sub(center.(c), pos),
-            :boids_vec.norm(to) <= 4.5,
-            cos = :boids_vec.dot(to, {dx, dy}) / :boids_vec.norm(to),
-            cos >= 0.5,
-            do: {cos, c}
-
-      if fronts == [], do: :none, else: elem(Enum.max(fronts), 1)
-
-    _ ->
-      :none
-  end
+  c = :boids_grid.cell(l, :boids_vec.add(pos, :boids_vec.scale(:boids_field.direction(f, pos), 4.5)))
+  if :boids_grid.blocked(l, c) and is_number(:boids_field.distance(f, center.(c))), do: c, else: :none
 end
 
-# Decide: the mode and the turret. The game tells the leader and the
-# field of each squad. The turret turns to your tank when it sees it,
-# else to the wall in front, else to the keep. On its target, it fires.
-enemy = fn %{neighbors: near, dt: dt, grids: %{land: l}, fields: fs, game: %{squads: squads, hurt: hurt}},
-           %{id: id, pos: pos, vel: {vx, vy}, data: %{squad: s, kind: kind, aim: aim} = d} = b ->
+# think: the mode of a tank of the enemy, and the point of its turret:
+# your tank when it sees it, else the wall in front, else the keep. The
+# game tells the leader and the field of each squad.
+think = fn %{neighbors: near, grids: %{land: l}, fields: fs, game: %{squads: squads, hurt: hurt}},
+           %{id: id, pos: pos, data: %{squad: s, kind: kind} = d} = b ->
   {leader, _, field} = Map.get(squads, s, {id, kind, d.field})
   role = if leader == id, do: :lead, else: :follow
   clear = fn at -> :boids_grid.hit(l, pos, at) == :none end
-  prey = for %{group: :player, pos: at} = p <- near, clear.(at), do: p
+  prey = for %{group: :player, pos: at, dist: dist} <- near, clear.(at), do: {dist, at}
 
   front =
     case Map.fetch(fs, field) do
@@ -196,35 +180,51 @@ enemy = fn %{neighbors: near, dt: dt, grids: %{land: l}, fields: fs, game: %{squ
       true -> :rejoin
     end
 
-  target =
+  at =
     case {prey, front} do
-      {[%{dist: dist, offset: o} | _], _} when dist <= 24.0 ->
-        o
+      {[{dist, p} | _], _} when dist <= 24.0 ->
+        p
 
       {_, :none} ->
         if :boids_vec.dist(pos, keep_at) < 28 and wall.(l, :boids_grid.hit(l, pos, keep_at)) == keep,
-          do: :boids_vec.sub(keep_at, pos),
+          do: keep_at,
           else: :none
 
       {_, c} ->
-        :boids_vec.sub(center.(c), pos)
+        center.(c)
     end
 
-  want =
-    case target do
-      {x, y} -> :math.atan2(y, x)
-      :none when vx * vx + vy * vy > 0.25 -> :math.atan2(vy, vx)
-      :none -> aim
-    end
-
-  turn = wrap.(aim + max(min(wrap.(want - aim), 3.0 * dt), -3.0 * dt))
   size = if role == :follow, do: 0, else: if(id in hurt, do: 2, else: 1)
-  fire = target != :none and abs(wrap.(want - turn)) < 0.12
-  data = Map.merge(d, %{mode: mode, role: role, field: field, aim: turn, angle: turn, fire: fire, size: size})
+  data = %{d | mode: mode, role: role, field: field, at: at} |> Map.put(:size, size)
 
-  if Map.take(data, [:mode, :role, :field]) == Map.take(d, [:mode, :role, :field]),
+  if {mode, role, field} == {d.mode, d.role, d.field},
     do: %{b | data: data},
     else: :boids_boid.update(b, %{rules: rules.(mode, field), max_speed: speed.(role), data: data})
+end
+
+# Decide: a tank thinks at one step of 3 (it searches its neighbors at
+# one step of 3 too). At each step, its turret turns to its point, and
+# on its point, it fires.
+enemy = fn %{dt: dt} = seen, %{data: %{n: n}} = b0 ->
+  %{pos: pos, vel: {vx, vy}, data: %{aim: aim, at: at} = d} = b = if rem(n, 3) == 0, do: think.(seen, b0), else: b0
+
+  want =
+    case at do
+      :none when vx * vx + vy * vy > 0.25 ->
+        :math.atan2(vy, vx)
+
+      :none ->
+        aim
+
+      _ ->
+        {x, y} = :boids_vec.sub(at, pos)
+        :math.atan2(y, x)
+    end
+
+  err = wrap.(want - aim)
+  turn = max(min(err, 3.0 * dt), -3.0 * dt)
+  fire = at != :none and abs(err - turn) < 0.12
+  %{b | data: Map.merge(d, %{aim: aim + turn, angle: aim + turn, n: n + 1, fire: fire})}
 end
 
 tank = fn {:enemy, s, k} = id, kind, pos, field ->
@@ -242,7 +242,7 @@ tank = fn {:enemy, s, k} = id, kind, pos, field ->
     walkable: {:named, :land},
     rules: rules.(role, field),
     decide: enemy,
-    data: %{kind: kind, squad: s, role: role, mode: role, field: field, aim: 3.14}
+    data: %{kind: kind, squad: s, role: role, mode: role, field: field, aim: 3.14, n: 0, at: :none}
   }
 end
 

@@ -97,57 +97,59 @@ Rules = fun(lead, F) -> [Flow(3.0, F), {separation, 1.5, #{radius => 5.0}}, Wall
         end,
 %% The leader is slower: the other tanks keep up with it.
 Speed = fun(lead) -> 7.0; (follow) -> 9.1 end,
-%% The wall in front of a tank: a wall next to its cell, 60 degrees or
-%% less from the way of the field, with a cost to the fort of not much
-%% more than here. Rock has no cost in a field: no shot breaks it.
+%% The wall in front of a tank: the cell 4.5 ahead on the way of its
+%% field, when that cell is a wall. Rock has no cost in a field: no shot
+%% breaks it.
 Ahead = fun(L, F, Pos) ->
-    Own = boids_grid:cell(L, Pos),
-    case {boids_field:direction(F, Pos), boids_field:distance(F, Center(Own))} of
-        {{DX, DY}, Here} when DX * DX + DY * DY > 0, is_number(Here) ->
-            case [{Cos, C} || C <- boids_hex:neighbors(Hex, Own), boids_grid:blocked(L, C), boids_field:distance(F, Center(C)) < Here + 12,
-                              To <- [boids_vec:sub(Center(C), Pos)], boids_vec:norm(To) =< 4.5,
-                              Cos <- [boids_vec:dot(To, {DX, DY}) / boids_vec:norm(To)], Cos >= 0.5] of
-                [] -> none;
-                Fronts -> element(2, lists:max(Fronts))
-            end;
-        _ -> none
-    end
+    C = boids_grid:cell(L, boids_vec:add(Pos, boids_vec:scale(boids_field:direction(F, Pos), 4.5))),
+    case boids_grid:blocked(L, C) andalso is_number(boids_field:distance(F, Center(C))) of true -> C; false -> none end
 end,
-%% Decide: the mode and the turret. The game tells the leader and the
-%% field of each squad. The turret turns to your tank when it sees it,
-%% else to the wall in front, else to the keep. On its target, it fires.
-Enemy = fun(#{neighbors := Near, dt := Dt, grids := #{land := L}, fields := Fs, game := #{squads := Squads, hurt := Hurt}},
-            B = #{id := Id, pos := Pos, vel := {VX, VY}, data := D = #{squad := S, kind := Kind, aim := Aim}}) ->
-    {Leader, _, Field} = maps:get(S, Squads, {Id, Kind, maps:get(field, D)}),
+%% Think: the mode of a tank of the enemy, and the point of its turret:
+%% your tank when it sees it, else the wall in front, else the keep. The
+%% game tells the leader and the field of each squad.
+Think = fun(#{neighbors := Near, grids := #{land := L}, fields := Fs, game := #{squads := Squads, hurt := Hurt}},
+            B = #{id := Id, pos := Pos, data := D = #{squad := S, kind := Kind, mode := Mode0, role := Role0, field := Field0}}) ->
+    {Leader, _, Field} = maps:get(S, Squads, {Id, Kind, Field0}),
     Role = case Leader of Id -> lead; _ -> follow end,
     Clear = fun(At) -> boids_grid:hit(L, Pos, At) =:= none end,
-    Prey = [P || P = #{group := player, pos := At} <- Near, Clear(At)],
+    Prey = [{Dist, P} || #{group := player, pos := P, dist := Dist} <- Near, Clear(P)],
     Front = case maps:find(Field, Fs) of {ok, F} when Kind =/= hunt; Prey =:= [] -> Ahead(L, F, Pos); _ -> none end,
     Mode = if Kind =:= hunt, Prey =/= [] -> chase;
               Front =/= none -> breach;
               Role =:= lead -> lead;
               true -> case [x || #{id := Lid, pos := At} <- Near, Lid =:= Leader, Clear(At)] of [] -> rejoin; _ -> follow end
            end,
-    Target = case {Prey, Front} of
-        {[#{dist := Dist, offset := O} | _], _} when Dist =< 24.0 -> O;
-        {_, none} -> case boids_vec:dist(Pos, KeepAt) < 28 andalso Wall(L, boids_grid:hit(L, Pos, KeepAt)) =:= Keep of
-                         true -> boids_vec:sub(KeepAt, Pos); false -> none end;
-        {_, C} -> boids_vec:sub(Center(C), Pos)
+    At = case {Prey, Front} of
+        {[{Dist, P} | _], _} when Dist =< 24.0 -> P;
+        {_, none} -> case boids_vec:dist(Pos, KeepAt) < 28 andalso Wall(L, boids_grid:hit(L, Pos, KeepAt)) =:= Keep of true -> KeepAt; false -> none end;
+        {_, C} -> Center(C)
     end,
-    Want = case Target of {X, Y} -> math:atan2(Y, X); none when VX * VX + VY * VY > 0.25 -> math:atan2(VY, VX); none -> Aim end,
-    Turn = Wrap(Aim + max(min(Wrap(Want - Aim), 3.0 * Dt), -3.0 * Dt)),
-    Data = D#{mode := Mode, role := Role, field := Field, aim := Turn, angle => Turn, fire => Target =/= none andalso abs(Wrap(Want - Turn)) < 0.12,
-              size => case {Role, lists:member(Id, Hurt)} of {follow, _} -> 0; {lead, false} -> 1; {lead, true} -> 2 end},
-    case maps:with([mode, role, field], Data) =:= maps:with([mode, role, field], D) of
+    Data = D#{mode := Mode, role := Role, field := Field, at := At,
+              size => case {Role, lists:member(Id, Hurt)} of {follow, _} -> 0; {_, false} -> 1; _ -> 2 end},
+    case {Mode, Role, Field} =:= {Mode0, Role0, Field0} of
         true -> B#{data := Data};
         false -> boids_boid:update(B, #{rules => Rules(Mode, Field), max_speed => Speed(Role), data => Data})
     end
+end,
+%% Decide: a tank thinks at one step of 3 (it searches its neighbors at
+%% one step of 3 too). At each step, its turret turns to its point, and
+%% on its point, it fires.
+Enemy = fun(Seen = #{dt := Dt}, B0 = #{data := #{n := N}}) ->
+    B = #{pos := Pos, vel := {VX, VY}, data := D = #{aim := Aim, at := At}} = case N rem 3 of 0 -> Think(Seen, B0); _ -> B0 end,
+    Want = case At of
+        none when VX * VX + VY * VY > 0.25 -> math:atan2(VY, VX);
+        none -> Aim;
+        _ -> {X, Y} = boids_vec:sub(At, Pos), math:atan2(Y, X)
+    end,
+    Err = Wrap(Want - Aim),
+    Turn = max(min(Err, 3.0 * Dt), -3.0 * Dt),
+    B#{data := D#{aim := Aim + Turn, angle => Aim + Turn, n := N + 1, fire => At =/= none andalso abs(Err - Turn) < 0.12}}
 end,
 Tank = fun(Id = {enemy, S, K}, Kind, Pos, Field) ->
     Role = case K of 0 -> lead; _ -> follow end,
     #{id => Id, group => enemies, pos => Pos, vel => {-1.0, 0.0}, perception => 24.0, search => 3, max_speed => Speed(Role),
       max_force => 30, walkable => {named, land}, rules => Rules(Role, Field), decide => Enemy,
-      data => #{kind => Kind, squad => S, role => Role, mode => Role, field => Field, aim => 3.14}}
+      data => #{kind => Kind, squad => S, role => Role, mode => Role, field => Field, aim => 3.14, n => 0, at => none}}
 end,
 
 %% The steps of the game, at each tick.
