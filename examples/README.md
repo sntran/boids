@@ -1224,26 +1224,28 @@ the permission there on an iPhone yet.
     round has 56 boids at most.
 - Bloom Guard is the example for a trackball, a control of an arcade
   machine, with the gestures of `sense.js`, and for swarms that are
-  groups: [`bloom_guard.ex`](bloom_guard/bloom_guard.ex). Swarms of
-  locusts come over the hedge of a garden to its six flower beds, and
-  the person drops showers on them from a rain cloud. The page sends the
-  way of a finger since the start of its drag (`{"roll": [x, y, n]}`, for
-  the drag number n), a flick (`{"fling": [vx, vy]}`), the point of the
-  mouse (`{"to": [x, y]}`), the push of the arrows or of a stick
-  (`{"push": [x, y]}`), the size of the next shower (`{"size": r}`), and
-  a tap (`{"rain": r}`, or `{"storm": true}` for two fingers). A director
-  has the waves, the swarms, the flowers of each bed, the rain of the
-  cloud (100, and 9 more in a second) and the 3 large showers of a game.
-  The rules of each kind of boid (`combine => sum`):
+  groups: [`bloom_guard.ex`](bloom_guard/bloom_guard.ex). The page shows
+  a garden from the side. Swarms of locusts dive from the sky at the five
+  flower beds and the two rain barrels on the ground, and the person
+  drops showers in their way from a rain cloud. The page sends the way of
+  a finger since the start of its drag (`{"roll": [x, y, n]}`, for the
+  drag number n), a flick (`{"fling": [vx, vy]}`), the point of the mouse
+  (`{"to": [x, y]}`), the push of the arrows or of a stick (`{"push": [x,
+  y]}`), the size of the next shower (`{"size": r}`), and a tap
+  (`{"rain": r}`, or `{"storm": true}` for two fingers). A director has
+  the waves, the swarms, the beds and the barrels that stand, the rain of
+  the cloud (100, and 6 more in a second from each barrel that stands)
+  and the 3 large showers of a game. The rules of each kind of boid
+  (`combine => sum`):
 
   | Boid | Mode | Rules and weights |
   |---|---|---|
-  | The cloud | | `Cloud.steer/3` 1, a rule of its own: the velocity that the trackball wants, in one step. A drag: to the place of the cloud at the start of the drag, plus 1.5 times the drag. A flick: 0.35 times the velocity of the flick (100 at most), then a friction: the speed becomes 1/e of its value in 0.9 second. The arrows and a stick: 110 units in a second each second, 45 at most. The mouse: a mass on a spring (10, with a damping of 4.4). It bounces on the hedge with 0.6 of its speed |
-  | A locust | `drift` (`eat` on its bed) | `arrive` 2.5 at the middle of its bed (slow radius 6), `cohesion` 0.8 with its swarm (radius 10), `separation` 1.6 from all the locusts (radius 2.6), `wander` 1.2 (radius 2, jitter 3). Speed 9, and 0.5 more for each wave. It sees 10 units, and searches its neighbors at one step of 2 |
-  | | `flee`: a shower scared it, for 1.3 seconds | `flee` 4 from the middle of the shower (in its radius and 14 more), `separation` 1.5, `cohesion` 0.5 (radius 10). Speed 10, with a force of 18: it takes off slowly |
-  | | `gather`: for 1.8 seconds | `cohesion` 1.2 (radius 20: it sees 20 units in this mode), `arrive` 0.6 at its bed, `separation` 2.5, `wander` 0.4. Speed 8 |
-  | | `fed`: it ate a flower | `flee` 2 from its bed, `separation` 1, `wander` 0.5. Speed 9. Its group is `fed`, so no shower scares it, and it stops out of the garden |
-  | A shower | | No rule: it stays at its place, and grows to its radius in 0.08 second for each unit (a large shower: 20 in 1 second). At its first step it sends `scare` to each locust in its radius and 6 more. From its full size, and for 1.4 seconds, it sends `wash` to each locust that it covers fully (the distance and 0.9 is its radius or less) |
+  | The cloud | | `Cloud.steer/3` 1, a rule of its own: the velocity that the trackball wants, in one step. A drag: to the place of the cloud at the start of the drag, plus 1.5 times the drag. A flick: 0.35 times the velocity of the flick (100 at most), then a friction: the speed becomes 1/e of its value in 0.9 second. The arrows and a stick: 110 units in a second each second, 45 at most. The mouse: a mass on a spring (20, with a damping of 7). It bounces on the sides of the field with 0.6 of its speed |
+  | A locust | `dive` | `seek` 3 at its bed or its barrel (the middle of it, on the ground), `cohesion` 0.8 with its swarm (radius 10), `separation` 1.6 from all the locusts (radius 2.6). The speed of its wave: 17, 20.5, 24.5, 29.5, 35.5 and 43, with a force of 4 times the speed. It sees 10 units, and searches its neighbors at one step of 2 |
+  | | `flee`: a shower scared it, for 1 second | `flee` 4 from the middle of the shower (in its radius and 14 more), `separation` 1.5, `cohesion` 0.5 (radius 10). Speed 4 and 0.6 times the speed of the dive, with a force of 1.8 times that speed: it turns slowly |
+  | | `gather`: for 1.5 seconds | `cohesion` 1.2 (radius 20: it sees 20 units in this mode), `arrive` 0.6 at its target (slow radius 6), `separation` 2.5. Speed 0.4 times the speed of the dive, 8 at least |
+  | | `leave`: its swarm ate, or the rain washed most of the swarm | `flee` 2 from its target, `separation` 1. Speed 0.8 times the speed of the dive, 12 at least. Its group is `away`, so no shower scares it, and it stops out of the garden |
+  | A shower | | No rule: it stays at its place, and grows to its radius in 0.08 second for each unit (a large shower: 20 in 0.6 second). At its first step it sends `scare` to each locust in its radius and 6 more. From its full size, and for 1.4 seconds, it sends `wash` to each locust that it covers fully (the distance and 0.9 is its radius or less) |
 
   The decisions:
 
@@ -1257,15 +1259,17 @@ the permission there on an iPhone yet.
     place where the cloud is, and the cloud stops when the finger stops:
     only a flick lets it glide. A tap does not stop the cloud, so the
     person can drop showers while it glides. In the check of the page on
-    a phone, a flick of the finger gave the cloud 39 units in a second,
-    and it went 42 units and stopped in 3 seconds.
+    a phone (a moment each 100 ms), a flick of the finger gave the cloud
+    43 to 51 units in a second, and it went 42 units and stopped.
   - **On a computer, the mouse is a place:** the cloud is a mass on a
-    spring to the point of the mouse, so it comes with inertia and goes
-    a little past the point (a test measures it). A fast drag and a
-    release throws the cloud, and it does not go back to the mouse until
-    the mouse moves. The arrows and the left stick of a controller push
-    it. The keys of the scene, Shower (the space bar) and Large shower
-    (B), are for a controller: A and B.
+    spring to the point of the mouse, so it comes with inertia, 40 units
+    in less than a second (a test measures it). A softer spring (10, with
+    a damping of 4.4) took about a second: too slow for a swarm that
+    comes down in 3 seconds. A fast drag and a release throws the cloud, and
+    it does not go back to the mouse until the mouse moves. The arrows
+    and the left stick of a controller push it. The keys of the scene,
+    Shower (the space bar) and Large shower (B), are for a controller: A
+    and B.
   - **No motion of the phone.** The arrows and the stick come from the
     input `tilt` of `sense.js`, which also reads the motion of a phone.
     For this game, `sense.js` got three small changes: the option
@@ -1273,57 +1277,88 @@ the permission there on an iPhone yet.
     permission on iOS), Shift and a click as a tap of two fingers, and the
     wheel alone as a pinch in a game with no heading.
   - **A swarm is a group** (`{swarm, N}`), so `cohesion` sees only the
-    locusts of its swarm: two swarms on one bed stay two swarms, and
+    locusts of its swarm: two swarms to one bed stay two swarms, and
     `separation` sees all the locusts. A shower scares the locusts, and
     does not scare a swarm: the locusts that it reaches fly away, and
-    the others stay.
-  - **A larger shower grows slower,** so the locusts near its edge have
-    time to fly out. A swarm that drifts is tight, and a swarm on a bed
-    is spread over the bed. A shower on the middle of a swarm of 9 (3
-    runs): on a swarm that drifts, a shower of 5 washed 2, of 8 4 or 5,
-    of 11 5 to 8, and of 14 8 or 9; on a bed, 1, 1 to 3, 4 or 5, and 4 to
-    7; a large shower washed 9 of 9. A shower takes rain about its area
-    (4 and r² / 8: 7 for 5, 12 for 8, 28.5 for 14). So a small shower on
-    a swarm that comes is cheap, and a swarm on a bed needs a large one.
-  - **A locust takes off slowly** (a force of 18). With a force of 28 and
-    a flight at 15, the locusts on a bed flew out of each shower of 14 or
-    less.
+    the others go on.
+  - **The swarms dive, faster in each wave.** A swarm comes from over the
+    top of the field, at most 50 units to a side of its target, and
+    `seek` takes it straight to the target. `cohesion` and `separation`
+    steer too, so a swarm flies at about two thirds of its speed. From
+    the top to the middle bed (`BOIDS_TICK=100`, 3 runs): 7.0 to 7.3
+    seconds in the first wave (8.1 to 8.3 at a slope of 50 units), 5.9
+    to 6.1, 5.0 to 5.4, 4.2 to 4.3, 3.7, and 3.1 to 3.3 seconds in the
+    last wave (3.4 or 3.5 at a slope).
+  - **Drop a shower in the way of a swarm.** A shower scares the locusts
+    in its radius and 6 more at its start, and washes only from its full
+    size. So a shower on a fast swarm scatters it, and a shower in its
+    way, a little farther than that, is full when the swarm flies into
+    it. A swarm of 8 that dives straight down at the middle bed, and a
+    shower that starts when the middle of the swarm is 0, 8, 16 or 24
+    units over it (3 runs; the locusts washed, and "lost" when the swarm
+    ate the bed):
+
+    | Shower | First wave (17): 0 | 8 | 16 | 24 | Last wave (43): 0 | 8 | 16 | 24 |
+    |---|---|---|---|---|---|---|---|---|
+    | 5 | 1 to 2 | 1 to 2 | 6 or 7 | 5 to 7 | 0, lost | 4 or 5 | 6 or 7 | 6 or 7 |
+    | 8 | 1 to 3 | 3 to 6 | 6 or 7 | 6 or 7 | 0, lost | 0 to 2 (1 lost) | 5 or 6 | 6 to 8 |
+    | 14 | 3 to 5 | 6 to 8 | 0 to 4 | 8 | 0, lost | 0 to 2 | 2 to 6 | 7 |
+    | large | 8 | 8 | 8 | 0 | 5 to 8 (2 lost) | 8 | 8 | 4 to 7 |
+
+    A shower of 14 that starts 16 units in front of a swarm scares it
+    away (its radius and 6 more is 20), and the swarm comes back after
+    the shower. A shower takes rain about its area (4 and r² / 8: 7 for
+    5, 12 for 8, 28.5 for 14).
+  - **A large shower grows fast** (0.6 second), so it washes a fast swarm
+    in its middle too. With 1 second, it washed no locust of a swarm of
+    the last wave in its middle, and the swarm ate the bed.
+  - **A locust turns slowly in a flight** (a force of 1.8 times its
+    speed): a locust near the middle of a shower does not fly out of it
+    in time.
+  - **A swarm that the rain washed down to a third gives up**, and its
+    last locusts leave. With no such rule, the one or two locusts that a
+    good shower left formed a swarm again, and one locust ate a bed.
   - **The rules, measured** (`bloom_guard_test.exs` checks each one):
-    a swarm comes 42 units to its bed in about 6 seconds (`arrive`, with
-    the speed 9: `cohesion`, `separation` and `wander` steer too). Swarms
-    of 9 that start 6 units apart (3 worlds, 10 moments): their spread is
-    3.7 with `cohesion` and 6.1 without; the nearest two are 2.3 apart
-    (1.9 to 2.6) with `separation`, and 1.1 (0.5 to 1.9) without; a
-    locust turns 0.083 radians in 0.1 second with `wander`, and 0.044
-    without. A scare 3 units from a swarm of 7: the locusts go from 3.4
-    to 9.8 from its middle in a second (`flee`), their spread goes from 4
-    to 5.5 to 2.4 to 2.8 while they gather, and they are back at their
-    bed 3.8 to 4.5 seconds after the scare (4 runs).
+    the dive with `seek` (above). Swarms of 9 that start 6 units apart
+    and dive at a far point (3 worlds, 10 moments, 3 runs): their spread
+    is 2.8 or 2.9 with `cohesion` and 5.3 or 5.4 without; the nearest
+    two are 1.8 to 2.0 apart with `separation`, and 0.1 without. A scare
+    3 units to the side of a swarm of 7 that dives: the locusts go from 3
+    to 8.6 to 9.0 units to the side in 0.9 second (`flee`; with no
+    scare, they dive straight down), their spread goes from 5.3 to 5.7
+    to 2.7 to 3.0 while they form again (`cohesion`, `arrive`), and they
+    dive again and reach their bed 6.8 seconds after the scare (4 runs).
   - **A chain.** A locust keeps the showers that scared it since it last
-    drifted. A shower that washes it while another shower scared it is
-    a chain: 20 points, and not 10.
-  - **The beds.** A locust eats one flower after 2 seconds on a bed, and
-    then leaves the garden: a swarm of 9 that nobody scares eats 9 of the
-    12 flowers of a bed. A bed with no flower is lost, and its swarms go
-    to the nearest bed in bloom. After a wave, each bed in bloom gives
-    100 points and grows 3 flowers again. With no player, the game was
-    lost in wave 5 after 194 seconds. A bot that sends the mouse to the
-    swarm nearest to a bed and drops a shower of the spread of the swarm
-    won the 6 waves in 275 seconds, with 5 beds in bloom.
+    dived. A shower that washes it while another shower scared it is a
+    chain: 20 points, and not 10.
+  - **The beds and the barrels.** A bed that a swarm reaches is lost at
+    once, for all the game, and the swarm flies away. A barrel that a
+    swarm reaches is empty until the next wave, and the cloud gets 6 less
+    rain in a second. The swarms to a lost bed or barrel go to the
+    nearest one that stands. After a wave, each bed in bloom gives 100
+    points. With no player, the game was lost in wave 2 after 53 to 56
+    seconds. A bot that sends the mouse 24 units in front of the lowest
+    swarm, drops a shower of 8 when the cloud is in its way, and a large
+    shower for a swarm near the ground, won the 6 waves in 142 seconds,
+    with 3 beds in bloom and 5,240 points.
   - **The limit of the boids.** A swarm comes only when the garden has
     room for it: 50 locusts at most. With the cloud and the showers, a
     scene has about 56 boids at most.
   - **The work of the scene** on the settings of Workers
     (`BOIDS_TICK=100`, one scheduler, a moment for the page at each
-    tick) for 10 seconds: the last wave with no player, after 14 seconds
-    (45 to 51 boids), 3.3 to 3.9 million reductions and 16 to 17 KB/s
-    of moments in 6 runs, about 72,000 for each boid, as Ark Arena. With
-    the bot, which washes the swarms early: the first wave 0.58 to 1.11
-    million (14 or 15 boids), and the last wave 2.62 to 3.15 million (38
-    to 44 boids), in 3 runs each. Rock Patrol, measured in the same way,
-    did 1.13 and 1.88 million. A search of the neighbors at one step of
-    3 in place of 2 gave 3.1 to 3.6 million in the last wave with no
-    player: no clear gain.
+    tick) for 10 seconds, 3 runs each. With the bot: the first wave 0.53
+    to 0.58 million reductions (9 or 10 boids, 7.5 to 7.7 KB/s of
+    moments), and the last wave 0.80 to 1.16 million (14 to 23 boids,
+    8.3 to 9.8 KB/s). The heaviest case, 49 locusts at one time (7 swarms
+    of 7 that come each 0.3 second) and a shower on a swarm each 1.5
+    seconds, so the swarms scatter and form again: 3.46 to 3.86 million
+    (45 to 52 boids, 16.7 to 18.7 KB/s), about 72,000 for each boid, as
+    Ark Arena. The last wave with no player: 1.0 million (26 to 29
+    boids), because the swarms eat the beds fast. Rock Patrol, measured
+    in the same way, did 1.47 million.
+  - **On a phone in portrait**, the world turns as in all the games: the
+    ground is at the right of the screen, and the swarms dive from the
+    left.
 - Flock Wall is the example for the tilt and the gestures of a phone
   (see [Gestures and motion](#gestures-and-motion)), and for a formation
   that keeps its shape when it loses boids:
