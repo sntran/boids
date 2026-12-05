@@ -67,7 +67,7 @@ defmodule BoidsExamples.Fork.RockPatrolTest do
           :boids_vec.dist(start, later)
         end
 
-      # In 1.5 seconds with the thrust of 32, the ship goes about 20.
+      # In 1.5 seconds with the thrust of 32, the ship goes about 27.
       assert moves > 8.0 and still < 1.0, "#{@language}: #{moves} and #{still}"
     end
 
