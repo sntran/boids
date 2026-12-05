@@ -50,11 +50,12 @@ grid = fn blocked ->
   })
 end
 
-# The grids. land: tanks do not go into walls, rock, water or the keep.
-# shots: a shell flies over water. costs: a way of the enemy goes through
+# The grids. land: tanks do not go into walls, rock, water or the keep,
+# and they see over the water (see-through). shots: a shell flies over
+# water. costs: a way of the enemy goes through
 # a wall at a cost, about the time to break it (timber 4, stone 7).
 # flank.(costs): the middle costs 5 more, for the squads that go around.
-land = grid.(~c"ts#~K")
+land = :boids_grid.set_cost(grid.(~c"ts#K"), cells.(~c"~"), :see_through)
 
 costs =
   Enum.reduce([{?t, 4}, {?s, 7}, {?#, :blocked}, {?~, :blocked}, {?K, :blocked}], grid.(~c""), fn {c, cost}, g ->

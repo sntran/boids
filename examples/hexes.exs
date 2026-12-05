@@ -20,8 +20,9 @@
 #              the fields on it.
 #   squares  - the workaround of the issue: a grid of squares of 0.25 of
 #              the width of a hexagon (246 x 206), with
-#              blocked => fun(Center): a square is blocked when its center
-#              is in a hexagon of water. The fields are on the squares.
+#              see_through => fun(Center): a square is water (blocked,
+#              but it does not hide) when its center is in a hexagon of
+#              water. The fields are on the squares.
 #   both     - the two, one after the other (the default).
 #
 # The result, for each mode: the part of the positions (of all the boids,
@@ -60,14 +61,14 @@ end
 
 water = for j <- 0..(rows - 1), i <- 0..(cols - 1), water?.({i, j}), do: {i, j}
 wet = MapSet.new(water)
-hexes = :boids_grid.new(size: {cols, rows}, shape: {:hex, :pointy, :odd}, blocked: water)
+hexes = :boids_grid.new(size: {cols, rows}, shape: {:hex, :pointy, :odd}, see_through: water)
 bounds = {_, {width, height}} = :boids_grid.bounds(hexes)
 
 squares =
   :boids_grid.new(
     size: {ceil(width / 0.25), ceil(height / 0.25)},
     cell_size: 0.25,
-    blocked: fn center -> not :boids_grid.walkable(hexes, center) end
+    see_through: fn center -> not :boids_grid.walkable(hexes, center) end
   )
 
 # The goals: open hexagons on all the parts of the land.

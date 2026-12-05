@@ -26,7 +26,7 @@ for a process with another behavior.
 | `max_neighbors` | `infinity` | The boid sees only this number of the nearest boids. |
 | `rules` | see below | The list of the rules. |
 | `combine` | `sum` | How the forces of the rules become one force. |
-| `walkable` | `all` | Where the boid can be: `all`, or `{named, Name}` for the open cells of the grid of the world with that name. See "The places where a boid can walk". |
+| `walkable` | `all` | Where the boid can be: `all`, or `{named, Name}` for the open cells of the grid of the world with that name. The walls of that grid also hide the boids behind them. See "The places where a boid can walk" and "The sight". |
 | `state` | `undefined` | A term of yours. Only the boid sees it: the callbacks of a `gen_boid` keep their state here. |
 
 The options are a map, or a list of `{Key, Value}`.
@@ -180,11 +180,55 @@ limit.
   that the movement is smooth and the limit acts only a little. The
   force is larger when the wall is nearer, and it does not change with
   the thickness or the length of a wall (`boids_steer:walls/3`).
+
+## The sight
+
+A wall that stops a boid also stops its sight. A boid with `walkable =>
+{named, Name}` does not see a boid when a wall of that grid is on the
+line between them (`boids_grid:clear/4`). A door that is open for the
+boid is open for its sight too. Water and a window stop the boid, but
+not its sight: make them see-through cells of the grid (see "The cells
+that do not hide" in `boids_grid`). The rules, `handle_sense/2` and
+`handle_decide/2` get only the neighbors that the boid sees: thus
+`separation`, `cohesion`, `flee` with `{group, Group}` and the other
+rules do not act through a wall. Obstacles do not hide boids: they do
+not stop a boid either, and only the rule `avoid` steers around them.
+
+- **Only the grid of the boid.** A boid with `walkable => all`, or with
+  a name that has no grid, sees through all the walls: a bird over the
+  town sees the people in the houses. A wall of the grid of another kind
+  does not hide a boid either. Give each kind the grid of the walls that
+  stop its movement and its sight.
+- **A target `{boid, Id}`** comes from the world, not from the sight
+  (the function `lookup` of `Seen`): a boid finds its leader behind a
+  wall. A target `{group, Group}` is the nearest neighbor of that group,
+  so a wall hides it.
+- **A boid in a blocked cell** (a door closed on it) looks from the
+  nearest walkable place, where it goes at the start of its movement.
+  In a grid with no open cell, no wall hides a boid.
+- **With `wrap`,** the line goes to the nearest position of the
+  neighbor, and continues at the opposite side of the box.
+- **`max_neighbors`** counts only the boids that the boid sees.
+- **The cost** is one line through the grid for each neighbor in the
+  angle of the boid: a line in one cell is one read of the cell. See
+  "The sight" in the guide "Walls" for the measurements.
+- **All the steps.** `gen_boid`, `boids:step/2` and `boids:sense/2` use
+  the walls. `perceive/2` has no grid: give the grid in `Seen` to
+  `perceive/3`.
+- **A wall has no height.** A wall stops all the sight, from the ground
+  up: a boid in a wall of the grid of the boid that looks (a bird over
+  the wall) is behind the wall. A see-through cell (a low wall, a fence,
+  water) stops none of the sight. Real walls are not all the same: a
+  boid sees over a low wall from near it but not from far, and light
+  and shadow go through a gap under a wall or a door. The library has
+  none of these now. A later version can give a height to a wall, a
+  height to the eye of a boid, and a gap at the floor (see
+  `docs/walls.md`).
 """.
 
 -export([new/1, update/2, options/1, entry/1, to_map/1]).
 -export([add_rule/2, delete_rule/2, which_rules/1]).
--export([perceive/2, reach/1, named/1, forces/3, force/3, integrate/4, step/4]).
+-export([perceive/2, perceive/3, reach/1, named/1, forces/3, force/3, integrate/4, step/4]).
 
 -export_type([boid/0, rule/0, name/0, target/0, seen/0]).
 
@@ -466,21 +510,63 @@ is_distance(N) -> N =:= infinity orelse boids_vec:is_size(N).
 %% --- One step --------------------------------------------------------
 
 -doc """
-The neighbors that a boid sees, from the boids near it (the result of
-`boids_space:near/3`, in the order of the distance). The boid does not
-see itself, and it sees only the boids in its angle `fov`. With
-`max_neighbors`, it sees only the nearest of them.
+As `perceive/3`, with no walls: the boid sees through the walls of its
+grid. Give the grid in `Seen` to `perceive/3`.
 """.
 -spec perceive(boid(), [boids_space:neighbor()]) -> [boids_space:neighbor()].
-perceive(#{id := Id, vel := Vel, fov := Fov, max_neighbors := Max}, Near) ->
+perceive(Boid, Near) ->
+    perceive(Boid, Near, #{}).
+
+-doc """
+The neighbors that a boid sees, from the boids near it (the result of
+`boids_space:near/3`, in the order of the distance). The boid does not
+see itself, and it sees only the boids in its angle `fov`. A boid with
+the option `walkable` does not see a boid behind a wall of its grid (the
+key `grids` of `Seen`, with `wrap` and `bounds`): see "The sight". With `max_neighbors`, it sees only the nearest of the boids
+that it sees.
+""".
+-spec perceive(boid(), [boids_space:neighbor()], seen()) -> [boids_space:neighbor()].
+perceive(Boid = #{id := Id, pos := Pos, vel := Vel, fov := Fov, max_neighbors := Max}, Near, Seen) ->
     Heading = boids_vec:normalize(Vel),
     All = Fov >= ?FULL_CIRCLE orelse boids_vec:norm2(Heading) == 0,
     Cos = math:cos(Fov / 2),
-    Seen = [N || N = #{id := Other} <- Near, Other =/= Id, All orelse in_view(N, Heading, Cos)],
+    InView = [N || N = #{id := Other} <- Near, Other =/= Id, All orelse in_view(N, Heading, Cos)],
+    Visible =
+        case sight(Boid, Seen, Pos) of
+            none -> InView;
+            {Grid, Box, Eye} -> [N || N <- InView, clear(Grid, Box, Eye, Pos, N)]
+        end,
     case Max of
-        infinity -> Seen;
-        _ -> lists:sublist(Seen, Max)
+        infinity -> Visible;
+        _ -> lists:sublist(Visible, Max)
     end.
+
+%% The walls that hide boids from a boid: its grid, the box of wrap, and
+%% the place of its eye. A boid in a blocked cell (a door closed on it)
+%% looks from the nearest walkable place, where it goes at the start of
+%% its movement. In a grid with no open cell, no wall hides a boid.
+sight(Boid, Seen, Pos) ->
+    case grid(Boid, Seen) of
+        none ->
+            none;
+        Grid ->
+            Box = box(Seen),
+            case boids_grid:walkable(Grid, Pos) of
+                true ->
+                    {Grid, Box, Pos};
+                false ->
+                    case boids_grid:nearest(Grid, Pos, Box) of
+                        none -> none;
+                        Eye -> {Grid, Box, Eye}
+                    end
+            end
+    end.
+
+%% True when no wall is on the line from the eye to a neighbor. With
+%% wrap, the line goes to the nearest position of the neighbor (its
+%% offset), and continues at the opposite side of the box.
+clear(Grid, Box, Eye, Pos, #{offset := Offset}) ->
+    boids_grid:clear(Grid, Eye, boids_vec:add(Pos, Offset), Box).
 
 in_view(#{dist := Dist}, _Heading, _Cos) when Dist == 0 -> true;
 in_view(#{offset := Offset, dist := Dist}, Heading, Cos) -> boids_vec:dot(Heading, Offset) / Dist >= Cos.

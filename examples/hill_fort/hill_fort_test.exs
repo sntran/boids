@@ -114,6 +114,10 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert :boids_grid.blocked(shots, {8, 7}) and :boids_grid.blocked(shots, {6, 2}) and
              :boids_grid.blocked(grid, {12, 5})
 
+    # The water does not hide a tank from a tank, and the rock does.
+    refute :boids_grid.hides(grid, {12, 5})
+    assert :boids_grid.hides(grid, {8, 7})
+
     # The centers of the page are the centers of the library.
     for cell <- [{0, 0}, {3, 1}, {25, 16}, {12, 7}] do
       {x, y} = HillFort.center(cell)

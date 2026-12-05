@@ -348,4 +348,129 @@ defmodule BoidsGridTest do
       assert :boids_grid.walls(river(), {-0.5, 0.5}, 5.0) == []
     end
   end
+
+  # A wall (#) and a see-through cell (~): the grid of the module
+  # documentation, "The cells that do not hide".
+  defp water, do: :boids_grid.from_rows(["..#..", "..~..", "....."], [])
+
+  describe "the cells that do not hide" do
+    test "the module documentation" do
+      grid = water()
+      assert :boids_grid.blocked(grid, {2, 0})
+      assert :boids_grid.blocked(grid, {2, 1})
+      assert :boids_grid.hides(grid, {2, 0})
+      refute :boids_grid.hides(grid, {2, 1})
+      refute :boids_grid.clear(grid, {0.5, 0.5}, {4.5, 0.5})
+      assert :boids_grid.clear(grid, {0.5, 1.5}, {4.5, 1.5})
+    end
+
+    test "new/1, from_rows/2 and set_cost/3 make the same see-through cells" do
+      assert :boids_grid.new(size: {5, 3}, blocked: [{2, 0}], see_through: [{2, 1}]) == water()
+      center? = fn {x, y} -> floor(x) == 2 and floor(y) == 1 end
+      assert :boids_grid.new(size: {5, 3}, blocked: [{2, 0}], see_through: center?) == water()
+      walls = :boids_grid.from_rows(["..#..", ".....", "....."], [])
+      assert :boids_grid.set_cost(walls, [{2, 1}], :see_through) == water()
+      # A cell in blocked and in see_through is see-through, and a cost
+      # opens it.
+      assert :boids_grid.new(size: {5, 3}, blocked: [{2, 0}, {2, 1}], see_through: [{2, 1}]) == water()
+
+      assert :boids_grid.cost(
+               :boids_grid.new(size: {1, 1}, see_through: [{0, 0}], costs: [{{0, 0}, 2}]),
+               {0, 0}
+             ) == 2.0
+
+      # The value of a see-through cell is -2.0.
+      costs = for <<cost::float-64 <- :boids_grid.costs(water())>>, do: cost
+      assert Enum.slice(costs, 0, 10) == [1.0, 1.0, -1.0, 1.0, 1.0, 1.0, 1.0, -2.0, 1.0, 1.0]
+    end
+
+    test "new/1 refuses a bad option see_through" do
+      bad = fn opts ->
+        try do
+          :boids_grid.new([size: {2, 2}] ++ opts)
+        catch
+          :error, {:bad_option, option} -> option
+        end
+      end
+
+      assert bad.(see_through: {1, 1}) == {:see_through, {1, 1}}
+      assert bad.(see_through: [{2, 0}]) == {:see_through, {2, 0}}
+      assert_raise ArgumentError, fn -> :boids_grid.set_cost(water(), [{5, 0}], :see_through) end
+    end
+
+    test "a see-through cell stops the walk as a wall: no cost, no step, a contact, and no way of a field" do
+      grid = water()
+      assert :boids_grid.cost(grid, {2, 1}) == :infinity
+      refute :boids_grid.walkable(grid, {2.5, 1.5})
+      refute {2, 1} in Enum.map(:boids_grid.steps(grid, {1, 1}), &elem(&1, 0))
+      {_at, normal} = :boids_grid.hit(grid, {1.5, 1.5}, {3.5, 1.5})
+      assert normal == {1.0, 0.0}
+      assert :boids_grid.hit(grid, {2.5, 1.5}, {3.5, 1.5}) == :inside
+      assert :boids_grid.walls(grid, {1.5, 1.5}, 1.0) == [{2.0, 1.5}]
+      assert :boids_grid.walkable(grid, :boids_grid.nearest(grid, {2.5, 1.2}))
+      # A field of directions goes around it, as around a wall.
+      walls = :boids_grid.from_rows(["..#..", "..#..", "....."], [])
+      assert :boids_field.new(grid, [{4, 0}]) == :boids_field.new(walls, [{4, 0}])
+      # A grid with only see-through cells has no walkable place.
+      assert :boids_grid.nearest(:boids_grid.from_rows(["~~", "~~"], []), {0.5, 0.5}) == :none
+    end
+
+    test "hides/2: a wall and a place outside the grid hide, an open cell and a see-through cell do not" do
+      grid = water()
+      assert :boids_grid.hides(grid, {2, 0})
+      refute :boids_grid.hides(grid, {2, 1})
+      refute :boids_grid.hides(grid, {0, 0})
+      assert :boids_grid.hides(grid, {5, 0})
+      assert :boids_grid.hides(grid, {0, -1})
+    end
+
+    test "clear/3: only the walls and the outside of the grid stop the line" do
+      grid = water()
+      assert :boids_grid.clear(grid, {0.5, 2.5}, {4.5, 2.5})
+      assert :boids_grid.clear(grid, {0.5, 1.5}, {4.5, 1.5})
+      refute :boids_grid.clear(grid, {0.5, 0.5}, {4.5, 0.5})
+      # A line that starts or ends in a wall, and a line out of the grid.
+      refute :boids_grid.clear(grid, {2.5, 0.5}, {0.5, 0.5})
+      refute :boids_grid.clear(grid, {0.5, 0.5}, {2.5, 0.5})
+      refute :boids_grid.clear(grid, {4.5, 2.5}, {5.5, 2.5})
+      # A line that starts or ends in a see-through cell, and a line in one
+      # cell.
+      assert :boids_grid.clear(grid, {2.5, 1.5}, {0.5, 1.5})
+      assert :boids_grid.clear(grid, {0.5, 1.5}, {2.5, 1.5})
+      assert :boids_grid.clear(grid, {0.2, 0.2}, {0.8, 0.8})
+    end
+
+    test "clear/3: at a corner, the line does not go between two walls, and goes between two see-through cells" do
+      refute :boids_grid.clear(:boids_grid.from_rows([".#", "#."], []), {0.5, 0.5}, {1.5, 1.5})
+      refute :boids_grid.clear(:boids_grid.from_rows([".#", "~."], []), {0.5, 0.5}, {1.5, 1.5})
+      refute :boids_grid.clear(:boids_grid.from_rows(["..", ".#"], []), {0.5, 0.5}, {1.5, 1.5})
+      see_through = :boids_grid.from_rows([".~", "~."], [])
+      assert :boids_grid.clear(see_through, {0.5, 0.5}, {1.5, 1.5})
+      assert :boids_grid.hit(see_through, {0.5, 0.5}, {1.5, 1.5}) != :none
+    end
+
+    test "clear/4: with a box, the line continues at the opposite side" do
+      box = {{0.0, 0.0}, {4.0, 3.0}}
+      grid = :boids_grid.from_rows(["#...", "~...", "...."], [])
+      refute :boids_grid.clear(grid, {3.5, 0.5}, {4.5, 0.5}, box)
+      assert :boids_grid.clear(grid, {3.5, 1.5}, {4.5, 1.5}, box)
+      assert :boids_grid.clear(grid, {3.5, 2.5}, {4.5, 2.5}, box)
+      refute :boids_grid.clear(grid, {3.5, 2.5}, {4.5, 2.5})
+
+      assert :boids_grid.clear(grid, {3.5, 2.5}, {4.5, 2.5}, :none) ==
+               :boids_grid.clear(grid, {3.5, 2.5}, {4.5, 2.5})
+    end
+
+    test "clear/3 on hexagons: a see-through hexagon does not stop the line, and a wall does" do
+      shape = [shape: {:hex, :pointy, :odd}]
+      water = :boids_grid.from_rows(["......", "..~...", "......"], shape)
+      wall = :boids_grid.from_rows(["......", "..#...", "......"], shape)
+      {from, to} = {:boids_grid.center(water, {1, 1}), :boids_grid.center(water, {4, 1})}
+      assert :boids_grid.clear(water, from, to)
+      assert :boids_grid.hit(water, from, to) != :none
+      refute :boids_grid.clear(wall, from, to)
+      refute :boids_grid.hides(water, {2, 1})
+      assert :boids_grid.hides(wall, {2, 1})
+    end
+  end
 end

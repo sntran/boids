@@ -452,6 +452,176 @@ defmodule BoidsWalkTest do
     end
   end
 
+  describe "the sight" do
+    # A boid at {5.5, 5.5}, left of the wall of the column 10.
+    defp eye(opts \\ %{}), do: boid(Map.merge(%{id: :me, pos: {5.5, 5.5}}, Map.new(opts)))
+    defp ids(seen), do: Enum.map(seen, & &1.id)
+
+    defp near(pos, others) do
+      Enum.sort_by(for({id, other} <- others, do: neighbor(pos, other, nil, %{id: id})), & &1.dist)
+    end
+
+    test "a wall of the grid of the boid hides the boids behind it" do
+      near = near({5.5, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5}, corner: {14.5, 9.5})
+      assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: wall()}})) == [:left]
+    end
+
+    test "a boid sees through a door, but not through the wall beside it" do
+      door = :boids_grid.set_cost(wall(), [{10, 5}], 1)
+      near = near({5.5, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5}, corner: {14.5, 9.5})
+      assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: door}})) == [:left, :right]
+    end
+
+    test "a boid with no grid, or with a name that has no grid, sees through the walls" do
+      near = near({5.5, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5})
+
+      assert ids(:boids_boid.perceive(eye(walkable: :all), near, %{grids: %{land: wall()}})) == [
+               :left,
+               :right
+             ]
+
+      assert ids(:boids_boid.perceive(eye(walkable: {:named, :sea}), near, %{grids: %{land: wall()}})) == [
+               :left,
+               :right
+             ]
+
+      assert ids(:boids_boid.perceive(eye(), near, %{})) == [:left, :right]
+      # perceive/2 has no grid.
+      assert ids(:boids_boid.perceive(eye(), near)) == [:left, :right]
+    end
+
+    test "water hides no boid: a see-through cell stops the walk, not the sight" do
+      river = :boids_grid.new(size: {20, 20}, see_through: for(j <- 0..19, do: {10, j}))
+      near = near({5.5, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5}, duck: {10.5, 5.5})
+      assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: river}})) == [:left, :duck, :right]
+      # A rock in the water hides the boids behind it.
+      rock = :boids_grid.set_cost(river, [{10, 5}], :blocked)
+      assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: rock}})) == [:left]
+    end
+
+    test "a boid sees the boids of each grid, and a boid over a wall is behind it" do
+      # The wall has no height: a bird over the wall (walkable all) is in
+      # a blocked cell of the grid of the boid that looks.
+      near = near({5.5, 5.5}, bird: {10.5, 5.5}, far: {9.5, 5.5})
+      assert ids(:boids_boid.perceive(eye(), near, %{grids: %{land: wall()}})) == [:far]
+    end
+
+    test "max_neighbors counts only the boids that the boid sees" do
+      near = near({5.5, 5.5}, right: {11.5, 5.5}, left: {1.5, 5.5}, low: {5.5, 0.5})
+      seen = :boids_boid.perceive(eye(max_neighbors: 1), near, %{grids: %{land: wall()}})
+      assert ids(seen) == [:left]
+    end
+
+    test "the angle of the boid and the walls both apply" do
+      near = near({5.5, 5.5}, ahead: {14.5, 5.5}, behind: {1.5, 5.5})
+      seen = :boids_boid.perceive(eye(vel: {1.0, 0.0}, fov: 1.0), near, %{grids: %{land: wall()}})
+      assert ids(seen) == []
+    end
+
+    test "a boid in a blocked cell looks from the nearest walkable place" do
+      # At {10.2, 5.5}, the nearest walkable place is at the left of the wall.
+      near = near({10.2, 5.5}, left: {8.5, 5.5}, right: {14.5, 5.5})
+      seen = :boids_boid.perceive(eye(pos: {10.2, 5.5}), near, %{grids: %{land: wall()}})
+      assert ids(seen) == [:left]
+      # In a grid with no open cell, no wall hides a boid.
+      all = :boids_grid.new(size: {2, 2}, blocked: [{0, 0}, {0, 1}, {1, 0}, {1, 1}])
+
+      seen =
+        :boids_boid.perceive(eye(pos: {0.5, 0.5}), near({0.5, 0.5}, other: {1.5, 1.5}), %{grids: %{land: all}})
+
+      assert ids(seen) == [:other]
+    end
+
+    test "with wrap, the boid looks across the side of the box, where no wall is" do
+      box = {{0.0, 0.0}, {20.0, 20.0}}
+      # The neighbor at {18.5, 5.5} is 3 units away, across the left side.
+      across = [neighbor({1.5, 5.5}, {-1.5, 5.5}, nil, %{id: :across, pos: {18.5, 5.5}})]
+
+      seen =
+        :boids_boid.perceive(eye(pos: {1.5, 5.5}), across, %{grids: %{land: wall()}, wrap: true, bounds: box})
+
+      assert ids(seen) == [:across]
+      # With no wrap, the line goes through the wall.
+      line = near({1.5, 5.5}, line: {18.5, 5.5})
+
+      seen =
+        :boids_boid.perceive(eye(pos: {1.5, 5.5}), line, %{grids: %{land: wall()}, wrap: false, bounds: box})
+
+      assert ids(seen) == []
+    end
+
+    test "the edges of hexagons hide boids as the walls of squares" do
+      map =
+        :boids_grid.from_rows(["......", "..#...", "..#...", "..#..."], %{
+          shape: {:hex, :pointy, :odd},
+          cell_size: 10.0
+        })
+
+      [from, behind, beside] = for cell <- [{0, 2}, {4, 2}, {1, 0}], do: :boids_grid.center(map, cell)
+      near = near(from, behind: behind, beside: beside)
+      seen = :boids_boid.perceive(eye(pos: from), near, %{grids: %{land: map}})
+      assert ids(seen) == [:beside]
+    end
+
+    test "a process of gen_boid does not see a boid behind a wall, and sees it through a door" do
+      world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{tick: :manual})
+      :ok = :boids.set_grid(world, :land, wall())
+      {:ok, _} = :boids.add(world, id: :right, pos: {14.5, 5.5}, rules: [])
+      {:ok, _} = :boids.add(world, id: :left, pos: {8.5, 5.5}, rules: [])
+      walker = %{id: :walker, pos: {5.5, 5.5}, walkable: {:named, :land}, perception: 20, search: 2}
+      {:ok, _} = :gen_boid.start(world, Walker, {self(), walker})
+
+      :ok = :boids.step(world, 0.1)
+      assert_receive {:seen, %{neighbors: neighbors}}
+      assert ids(neighbors) == [:left]
+
+      # The door. The steps with no search read the rows of the boids
+      # that the boid found: also the boids behind the wall.
+      :ok = :boids.set_grid(world, :land, :boids_grid.set_cost(wall(), [{10, 5}], 1))
+
+      for _ <- 1..2 do
+        :ok = :boids.step(world, 0.1)
+        assert_receive {:seen, %{neighbors: neighbors}}
+        assert ids(neighbors) == [:left, :right]
+      end
+    end
+
+    test "the rules do not see a boid behind a wall" do
+      # Cohesion with a boid behind the wall: a boid with the grid does not
+      # move, and a boid with no grid moves to it.
+      after_steps = fn walkable ->
+        world = world(bounds: {{0, 0}, {20, 20}}, defaults: %{tick: :manual})
+        :ok = :boids.set_grid(world, :land, wall())
+        {:ok, _} = :boids.add(world, id: :other, pos: {14.5, 5.5}, rules: [], walkable: :all)
+        rules = [{:cohesion, 1.0, groups: :all}]
+
+        {:ok, _} =
+          :boids.add(world, id: :me, pos: {5.5, 5.5}, rules: rules, walkable: walkable, perception: 20)
+
+        for _ <- 1..5, do: :ok = :boids.step(world, 0.1)
+        {:ok, me} = :boids.lookup(world, :me)
+        me.pos
+      end
+
+      assert after_steps.({:named, :land}) == {5.5, 5.5}
+      assert elem(after_steps.(:all), 0) > 5.6
+    end
+
+    test "sense/2 of a process with another behavior obeys the walls" do
+      world = world(bounds: {{0, 0}, {20, 20}})
+      :ok = :boids.set_grid(world, :land, wall())
+      {:ok, _} = :boids.add(world, id: :right, pos: {14.5, 5.5}, rules: [], tick: :manual)
+      {:ok, _} = :boids.add(world, id: :left, pos: {8.5, 5.5}, rules: [], tick: :manual)
+
+      {:ok, space, boid} =
+        :boids.join(world, pos: {5.5, 5.5}, rules: [], walkable: {:named, :land}, perception: 20)
+
+      assert ids(:boids.sense(space, boid)) == [:left]
+      assert ids(:boids.sense(space, %{boid | walkable: :all})) == [:left, :right]
+      :ok = :boids.leave(space, boid)
+    end
+  end
+
   describe "a process with another behavior" do
     test "join/2 and advance/3 obey the same limit" do
       world = world(bounds: {{0, 0}, {20, 20}})

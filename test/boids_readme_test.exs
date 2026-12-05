@@ -253,6 +253,51 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  # The code of docs/walls.md, "The sight".
+  test "the sight" do
+    rows = [~c".....#....", ~c".....#....", ~c"..........", ~c".....#....", ~c".....#...."]
+    land = :boids_grid.from_rows(rows, %{cell_size: 10.0})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {100, 50}}, defaults: %{tick: :manual}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, land)
+    {:ok, :thief} = :boids.add(world, %{id: :thief, pos: {75, 45}})
+    {:ok, :cat} = :boids.add(world, %{id: :cat, pos: {75, 25}})
+    options = %{id: :guard, pos: {25, 25}, perception: 60, walkable: {:named, :land}}
+    {:ok, :guard} = :boids.add(world, options)
+
+    # What the guard sees: the cat through the door, and not the thief.
+    guard = :boids_boid.new(options)
+    seen = :boids_boid.perceive(guard, :boids.near(world, {25, 25}, 60), %{grids: %{land: land}})
+    assert Enum.map(seen, & &1.id) == [:cat]
+    # With no grid, it sees the two.
+    seen = :boids_boid.perceive(guard, :boids.near(world, {25, 25}, 60))
+    assert Enum.map(seen, & &1.id) == [:cat, :thief]
+  end
+
+  # The code of docs/walls.md, "Water and windows".
+  test "water and windows" do
+    river = :boids_grid.from_rows([~c"....~....", ~c"....#...."], %{cell_size: 10.0})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {90, 20}}, defaults: %{tick: :manual}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, river)
+    {:ok, :deer} = :boids.add(world, %{id: :deer, pos: {75, 5}})
+    {:ok, :fox} = :boids.add(world, %{id: :fox, pos: {75, 15}})
+    options = %{id: :fisher, pos: {15, 5}, perception: 70, walkable: {:named, :land}}
+    {:ok, :fisher} = :boids.add(world, options)
+
+    # What the fisher sees: the deer across the water, and not the fox
+    # behind the rock.
+    fisher = :boids_boid.new(options)
+    seen = :boids_boid.perceive(fisher, :boids.near(world, {15, 5}, 70), %{grids: %{land: river}})
+    assert Enum.map(seen, & &1.id) == [:deer]
+    # The fisher cannot walk on the water: a step into it stops at the
+    # bank.
+    refute :boids_grid.walkable(river, {45, 5})
+    {at, normal} = :boids_grid.hit(river, {35, 5}, {45, 5})
+    assert normal == {1.0, 0.0}
+    assert_in_delta elem(at, 0), 40.0, 1.0e-3
+  end
+
   # The code of docs/walls.md, "A grid of hexagons".
   test "a grid of hexagons" do
     map =

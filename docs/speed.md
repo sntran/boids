@@ -58,6 +58,13 @@ obstacle.
   regular.
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
+- A wall has no height: a wall stops all the sight of a boid with that
+  grid, and a see-through cell (water, a window) stops none of it. The
+  sight over a low wall does not change with the height of a boid or
+  its distance to the wall, and light does not go through a gap under a
+  door (see
+  [A wall has no height](walls.md#a-wall-has-no-height)). A cell that a
+  boid can walk on, but that hides (a bush), is for a later version.
 - A way of a field loses up to about a cell at a corner of a wall, on
   squares and on hexagons: a short way can be up to 22 % longer than the
   shortest way on hexagons, and up to 30 % on squares.

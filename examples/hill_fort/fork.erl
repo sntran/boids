@@ -38,11 +38,12 @@ Grid = fun(Blocked) ->
     boids_grid:from_rows([[case lists:member(C, Blocked) of true -> $#; false -> $. end || C <- Row] || Row <- lists:reverse(Rows)],
                          #{cell_size => Cell, shape => {hex, pointy, odd}})
 end,
-%% The grids. land: tanks do not go into walls, rock, water or the keep.
-%% shots: a shell flies over water. costs: a way of the enemy goes through
+%% The grids. land: tanks do not go into walls, rock, water or the keep,
+%% and they see over the water (see-through). shots: a shell flies over
+%% water. costs: a way of the enemy goes through
 %% a wall at a cost, about the time to break it (timber 4, stone 7).
 %% Flank(Costs): the middle costs 5 more, for the squads that go around.
-Land = Grid("ts#~K"),
+Land = boids_grid:set_cost(Grid("ts#K"), Cells("~"), see_through),
 Costs = lists:foldl(fun({C, Cost}, G) -> boids_grid:set_cost(G, Cells([C]), Cost) end, Grid(""),
                     [{$t, 4}, {$s, 7}, {$#, blocked}, {$~, blocked}, {$K, blocked}]),
 Middle = [C || C = {I, J} <- Cells(".tsPE"), I >= 5, I =< 21, J >= 5, J =< 11],

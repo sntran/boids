@@ -131,7 +131,7 @@ in Elixir, and all the callbacks: [A boid](docs/boid.md).
 
 - [A boid](docs/boid.md): a module with the behavior `gen_boid`, the rules of a boid and their order, a rule of your own, a process with another behavior as a boid, and a boid that stops.
 - [A world of boids](docs/world.md): the box and the obstacles, the time, the relations, the flocks, the save and the load of a world.
-- [The walls of a world](docs/walls.md): a grid where a boid can walk, the doors, and a grid of hexagons.
+- [The walls of a world](docs/walls.md): a grid where a boid can walk, the doors, the sight that the walls stop, water and windows, and a grid of hexagons.
 - [The fields of directions](docs/fields.md): the ways to a goal around the walls, how the library makes them, and their measurements.
 - [Two streams of boids](docs/streams.md): the rules that let two streams pass each other, in a narrow way and in open land.
 - [A world on several nodes](docs/nodes.md): the tiles of the nodes, the move of a boid, and the faults of the network.

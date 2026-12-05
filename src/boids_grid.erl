@@ -3,7 +3,8 @@
 A grid of cells: the places where a boid can walk, and what each place
 costs. Each cell is blocked, or open with a cost: a number more than 0,
 and 1 by default. The cells are squares, or hexagons (see "A grid of
-hexagons").
+hexagons"). A blocked cell is a wall, which hides what is behind it, or
+a see-through cell (see "The cells that do not hide").
 
 ```erlang
 Grid = boids_grid:from_rows([
@@ -26,6 +27,7 @@ The functions read the grid for the code of a boid:
 - `walkable/2`, `cost/2` and `blocked/2` tell what is at a place.
 - `hit/3` gives the first contact of a line with a blocked cell, and
   the direction of that edge: the limit of the movement of a boid.
+- `clear/3` tells if a line touches no wall: the sight of a boid.
 - `nearest/2` gives the walkable place nearest to a position: for a
   boid in a cell that became blocked.
 - `walls/3` gives the walls near a position: for a force away from
@@ -38,6 +40,48 @@ from process to process: all the processes with the same grid share one
 copy of its cells. A change of a cell (`set_cost/3`) makes a new grid.
 
 **A grid has two dimensions.**
+
+## The cells that do not hide
+
+In most games, a cell has two properties: a boid can walk on it or
+not, and a boid can see through it or not. A wall stops the two. Water,
+a pit, a low wall, a fence and a window stop the walk, but not the
+sight. A grid has these two kinds of blocked cells:
+
+```erlang
+River = boids_grid:from_rows([
+    "..#..",
+    "..~..",
+    "....."
+], #{}),
+%% The two cells stop the walk.
+true = boids_grid:blocked(River, {2, 0}),
+true = boids_grid:blocked(River, {2, 1}),
+%% Only the wall stops the sight.
+true = boids_grid:hides(River, {2, 0}),
+false = boids_grid:hides(River, {2, 1}),
+false = boids_grid:clear(River, {0.5, 0.5}, {4.5, 0.5}),
+true = boids_grid:clear(River, {0.5, 1.5}, {4.5, 1.5}).
+```
+
+- **A wall** (`#` in `from_rows/2`, the option `blocked` of `new/1`, and
+  `set_cost(Grid, Cells, blocked)`) stops the walk and the sight.
+- **A see-through cell** (`~`, the option `see_through`, and
+  `set_cost(Grid, Cells, see_through)`) stops the walk, but not the
+  sight. For all the functions of the walk (`cost/2`, `blocked/2`,
+  `walkable/2`, `hit/4`, `nearest/3`, `walls/4`, `steps/2`), and for a
+  field of directions (`boids_field`), it is a blocked cell.
+- **The sight:** `hides/2` is true for a wall and for a cell outside
+  the grid. `clear/4` is true when a line touches no such cell. The
+  walls of the grid of a boid hide the boids behind them (see the
+  option `walkable` of `boids_boid`), and a see-through cell does not.
+- **An open cell does not hide.** A cell that a boid can walk on, but
+  that hides (a bush, smoke, a curtain), is for a later version: for
+  now, use a second grid and the callback `handle_sense/2` of
+  `gen_boid`.
+- **A cell has no height:** a boid sees over a see-through cell, and
+  not over a wall, from all the places. See "A wall has no height" in
+  the guide "Walls".
 
 ## A grid of hexagons
 
@@ -113,8 +157,8 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 
 -export([new/1, from_rows/2, is_grid/1, shape/1]).
 -export([size/1, cell_size/1, origin/1, bounds/1]).
--export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2, set_cost/3]).
--export([steps/2, hit/3, hit/4, nearest/2, nearest/3, walls/3, walls/4]).
+-export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2, hides/2, set_cost/3]).
+-export([steps/2, hit/3, hit/4, clear/3, clear/4, nearest/2, nearest/3, walls/3, walls/4]).
 
 -export_type([grid/0, cell/0, shape/0]).
 
@@ -124,7 +168,7 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
     cols :: pos_integer(),
     rows :: pos_integer(),
     %% The cost of each cell, row after row, as a float of 64 bits. A
-    %% blocked cell has the cost -1.0.
+    %% wall has the cost -1.0, and a see-through cell -2.0.
     cells :: binary(),
     %% The number of the open cells.
     open :: non_neg_integer()
@@ -154,7 +198,9 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 -type shape() :: square | {hex, pointy | flat, odd | even}.
 
 -define(BLOCKED, -1.0).
--define(OPTIONS, [size, cell_size, origin, blocked, costs, shape]).
+%% A blocked cell that does not hide.
+-define(SEE_THROUGH, -2.0).
+-define(OPTIONS, [size, cell_size, origin, blocked, see_through, costs, shape]).
 
 %% The part of a cell between a contact with a blocked cell and the
 %% edge of that cell: the boid stays out of the blocked cell.
@@ -168,11 +214,14 @@ Make a grid from its options (a map, or a list of `{Key, Value}`):
 | `size` | (necessary) | `{Columns, Rows}`: the number of cells. |
 | `cell_size` | `1.0` | The side of a cell. For hexagons, the width of a hexagon: the distance between the centers of two neighbors. |
 | `origin` | `{0.0, 0.0}` | The corner of the cell `{0, 0}`. For hexagons, the corner of the rectangle around all the hexagons (`bounds/1`). |
-| `blocked` | `[]` | The cells that are blocked: a list of cells, or a function `fun(Center) -> boolean()`. The library calls the function one time for each cell, with the center of the cell. |
+| `blocked` | `[]` | The cells that are blocked: a list of cells, or a function `fun(Center) -> boolean()`. The library calls the function one time for each cell, with the center of the cell. These cells are walls: they hide what is behind them. |
+| `see_through` | `[]` | The cells that are blocked, but do not hide (water, a window: see "The cells that do not hide"). The same forms as `blocked`. |
 | `costs` | `[]` | `[{Cell, Cost}]` or a map: the costs of the open cells. |
 | `shape` | `square` | The form of the cells: `square`, or `{hex, Orientation, Offset}` for hexagons, with `pointy` or `flat` and `odd` or `even` (see "A grid of hexagons"). |
 
-A bad option gives the error `{bad_option, {Key, Value}}`.
+A cell in `blocked` and in `see_through` is see-through, and a cell
+with a cost in `costs` is open. A bad option gives the error
+`{bad_option, {Key, Value}}`.
 """.
 -spec new(map() | [{atom(), term()}]) -> grid().
 new(Opts0) ->
@@ -180,30 +229,37 @@ new(Opts0) ->
     [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, ?OPTIONS)],
     {Cols, Rows} = size_option(maps:get(size, Opts, undefined)),
     Grid = make(Opts, Cols, Rows, binary:copy(<<1.0:64/float>>, Cols * Rows)),
-    Blocked = blocked_option(Grid, Cols, Rows, maps:get(blocked, Opts, [])),
-    [error({bad_option, {blocked, Cell}}) || Cell <- Blocked, not inside(Grid, Cell)],
+    Blocked = cells_option(Grid, Cols, Rows, blocked, maps:get(blocked, Opts, [])),
+    Clear = cells_option(Grid, Cols, Rows, see_through, maps:get(see_through, Opts, [])),
     Costs = cost_list(maps:get(costs, Opts, [])),
     [
         error({bad_option, {costs, Cost}})
      || Cost = {Cell, Value} <- Costs, not (inside(Grid, Cell) andalso is_cost(Value))
     ],
-    write(Grid, [{Cell, ?BLOCKED} || Cell <- Blocked] ++ [{Cell, float(Value)} || {Cell, Value} <- Costs]).
+    write(
+        Grid,
+        [{Cell, ?BLOCKED} || Cell <- Blocked] ++
+            [{Cell, ?SEE_THROUGH} || Cell <- Clear] ++
+            [{Cell, float(Value)} || {Cell, Value} <- Costs]
+    ).
 
 size_option({Cols, Rows}) when is_integer(Cols), Cols > 0, is_integer(Rows), Rows > 0 -> {Cols, Rows};
 size_option(Size) -> error({bad_option, {size, Size}}).
 
-%% The blocked cells: a list, or the cells whose center a function
-%% tells is blocked. Thus a shape that is not made of cells (a circle, a
-%% picture) becomes a grid one time, and not at each step of a boid.
-blocked_option(_Grid, _Cols, _Rows, Blocked) when is_list(Blocked) ->
-    Blocked;
-blocked_option(Grid, Cols, Rows, Blocked) when is_function(Blocked, 1) ->
+%% The cells of the option Key (blocked or see_through): a list, or the
+%% cells whose center a function tells is blocked. Thus a shape that is
+%% not made of cells (a circle, a picture) becomes a grid one time, and
+%% not at each step of a boid.
+cells_option(Grid, _Cols, _Rows, Key, Cells) when is_list(Cells) ->
+    [error({bad_option, {Key, Cell}}) || Cell <- Cells, not inside(Grid, Cell)],
+    Cells;
+cells_option(Grid, Cols, Rows, _Key, Blocked) when is_function(Blocked, 1) ->
     [
         {I, J}
      || J <- lists:seq(0, Rows - 1), I <- lists:seq(0, Cols - 1), Blocked(center(Grid, {I, J})) =:= true
     ];
-blocked_option(_Grid, _Cols, _Rows, Blocked) ->
-    error({bad_option, {blocked, Blocked}}).
+cells_option(_Grid, _Cols, _Rows, Key, Cells) ->
+    error({bad_option, {Key, Cells}}).
 
 cost_list(Costs) when is_map(Costs) -> maps:to_list(Costs);
 cost_list(Costs) when is_list(Costs) ->
@@ -216,7 +272,9 @@ cost_list(Costs) ->
 Make a grid from rows of text: a string or a binary for each row, all
 of the same length. The first row is the row `J = 0`.
 
-- `#` is a blocked cell.
+- `#` is a blocked cell: a wall.
+- `~` is a blocked cell that does not hide: water, a window (see "The
+  cells that do not hide").
 - `.` and a space are an open cell with the cost 1.
 - A digit from `1` to `9` is an open cell with that cost.
 
@@ -238,6 +296,7 @@ row(Row) when is_list(Row) -> Row;
 row(Row) -> error({bad_option, {rows, Row}}).
 
 char($#) -> ?BLOCKED;
+char($~) -> ?SEE_THROUGH;
 char($.) -> 1.0;
 char($\s) -> 1.0;
 char(Digit) when Digit >= $1, Digit =< $9 -> float(Digit - $0);
@@ -341,35 +400,18 @@ center(#boids_hex{layout = Layout}, Cell) ->
 
 -doc "The cost of a cell: a number, or `infinity` for a blocked cell and a cell outside the grid.".
 -spec cost(grid(), cell()) -> float() | infinity.
-cost(Grid = #boids_grid{cols = Cols, cells = Cells}, Cell = {I, J}) ->
-    case inside(Grid, Cell) of
-        true ->
-            Offset = (J * Cols + I) * 8,
-            <<_:Offset/binary, Cost:64/float, _/binary>> = Cells,
-            case Cost < 0 of
-                true -> infinity;
-                false -> Cost
-            end;
-        false ->
-            infinity
-    end;
-cost(Grid = #boids_hex{cols = Cols, cells = Cells}, Cell = {I, J}) ->
-    case inside(Grid, Cell) of
-        true ->
-            Offset = (J * Cols + I) * 8,
-            <<_:Offset/binary, Cost:64/float, _/binary>> = Cells,
-            case Cost < 0 of
-                true -> infinity;
-                false -> Cost
-            end;
-        false ->
-            infinity
+cost(Grid, Cell) ->
+    case inside(Grid, Cell) andalso value(Grid, Cell) of
+        false -> infinity;
+        Cost when Cost < 0 -> infinity;
+        Cost -> Cost
     end.
 
 -doc """
 The costs of all the cells, row after row: a binary with a float of 64
-bits for each cell. A blocked cell has the value -1.0. A function that
-reads all the grid (`boids_field:new/2`) uses it.
+bits for each cell. A blocked cell has a value less than 0: -1.0 for a
+wall, and -2.0 for a see-through cell. A function that reads all the
+grid (`boids_field:new/2`) uses it.
 """.
 -spec costs(grid()) -> binary().
 costs(#boids_grid{cells = Cells}) -> Cells;
@@ -384,19 +426,43 @@ blocked(Grid, Cell) -> cost(Grid, Cell) =:= infinity.
 walkable(Grid, Pos) -> not blocked(Grid, cell(Grid, Pos)).
 
 -doc """
-Change cells: each one gets the cost `Cost` (a number more than 0), or
-is blocked (`blocked`). The result is a new grid. A cell outside the
-grid, or a bad cost, gives the error `badarg`.
+True for a cell that hides what is behind it: a wall, and a cell
+outside the grid. False for an open cell and for a see-through cell
+(see "The cells that do not hide").
+""".
+-spec hides(grid(), cell()) -> boolean().
+hides(Grid, Cell) ->
+    case inside(Grid, Cell) of
+        true -> value(Grid, Cell) =:= ?BLOCKED;
+        false -> true
+    end.
+
+%% The value of a cell of the grid in the binary of the cells.
+value(#boids_grid{cols = Cols, cells = Cells}, {I, J}) ->
+    Offset = (J * Cols + I) * 8,
+    <<_:Offset/binary, Value:64/float, _/binary>> = Cells,
+    Value;
+value(#boids_hex{cols = Cols, cells = Cells}, {I, J}) ->
+    Offset = (J * Cols + I) * 8,
+    <<_:Offset/binary, Value:64/float, _/binary>> = Cells,
+    Value.
+
+-doc """
+Change cells: each one gets the cost `Cost` (a number more than 0), is
+a wall (`blocked`), or is a blocked cell that does not hide
+(`see_through`). The result is a new grid. A cell outside the grid, or
+a bad cost, gives the error `badarg`.
 
 The time is that of a copy of the binary of the cells (8 bytes for
 each cell) and of the cells that change: a door of 80 cells in a grid
 of 250 x 3,300 cells takes about 1 millisecond.
 """.
--spec set_cost(grid(), [cell()], number() | blocked) -> grid().
+-spec set_cost(grid(), [cell()], number() | blocked | see_through) -> grid().
 set_cost(Grid, Cells, Cost) ->
-    Good = (Cost =:= blocked orelse is_cost(Cost)) andalso is_list(Cells),
+    Good = (Cost =:= blocked orelse Cost =:= see_through orelse is_cost(Cost)) andalso is_list(Cells),
     case Good andalso lists:all(fun(Cell) -> inside(Grid, Cell) end, Cells) of
         true when Cost =:= blocked -> write(Grid, [{Cell, ?BLOCKED} || Cell <- Cells]);
+        true when Cost =:= see_through -> write(Grid, [{Cell, ?SEE_THROUGH} || Cell <- Cells]);
         true -> write(Grid, [{Cell, float(Cost)} || Cell <- Cells]);
         false -> error(badarg)
     end.
@@ -522,8 +588,29 @@ hit(Grid, From, To, Box) ->
         Other -> Other
     end.
 
+-doc #{equiv => clear(Grid, From, To, none)}.
+-spec clear(grid(), vec(), vec()) -> boolean().
+clear(Grid, From, To) ->
+    clear(Grid, From, To, none).
+
+-doc """
+True when the line from `From` to `To` touches no cell that hides
+(`hides/2`): no wall, and no cell outside the grid. A see-through cell
+does not stop the line (see "The cells that do not hide"). A line that
+starts or ends in a wall is not clear, and the line does not go between
+two walls that touch at a corner. With `Box`, the sides of the box
+continue at the opposite sides, as with `wrap`.
+
+This is the sight of a boid with the option `walkable`: the time is
+that of `hit/4`.
+""".
+-spec clear(grid(), vec(), vec(), none | {vec(), vec()}) -> boolean().
+clear(Grid, From, To, Box) ->
+    trace(Grid, From, To, {sight, Box}) =:= none.
+
 %% As hit/4, with the blocked cells of the contact: none, inside, or
-%% {At, Normal, Blocked}.
+%% {At, Normal, Blocked}. With {sight, Box}, only the walls stop the
+%% line (clear/4).
 trace(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, To = {X1, Y1}, Box) ->
     Gx = (X0 - Ox) / Side,
     Gy = (Y0 - Oy) / Side,
@@ -633,22 +720,29 @@ touch(Grid = #boids_hex{layout = Layout}, Box, Line, Hex, T, Blocked) ->
         [Cell || {_Edge, Cell} <- Blocked]
     }.
 
-%% True for a blocked cell. With a box, a cell outside the grid is the
-%% cell at its place in the box. A grid of hexagons repeats only in a
-%% box of its period: there, a cell outside the grid is the cell at its
-%% place in the grid, and in another box it is blocked.
-look(Grid, Cell, none) ->
-    blocked(Grid, Cell);
-look(Grid = #boids_grid{}, Cell, {Min, Max}) ->
+%% True for a blocked cell. With {sight, Box}, true only for a cell
+%% that hides (hides/2).
+look(Grid, Cell, {sight, Box}) ->
+    hides(Grid, place(Grid, Cell, Box));
+look(Grid, Cell, Box) ->
+    blocked(Grid, place(Grid, Cell, Box)).
+
+%% The cell of the grid at the place of a cell. With a box, a cell
+%% outside the grid is the cell at its place in the box. A grid of
+%% hexagons repeats only in a box of its period: there, a cell outside
+%% the grid is the cell at its place in the grid, and in another box it
+%% stays outside the grid, where all is blocked.
+place(_Grid, Cell, none) ->
+    Cell;
+place(Grid = #boids_grid{}, Cell, {Min, Max}) ->
     case inside(Grid, Cell) of
-        true -> blocked(Grid, Cell);
-        false -> blocked(Grid, cell(Grid, boids_vec:wrap(center(Grid, Cell), Min, Max)))
+        true -> Cell;
+        false -> cell(Grid, boids_vec:wrap(center(Grid, Cell), Min, Max))
     end;
-look(Grid = #boids_hex{cols = Cols, rows = Rows, period = Period}, Cell = {I, J}, Box) ->
-    case inside(Grid, Cell) of
-        true -> blocked(Grid, Cell);
-        false when Period =/= none -> not repeats(Period, Box) orelse blocked(Grid, {mod(I, Cols), mod(J, Rows)});
-        false -> true
+place(Grid = #boids_hex{cols = Cols, rows = Rows, period = Period}, Cell = {I, J}, Box) ->
+    case inside(Grid, Cell) orelse Period =:= none orelse not repeats(Period, Box) of
+        true -> Cell;
+        false -> {mod(I, Cols), mod(J, Rows)}
     end.
 
 %% True when a box has the size of the period, to the precision of

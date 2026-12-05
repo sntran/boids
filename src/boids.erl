@@ -1397,10 +1397,16 @@ of the world applies to `Dt`.
 plan(Space, Boid, Dt) ->
     plan(Space, Boid, sense(Space, Boid), Dt).
 
--doc "The neighbors that a boid sees now in its world, the nearest first.".
+-doc """
+The neighbors that a boid sees now in its world, the nearest first. The
+walls of the grid of the boid (`walkable`) hide the boids behind them.
+""".
 -spec sense(boids_space:space(), boids_boid:boid()) -> [boids_space:neighbor()].
-sense(Space, Boid = #{pos := Pos, perception := Perception}) ->
-    boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception)).
+sense(Space = #{bounds := Bounds, wrap := Wrap}, Boid = #{pos := Pos, perception := Perception}) ->
+    %% The process dictionary keeps the grid between two steps, as for
+    %% plan/4.
+    #{grids := Grids} = boids_space:named(Space, boids_boid:named(Boid)),
+    boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception), #{grids => Grids, bounds => Bounds, wrap => Wrap}).
 
 -doc """
 As `plan/3`, with the neighbors of `sense/2`: for a process that looks

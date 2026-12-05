@@ -1,9 +1,9 @@
 # The walls of a world
 
 A grid tells where a boid can walk. This page tells how a world keeps
-its grids, how a grid limits a boid with no force, how a door opens,
-and how the cells of a grid are hexagons. The ways around the walls are
-on [The fields of directions](fields.md).
+its grids, how a grid limits a boid with no force, how a wall hides
+boids, how a door opens, and how the cells of a grid are hexagons. The
+ways around the walls are on [The fields of directions](fields.md).
 
 The rules give forces, and the forces add: no rule can stop a boid at a
 wall. A grid tells where a boid can walk, and the option `walkable` of a
@@ -49,6 +49,8 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
   that comes later gets the grids, and after a split of the network the
   last change of a grid wins on all the nodes (see
   [A world on several nodes](nodes.md)).
+- **A wall hides the boids behind it** from a boid with that grid (see
+  [The sight](#the-sight)).
 - **The rule `walls`** moves a boid away from a wall before it touches
   it. With it, the movement is smooth, and the limit acts only a
   little. The force does not change with the thickness of a wall.
@@ -65,6 +67,122 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
 a narrow bridge: `mix run examples/bridge.exs walkable 1`. With
 `separation` and no limit, 21 % of the steps of the boids end in the
 water (the mean of 10 runs). With the option `walkable`, none does.
+
+## The sight
+
+A wall that stops a boid also stops its sight. A boid with `walkable =>
+{named, Name}` does not see a boid behind a wall of that grid: the line
+between the two boids goes through no wall, or the boid does not see
+the other. A door that is open for the boid is open for its sight too.
+Water and a window stop a boid, but not its sight (see [Water and
+windows](#water-and-windows)).
+
+```erlang
+%% Two rooms: the wall of the column 5, with a door in the cell {5, 2}.
+Land = boids_grid:from_rows([
+    ".....#....",
+    ".....#....",
+    "..........",
+    ".....#....",
+    ".....#...."
+], #{cell_size => 10.0}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {100, 50}}}),
+ok = boids:set_grid(World, land, Land),
+%% The guard does not see the thief through the wall. Through the door,
+%% it sees the cat.
+{ok, _Thief} = boids:add(World, #{id => thief, pos => {75, 45}}),
+{ok, _Cat} = boids:add(World, #{id => cat, pos => {75, 25}}),
+{ok, _Guard} = boids:add(World, #{id => guard, pos => {25, 25}, perception => 60, walkable => {named, land}}).
+```
+
+- **What the boid does not see, its rules do not see.** The rules,
+  `handle_sense/2` and `handle_decide/2` get only the neighbors that the
+  boid sees. `separation`, `cohesion` and `alignment` do not act through
+  a wall, and `flee`, `seek` and `pursue` with the target `{group,
+  Group}` do not find a boid behind a wall. A target `{boid, Id}` comes
+  from the world, not from the sight: a boid finds its leader behind a
+  wall.
+- **Only the walls of the grid of the boid.** A boid with `walkable =>
+  all` sees through all the walls: a bird over the town sees the people
+  in the houses. A wall of the grid of another kind does not hide a boid
+  either.
+- **Obstacles do not hide boids.** An obstacle does not stop a boid:
+  only the rule `avoid` steers around it.
+- A boid in a blocked cell (a door closed on it) looks from the nearest
+  walkable place, where it goes at the start of its movement. With
+  `wrap`, the line goes to the nearest position of the other boid, also
+  across a side of the box. `max_neighbors` counts only the boids that
+  the boid sees. The edges of hexagons hide boids as the walls of
+  squares.
+- `gen_boid`, `boids:step/2` and `boids:sense/2` (a process of
+  `boids:join/2`) obey the walls. `boids_boid:perceive/3` takes the
+  grid in its argument `Seen`, and `boids_boid:perceive/2` has no grid.
+- **The cost** is one line through the grid (`boids_grid:clear/4`) for
+  each neighbor in the angle of the boid.
+
+### Water and windows
+
+In most games, a cell has two properties: a boid can walk on it or
+not, and a boid can see through it or not. A wall stops the two. Water,
+a pit, a low wall, a fence and a window stop the walk, but not the
+sight. In a grid, these are see-through cells: `~` in
+`boids_grid:from_rows/2`, the option `see_through` of
+`boids_grid:new/1`, and `boids_grid:set_cost(Grid, Cells,
+see_through)`.
+
+```erlang
+%% A river (~) with a rock (#) in it.
+River = boids_grid:from_rows([
+    "....~....",
+    "....#...."
+], #{cell_size => 10.0}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {90, 20}}}),
+ok = boids:set_grid(World, land, River),
+%% The fisher sees the deer across the water, but not the fox behind
+%% the rock. The fisher cannot walk on the water.
+{ok, _Deer} = boids:add(World, #{id => deer, pos => {75, 5}}),
+{ok, _Fox} = boids:add(World, #{id => fox, pos => {75, 15}}),
+{ok, _Fisher} = boids:add(World, #{id => fisher, pos => {15, 5}, perception => 70, walkable => {named, land}}).
+```
+
+- **For the walk, a see-through cell is a wall:** `walkable`, the rule
+  `walls`, the fields of directions (`boids_field`) and the ways go
+  around it.
+- **For the sight, it is open:** `boids_grid:hides/2` is false for it,
+  and `boids_grid:clear/4` is true for a line across it.
+- **A cell that a boid can walk on, but that hides** (a bush, smoke, a
+  curtain) is for a later version. For now, give a boid another sight
+  with `handle_sense/2` and a second grid.
+
+Libraries of games keep the two properties apart too: a map of libtcod
+has the flags `transparent` and `walkable` for each cell, and a tile of
+Godot has a layer for the physics, a layer for the ways and a layer for
+the light. Some games give a third property: a cell can stop the light
+and not a boid, or the bullets and not the sight.
+
+### A wall has no height
+
+A wall stops all the sight, from the ground up, and a see-through cell
+stops none of it. A bird that flies over a wall is in a wall of the grid
+of the boid that looks, so it is behind the wall. Real walls are not all
+the same:
+
+- **A low wall.** A see-through cell is a low wall that all the boids
+  see over, from all the places. In a real place, a taller boid sees
+  over more walls, a boid sees over a low wall from near it but not
+  from far, and a boid that hides behind a low wall is out of the sight
+  of a short boid.
+- **A gap at the floor.** A wall or a door with a gap under it stops the
+  sight of a boid, but light and shadow go through the gap: a boid in a
+  dark room sees the light of a lamp in the next room under the door.
+
+The library has none of these now. A later version can give a height to
+each wall (a value of the cell for the sight, as the cost of the cell
+for the ways), a height to the eye of a boid, and a gap at the floor for
+light. Until then, a game can give a boid another sight with
+`handle_sense/2`: it can add a boid behind a low wall to the neighbors,
+for example with a second grid of the tall walls and
+`boids_grid:clear/3`.
 
 ## A grid of hexagons
 

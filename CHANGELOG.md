@@ -37,7 +37,13 @@ loads as before.
   boid that goes into a blocked cell slides along the edge, and stops
   only in a corner. A door is a new grid for the same name, and a boid
   in a cell that became blocked goes to the nearest walkable place at
-  its next step. `boids:plan/3` and `boids:advance/3` obey the limit,
+  its next step. A wall also stops the sight: a boid with a grid does
+  not see a boid behind a wall of that grid, and its rules do not act
+  through a wall (`boids_boid:perceive/3`). A see-through cell (water,
+  a window: `~` in `boids_grid:from_rows/2`, the option `see_through`
+  of `boids_grid:new/1`) stops the walk, but not the sight
+  (`boids_grid:hides/2`, `boids_grid:clear/4`). A wall has no height
+  yet. `boids:plan/3` and `boids:advance/3` obey the limit,
   and `boids:populate/3` puts boids only in walkable places. The rule
   `walls` moves a boid away from a wall before it touches it. In a
   world on several nodes, a grid is on all the nodes, as the other
