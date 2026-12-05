@@ -2093,8 +2093,8 @@ keys.
 A visitor can fork a game into the playground: the core of the game as
 a script in Erlang or in Elixir, which the visitor reads, changes and
 runs. The button Fork is on the page of each game with a fork, and on
-its card in `/examples`. Hedge Run, Swoop Wing and Night Fold have a
-fork. The model is the restricted shell of
+its card in `/examples`. Hedge Run, Swoop Wing, Night Fold and Hill Fort
+have a fork. The model is the restricted shell of
 [BEAM.com](https://github.com/sntran/BEAM.com)
 (`examples/worker/src/worker_shell.erl`): `erl_eval` evaluates the code,
 and an allowlist checks each call.
@@ -2112,30 +2112,41 @@ and an allowlist checks each call.
   | `box`, `wrap`, `ground` | The world: `{Width, Height}` (each from 40 to 400), `true` for a world that wraps, and the ground of the page |
   | `kinds` | How the page draws the boids: `#{name, shape, color, size}`. The page draws a boid with the kind of `kind` in its data, else with the kind of the name of its group |
   | `boids` | The boids at the start: the options of `boids_boid`, with rules that can be funs, and `kind`, `decide` (`fun(Seen, Boid) -> Boid`, before the forces) and `act` (`fun(Boid) -> Boid`, after the movement) |
-  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`), the fields (`boids_field`), the obstacles and the relations of the world |
+  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`, of squares or of hexagons), the fields (`boids_field`), the obstacles and the relations of the world |
+  | `draw` | `#{Grid => Color}`: the color of the blocked cells of a grid on the page (default `leaf`), or `none` for a grid that the page does not draw |
   | `paths`, `zones`, `keys` | For the page: lines, zones, and the labels of the actions A and B |
   | `game`, `step` | The state of the game, and a fun (or a list of small funs) `fun(Tick, Game) -> Game` for each step of the game: the score, the waves, a win and a loss |
+  | `sense` | The gestures and the motion that the fork uses: see [Gestures and motion in a fork](#gestures-and-motion-in-a-fork) |
 
-  `Tick` has the world, the seconds, the keys that are down (`up`,
-  `down`, `left`, `right`, `a`, `b`) and the pointer. The boids see the
-  game, the keys and the pointer in `Seen`. The page shows the keys
-  `readings`, `message`, `marks` and `zones` of the game.
+  `Tick` is `#{world, dt, time, keys, pointer, sense, events}`: the
+  world, the seconds of the step and from the start, the keys that are
+  down (`up`, `down`, `left`, `right`, `a`, `b`), the pointer, and the
+  values and the events of the gestures and the motion. The boids see
+  the game, the keys, the pointer and the values of `sense` in `Seen`.
+  The page shows the keys `readings`, `message`, `marks` and `zones` of
+  the game.
 - **The player still plays a fork:** a boid of the script reads the keys
   in a rule or in `decide` (the mouse of Hedge Run, the dog of Night
   Fold, the ship of Swoop Wing). The keys come from the keyboard, from
   the keys on the field of a phone, from a controller (`gamepad.js`),
-  and the pointer from the mouse or a finger on the field. The motion
-  layer (`sense.js`) is not in this branch.
+  and the pointer from the mouse or a finger on the field. A fork with
+  the key `sense` also gets the motion of the phone and the gestures of
+  `sense.js`.
 - **The page** sends `{"scene": {"code": TEXT, "language": "erlang"}}`
   to the socket of the playground, and `{"stop": true}`. The server
   evaluates the code, checks the spec, and starts the world of the fork
   ([`fork.ex`](lib/boids_examples/fork.ex)). A fork gives the page data
   only, and no HTML and no script: the page draws the boids with the
   shapes of `scene.js` and of [`shapes.js`](priv/assets/shapes.js) (the
-  shapes of Hedge Run and Swoop Wing, which their pages use too), the
-  grids of squares, the paths and the marks, and puts each text in the
-  page as text. An error has its line: the page shows "Line 12: ...",
-  with a button that selects that line of the code.
+  shapes of Hedge Run, Swoop Wing and Hill Fort, which their pages use
+  too), the grids, the paths and the marks, and puts each text in the
+  page as text. A grid of squares or of hexagons (pointy or flat) shows
+  its blocked cells, and a shade for each cell with a cost of 2 or more.
+  When a step of the game changes a grid of the world
+  (`boids:set_grid/3`), the next moment gives the new grids to the page
+  (`h.grids`). On a phone in portrait, the world of a fork turns as the
+  world of a game does. An error has its line: the page shows "Line 12:
+  ...", with a button that selects that line of the code.
 - **The processes of a fork:** the world, a boid process for each boid
   ([`fork/boid.ex`](lib/boids_examples/fork/boid.ex)), the game
   ([`fork/director.ex`](lib/boids_examples/fork/director.ex)), and the
@@ -2281,15 +2292,15 @@ of a link of another person, and the budgets keep the page alive.
 A fork can: make a world with its grids, fields, obstacles and
 relations; start boids whose rules, decisions and acts are funs; read
 the world and change it (fields, grids, relations, the boids, the time)
-in its steps; start boids in its steps (`boids:add/2`); read the keys
-and the pointer; give the page readings, a message, marks and zones.
+in its steps; start boids in its steps (`boids:add/2`); read the keys,
+the pointer, and the gestures and the motion of a phone; give the page
+readings, a message, marks, zones and grids.
 
 A fork cannot: define a module, load or compile code, read or write a
 file, use the network, send a message or start a process, read or
 change another world, make an atom from a text, make a struct, use the
 process dictionary, give the page HTML or a script, or run on the site
-on Workers. A grid of hexagons runs, but the page draws only a grid of
-squares.
+on Workers.
 
 The limits that stay:
 
@@ -2305,6 +2316,140 @@ The limits that stay:
   the restricted shell of BEAM.com: this is why a fork runs only in the
   VM of its visitor.
 
+### Gestures and motion in a fork
+
+A fork with the key `sense` gets the inputs of
+[`sense.js`](priv/assets/sense.js) (see [Gestures and motion](#gestures-and-motion)):
+the tilt, the heading, the aim, a shake and face down of a phone, and the
+gestures on the field (a tap with a count of fingers, a hold, a press, a
+drag, a flick, a pinch, a twist, the spin, a pull, and two sticks). Each
+input also has a way with the mouse and the keys of a computer.
+
+- **The key `sense`** is data only, as the options of `sense.js`. The
+  playground makes the functions of the layer.
+
+  ```erlang
+  sense => #{use => #{tilt => <<"steer the ship">>, tap => [<<"drop a seed">>, <<"drop 3 seeds">>]},
+             motion => false,
+             spin => #{center => {80, 45}},
+             sticks => #{from => ship},
+             codes => #{shake => [<<"KeyB">>]}}
+  ```
+
+  `use` has the inputs of the fork and what each one does: a text, two
+  texts for `tap` (one finger and two fingers) and for `sticks` (the
+  left stick and the right stick), or `false` for an input with events
+  and no line in the help of the controls (or `use` is a list of the
+  names). `motion => false`: the fork uses no motion of the phone. The
+  center of `spin` and the point `from` of the sticks are a point
+  `{X, Y}`, or the name of a kind (the first boid of that kind).
+  `codes` gives other keys of the keyboard to an input (the codes of
+  `KeyboardEvent.code`).
+- **The page** loads `sense.js` for a fork with `sense`, shows the help
+  of the controls, and sends the values and the events of the inputs of
+  the fork: at most one message for each moment, only when a value
+  changed or an event came. A point is a point of the world, also when
+  the world turns on a phone in portrait.
+
+  ```json
+  {"sense": {"tilt": [0.5, -0.2, "motion"], "device": "phone", "motion": "on"},
+   "events": [{"kind": "tap", "count": 1, "point": [40.5, 22.0], "side": "left"}]}
+  ```
+
+  A page has one layer of `sense.js`, for one sense. When the visitor
+  runs a fork with another sense (or with none) after a fork with
+  `sense`, the page loads again with the code (in the storage of the
+  session), and runs it.
+- **The server does not trust the data of the page**
+  ([`fork/sense.ex`](lib/boids_examples/fork/sense.ex)). It keeps only
+  the inputs of the fork, numbers that are finite (JSON has no other
+  numbers) and in their ranges (it clamps a number out of its range),
+  points in the box of the world (clamped), and the texts of a fixed
+  list (no other text becomes an atom). A value with a bad part does not
+  change. An event with a bad field, or of an input that the fork does
+  not use, goes away. A message has 16 events at most, and the table of
+  the fork keeps the last 64 events for the step of the game.
+- **What the fork gets:** `Tick` has `sense` (the values) and `events`
+  (the events since the last step of the game, oldest first: each event
+  comes in one tick only). `Seen` of a boid has `sense` (the values
+  only). Each fork with `sense` gets the values `device` and `motion`,
+  and the events `motion` and `calibrate`.
+
+  | Value | What |
+  |---|---|
+  | `tilt` | `#{x => X, y => Y, from => From}`: X and Y from -1 to 1, From `motion`, `mouse`, `keys` or `stick` |
+  | `heading`, `spin` | An angle in radians |
+  | `aim` | A point `{X, Y}` of the world |
+  | `face` | `up` or `down` |
+  | `sticks` | `#{left => #{x, y, down}, right => #{x, y, down}}`: each vector has the length 1 or less |
+  | `device` | `phone` or `computer` |
+  | `motion` | `wait`, `ask`, `on`, `denied`, `none` or `off` |
+
+  An event is a map with its `kind` and its fields, for example
+  `#{kind => tap, count => 2, point => {40.5, 22.0}, side => left}` or
+  `#{kind => flick, velocity => {VX, VY}, speed => S, point => P}`.
+  `BoidsExamples.Fork.Sense.fields/0` gives the fields of each kind. A
+  point that the page does not have is `undefined`.
+
+An example: tilt the phone (or press the arrows, or move the mouse on
+the field) to steer the ship, and tap the field to drop a seed.
+
+```erlang
+%% A small fork with the gestures and the motion: tilt the phone (or
+%% press the arrows, or move the mouse on the field) to steer the ship,
+%% and tap the field to drop a seed.
+Tilt = fun(#{vel := V}, _Near, #{sense := #{tilt := #{x := X, y := Y}}, dt := Dt}) ->
+               boids_vec:scale(boids_vec:sub({X * 30.0, Y * 30.0}, V), 1 / max(Dt, 0.02))
+       end,
+Drop = fun(#{world := W, events := Events}, G = #{seeds := N}) ->
+               Taps = [P || #{kind := tap, point := P} <- Events, P =/= undefined],
+               [boids:add(W, #{group => seeds, pos => P, max_speed => 0.0}) || P <- Taps],
+               G#{seeds := N + length(Taps), readings => [{<<"Seeds">>, N + length(Taps)}]}
+       end,
+#{box => {160, 90}, ground => grass,
+  kinds => [#{name => ship, shape => dart, color => warm, size => 3.0},
+            #{name => seeds, shape => leaf, color => leaf, size => 1.5}],
+  sense => #{use => #{tilt => <<"steer the ship">>, tap => <<"drop a seed">>}},
+  boids => [#{id => ship, group => ship, pos => {80.0, 45.0}, max_speed => 30.0, max_force => 600,
+              rules => [{Tilt, 1.0}]}],
+  game => #{seeds => 0},
+  step => Drop}.
+```
+
+The same fork in Elixir:
+
+```elixir
+# A small fork with the gestures and the motion: tilt the phone (or
+# press the arrows, or move the mouse on the field) to steer the ship,
+# and tap the field to drop a seed.
+tilt = fn %{vel: v}, _near, %{sense: %{tilt: %{x: x, y: y}}, dt: dt} ->
+  :boids_vec.scale(:boids_vec.sub({x * 30.0, y * 30.0}, v), 1 / max(dt, 0.02))
+end
+
+drop = fn %{world: w, events: events}, %{seeds: n} = g ->
+  taps = for %{kind: :tap, point: p} <- events, p != :undefined, do: p
+  for p <- taps, do: :boids.add(w, %{group: :seeds, pos: p, max_speed: 0.0})
+  %{g | seeds: n + length(taps)} |> Map.put(:readings, [{"Seeds", n + length(taps)}])
+end
+
+%{
+  box: {160, 90},
+  ground: :grass,
+  kinds: [
+    %{name: :ship, shape: :dart, color: :warm, size: 3.0},
+    %{name: :seeds, shape: :leaf, color: :leaf, size: 1.5}
+  ],
+  sense: %{use: %{tilt: "steer the ship", tap: "drop a seed"}},
+  boids: [%{id: :ship, group: :ship, pos: {80.0, 45.0}, max_speed: 30.0, max_force: 600, rules: [{tilt, 1.0}]}],
+  game: %{seeds: 0},
+  step: drop
+}
+```
+
+`test/fork_test.exs` checks a fork with `sense` in the two languages:
+the values in `Tick` and in `Seen`, the events in one tick only, and
+each kind of bad message of a page.
+
 ### Add the fork of a game
 
 1. Write `fork.erl` in the folder of the game: the expressions of a
@@ -2313,7 +2458,8 @@ The limits that stay:
    decisions as funs, and a small step fun for each part of its logic.
    Use the keys and the shapes of the game: a shape that the page of
    the game draws goes into `priv/assets/shapes.js`, and the page of the
-   game takes it from there.
+   game takes it from there. A game that uses `sense.js` gives the same
+   inputs in the key `sense`.
 2. Write `fork.exs`: the same script in Elixir. `mix format` formats it.
 3. Compile: `use BoidsExamples.Game` finds the two files. The button
    Fork shows on the page of the game and on its card, and the
@@ -2346,6 +2492,13 @@ and the game of Hedge Run:
 - A step of the game of Swoop Wing (11 boids, each step reads all the
   boids several times) takes about 180,000 reductions, and of Night Fold
   (15 boids) 39,000 to 43,000. The budget is 2,000,000.
+- Hill Fort, with 2 squads (7 boids): a step of the game takes about
+  108,000 reductions in Erlang and 144,000 in Elixir (about 180,000 when
+  a squad comes or a wall breaks, and the fields are made again). A tank
+  of the enemy is the busiest boid: 24,000 reductions for a step in
+  Erlang, 28,000 in Elixir. A tank thinks (its mode and the point of its
+  turret: the sight lines to your tank, to its leader and to the keep)
+  at one step of 3 only: at each step, it took 68,000.
 - An edit of a weight changes the boids: the warden of Hedge Run, with
   `follow` 4.0, walks 12 to 13 units on its loop in 1.5 seconds; with
   `follow` 0.0, it does not move (`test/fork_test.exs` checks it in the
