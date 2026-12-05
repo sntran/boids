@@ -215,10 +215,10 @@ End = fun(#{keys := Keys, pointer := Pointer}, G = #{number := N, phase := Phase
                             {done, {_, Result}} -> Text([Result, <<" Press B to play this level again.">>])
                         end,
               Zones = [case Wall of
-                           right -> {Wide - 2.5, A, Wide, B, cool};
-                           left -> {0, A, 2.5, B, cool};
-                           top -> {A, High - 2.5, B, High, cool};
-                           bottom -> {A, 0, B, 2.5, cool}
+                           right -> {Wide - 6, A, Wide, B, cool, <<"Exit">>};
+                           left -> {0, A, 6, B, cool, <<"Exit">>};
+                           top -> {A, High - 6, B, High, cool, <<"Exit">>};
+                           bottom -> {A, 0, B, 6, cool, <<"Exit">>}
                        end || {Wall, A, B, _, _} <- Doors]
                   ++ [{X - Sign, Y - Sign, X + Sign, Y + Sign, warm, maps:get(Arrow, Labels)} || {X, Y, Arrow} <- Signs1],
               G#{last := Keys, message => Message, zones => Zones,

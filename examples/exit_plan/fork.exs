@@ -338,10 +338,10 @@ end
 labels = %{left: "←", right: "→", up: "↑", down: "↓"}
 
 door_zone = fn
-  :right, a, b -> {wide - 2.5, a, wide, b, :cool}
-  :left, a, b -> {0, a, 2.5, b, :cool}
-  :top, a, b -> {a, high - 2.5, b, high, :cool}
-  :bottom, a, b -> {a, 0, b, 2.5, :cool}
+  :right, a, b -> {wide - 6, a, wide, b, :cool, "Exit"}
+  :left, a, b -> {0, a, 6, b, :cool, "Exit"}
+  :top, a, b -> {a, high - 6, b, high, :cool, "Exit"}
+  :bottom, a, b -> {a, 0, b, 6, :cool, "Exit"}
 end
 
 finish = fn %{keys: keys, pointer: pointer}, %{number: n, phase: phase, pillars: pillars, signs: signs} = game ->

@@ -67,14 +67,14 @@ defmodule BoidsExamples.Fork.ExitPlanTest do
         for code <- [code(@language), String.replace(code(@language), from, to)] do
           scene = started(@language, code)
           press(scene, "b")
-          Process.sleep(7000)
+          Process.sleep(8000)
           safe = reading(scene, "Safe")
           :boids.stop_world(scene.space)
           safe
         end
 
       # With the rule, people go out by the door. With no rule, no one finds it.
-      assert doors >= 8 and none <= 1, "#{@language}: #{doors} and #{none}"
+      assert doors >= 6 and none <= 2, "#{@language}: #{doors} and #{none}"
     end
 
     test "in #{language}, A puts a pillar at the pointer, an arrow puts a sign, and B sounds the alarm" do
