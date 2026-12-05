@@ -301,7 +301,7 @@ defmodule BoidsExamples.Games.BloomGuardTest do
   # direction, and dive at a far point, in worlds of their own: with all
   # the rules of a dive, and with one rule less. The measurement is the
   # mean of 10 moments after 1.5 seconds, for 3 worlds of each kind.
-  defp drift(name, rules, measure) do
+  defp fly(name, rules, measure) do
     worlds =
       for _ <- 1..3 do
         world = world()
@@ -333,12 +333,12 @@ defmodule BoidsExamples.Games.BloomGuardTest do
     assert Enum.map(all, &elem(&1, 0)) == [:seek, :cohesion, :separation]
     less = fn name -> Enum.reject(all, &(elem(&1, 0) == name)) end
     positions = fn rows -> Enum.map(rows, & &1.pos) end
-    {_, with} = drift(:all, all, fn rows, _ -> spread(positions.(rows)) end)
-    {_, without} = drift(:loose, less.(:cohesion), fn rows, _ -> spread(positions.(rows)) end)
+    {_, with} = fly(:all, all, fn rows, _ -> spread(positions.(rows)) end)
+    {_, without} = fly(:loose, less.(:cohesion), fn rows, _ -> spread(positions.(rows)) end)
     # About 2.8 with cohesion, and 5.4 without.
     assert with < without - 1.5, "spread #{with} with cohesion, #{without} without"
-    {_, apart} = drift(:all, all, fn rows, _ -> closest(positions.(rows)) end)
-    {_, touch} = drift(:touch, less.(:separation), fn rows, _ -> closest(positions.(rows)) end)
+    {_, apart} = fly(:all, all, fn rows, _ -> closest(positions.(rows)) end)
+    {_, touch} = fly(:touch, less.(:separation), fn rows, _ -> closest(positions.(rows)) end)
     assert apart > touch + 0.6 and apart > 1.2, "the nearest two at #{apart} with separation, #{touch} without"
   end
 
