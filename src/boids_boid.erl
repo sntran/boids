@@ -476,6 +476,11 @@ true = boids_grid:walkable(Yard, {4.5, 1.5}, boids_body:span(Bird)).
   crowd, a boid sees a neighbor over a low wall from near the wall and
   not from far, and a boid sees the feet of a neighbor below a door
   with a gap.
+- **The length of a line** is its real length, with its heights: a
+  line that goes down is longer than its length on the ground. Thus a
+  fish in deep water sees less of a person in a boat than a fish near
+  the surface, and a person who stands sees more of the fish than a
+  person who sits (see "The heights" in the guide "Walls").
 - **The legs.** A body hides only from the top of its legs
   (`bottom + legs`) to its top: a cat sees between the legs of a
   giraffe. The legs stop a boid as the other parts of the body do.

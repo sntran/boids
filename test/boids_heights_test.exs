@@ -337,17 +337,66 @@ defmodule BoidsHeightsTest do
       assert_in_delta clarity.({1.5, 1.5}), 0.25, 1.0e-9
       assert clarity.({0.5, 0.5}) == 1.0
       assert clarity.({2.5, 2.5}) == 1.0
-      # The line goes up through the haze: 0.5 cell of it at the heights of the haze.
-      assert_in_delta clarity.({0.0, 5.0}), :math.pow(0.5, 0.5), 1.0e-9
-      assert_in_delta clarity.({5.0, 0.0}), :math.pow(0.5, 0.5), 1.0e-9
+      # The line goes up through the haze: 0.5 cell of it on the ground
+      # at the heights of the haze. The line goes up 5 along 5 cells, so
+      # its real length is the square root of 2 for each cell.
+      assert_in_delta clarity.({0.0, 5.0}), :math.pow(0.5, 0.5 * :math.sqrt(2)), 1.0e-9
+      assert_in_delta clarity.({5.0, 0.0}), :math.pow(0.5, 0.5 * :math.sqrt(2)), 1.0e-9
       # A haze with no top.
       high = :boids_grid.set_terrain(haze, [{2, 0}, {3, 0}], %{opacity: 0.5, bottom: 1.0})
       up = &:boids_grid.clarity(high, from, to, :none, &1)
-      assert_in_delta up.({0.0, 5.0}), 0.25, 1.0e-9
-      assert_in_delta up.({5.0, 0.0}), 0.25, 1.0e-9
+      assert_in_delta up.({0.0, 5.0}), :math.pow(0.5, 2 * :math.sqrt(2)), 1.0e-9
+      assert_in_delta up.({5.0, 0.0}), :math.pow(0.5, 2 * :math.sqrt(2)), 1.0e-9
       assert up.({0.0, 0.5}) == 1.0
-      assert_in_delta up.({0.0, 2.5}), :math.pow(0.5, 1.5), 1.0e-9
-      assert_in_delta up.({2.5, 0.0}), :math.pow(0.5, 1.5), 1.0e-9
+      assert_in_delta up.({0.0, 2.5}), :math.pow(0.5, 1.5 * :math.sqrt(1.25)), 1.0e-9
+      assert_in_delta up.({2.5, 0.0}), :math.pow(0.5, 1.5 * :math.sqrt(1.25)), 1.0e-9
+    end
+
+    test "the length of a line with heights is its real length" do
+      # Water from the bed (0) to the surface (12). One cell of it removes
+      # a half of the sight.
+      water = %{terrains: %{?~ => %{opacity: 0.5, bottom: 0.0, top: 12.0}}}
+      sea = :boids_grid.from_rows(["~~~~~~~~"], water)
+      from = {0.5, 0.5}
+      down = &:boids_grid.clarity(sea, from, &1, :none, &2)
+      # A flat line below the surface: its length on the ground.
+      assert_in_delta down.({3.5, 0.5}, {10.0, 10.0}), :math.pow(0.5, 3), 1.0e-9
+      # A line of 3 cells on the ground that goes down 4: the length 5.
+      assert_in_delta down.({3.5, 0.5}, {10.0, 6.0}), :math.pow(0.5, 5), 1.0e-9
+      assert_in_delta down.({3.5, 0.5}, {6.0, 10.0}), :math.pow(0.5, 5), 1.0e-9
+      # From 4 above the surface to 4 below it: a half of the line is in the water.
+      assert_in_delta down.({3.5, 0.5}, {16.0, 8.0}), :math.pow(0.5, :math.sqrt(73) / 2), 1.0e-9
+      # A line with almost no length on the ground has its length down.
+      assert_in_delta down.({0.5 + 1.0e-9, 0.5}, {12.0, 9.0}), :math.pow(0.5, 3), 1.0e-6
+      # Straight down in one cell: from the surface, from above it, and above it only.
+      assert_in_delta down.(from, {12.0, 9.0}), :math.pow(0.5, 3), 1.0e-9
+      assert_in_delta down.(from, {9.0, 12.0}), :math.pow(0.5, 3), 1.0e-9
+      assert_in_delta down.(from, {14.0, 10.0}), :math.pow(0.5, 2), 1.0e-9
+      assert down.(from, {14.0, 13.0}) == 1.0
+      assert down.(from, {9.0, 9.0}) == 1.0
+      # A cell of 2 units: the length is in cells.
+      wide = :boids_grid.from_rows(["~~~~"], Map.put(water, :cell_size, 2.0))
+
+      assert_in_delta :boids_grid.clarity(wide, {1.0, 1.0}, {7.0, 1.0}, :none, {10.0, 2.0}),
+                      :math.pow(0.5, 5),
+                      1.0e-9
+
+      assert_in_delta :boids_grid.clarity(wide, {1.0, 1.0}, {1.0, 1.0}, :none, {10.0, 2.0}),
+                      :math.pow(0.5, 4),
+                      1.0e-9
+
+      # A fog with no heights goes from the ground to the sky: the same law.
+      fog = :boids_grid.from_rows(["ffff"], %{terrains: %{?f => %{opacity: 0.5}}})
+      assert_in_delta :boids_grid.clarity(fog, from, {3.5, 0.5}, :none, {0.0, 4.0}), :math.pow(0.5, 5), 1.0e-9
+      assert_in_delta :boids_grid.clarity(fog, from, {3.5, 0.5}, :none, {4.0, 4.0}), :math.pow(0.5, 3), 1.0e-9
+      assert_in_delta :boids_grid.clarity(fog, from, from, :none, {0.0, 4.0}), :math.pow(0.5, 4), 1.0e-9
+      # Straight down in a clear cell, and in a wall.
+      shore = :boids_grid.from_rows([".~#w"], Map.put(water, :terrains, Map.merge(water.terrains, @terrains)))
+      assert :boids_grid.clarity(shore, from, from, :none, {0.0, 4.0}) == 1.0
+      assert :boids_grid.clarity(shore, {2.5, 0.5}, {2.5, 0.5}, :none, {0.0, 4.0}) == 0.0
+      # A low wall (to the height 2) stops a line straight down only at its heights.
+      assert :boids_grid.clarity(shore, {3.5, 0.5}, {3.5, 0.5}, :none, {5.0, 3.0}) == 1.0
+      assert :boids_grid.clarity(shore, {3.5, 0.5}, {3.5, 0.5}, :none, {5.0, 1.0}) == 0.0
     end
 
     test "a long line keeps its heights when it goes many cells in one step" do
@@ -411,7 +460,14 @@ defmodule BoidsHeightsTest do
       assert :boids_grid.clarity(hexes, b, z, :none, {0.0, 0.0}) == 1.0
       assert :boids_grid.clarity(hexes, b, z, :none, {2.5, 2.5}) == 1.0
       # The height is from 0 to 3 along 3 hexagons: 1 to 2 in the second third, half of it in the haze.
-      assert_in_delta :boids_grid.clarity(hexes, b, z, :none, {0.0, 3.0}), :math.pow(0.5, 0.5), 1.0e-9
+      # The real length of the line is the square root of 2 for each hexagon.
+      assert_in_delta :boids_grid.clarity(hexes, b, z, :none, {0.0, 3.0}),
+                      :math.pow(0.5, 0.5 * :math.sqrt(2)),
+                      1.0e-9
+
+      # Straight down in the hexagon of the haze (from the height 1 to 2), and in a clear one.
+      assert_in_delta :boids_grid.clarity(hexes, haze, haze, :none, {3.0, 0.0}), 0.5, 1.0e-9
+      assert :boids_grid.clarity(hexes, z, z, :none, {3.0, 0.0}) == 1.0
       # The two ends in the hexagon of the haze, and a line that ends in it.
       {x, y} = haze
 
@@ -546,7 +602,15 @@ defmodule BoidsHeightsTest do
       assert_in_delta :boids_body.clarity(from, to, cloud, {3.0, 3.0}), 0.3, 1.0e-9
       assert :boids_body.clarity(from, to, cloud, {6.0, 6.0}) == 1.0
       # The height is 10 * T: from 2 to 5 between the parts 0.3 and 0.5, which are in the cloud.
-      assert_in_delta :boids_body.clarity(from, to, cloud, {0.0, 10.0}), :math.pow(0.3, 0.5), 1.0e-9
+      # The line goes up 10 along 10: its real length is the square root of 2 for each unit.
+      assert_in_delta :boids_body.clarity(from, to, cloud, {0.0, 10.0}),
+                      :math.pow(0.3, 0.5 * :math.sqrt(2)),
+                      1.0e-9
+
+      assert_in_delta :boids_body.clarity(from, to, cloud, {10.0, 0.0}),
+                      :math.pow(0.3, 0.5 * :math.sqrt(2)),
+                      1.0e-9
+
       rock = [{{5, 0}, 2, 1, 0, 1}]
       assert :boids_body.clarity(from, to, rock) == 0.0
       assert :boids_body.clarity(from, to, rock, {0.25, 0.3}) == 0.0
@@ -555,6 +619,13 @@ defmodule BoidsHeightsTest do
       assert :boids_body.clarity(from, to, rock, {1.0, 1.0}) == 0.0
       # A circle with no heights goes from the ground to the sky.
       assert_in_delta :boids_body.clarity(from, to, [{{5.0, 0.0}, 2.0, 0.7}], {100.0, 100.0}), 0.3, 1.0e-9
+
+      assert_in_delta :boids_body.clarity(from, to, [{{5.0, 0.0}, 2.0, 0.7}], {0.0, 10.0}),
+                      :math.pow(0.3, :math.sqrt(2)),
+                      1.0e-9
+
+      # A line with no length on the ground touches no circle.
+      assert :boids_body.clarity({5.0, 0.0}, {5.0, 0.0}, cloud, {0.0, 10.0}) == 1.0
       # The circle is not on the line.
       assert :boids_body.clarity(from, to, [{{5.0, 9.0}, 2.0, 0.7, 2.0, 5.0}], {3.0, 3.0}) == 1.0
       assert :boids_body.clarity(from, {2.0, 0.0}, cloud, {3.0, 3.0}) == 1.0
@@ -581,6 +652,16 @@ defmodule BoidsHeightsTest do
       assert :boids_body.dim({8.0, 0.0}, crowd, :cat, 8.0, 1.7, 5.5) == 0.0
       assert :boids_body.dim({8.0, 0.0}, crowd, :cat, 8.0, 6.0, 6.0) == 1.0
       assert :boids_body.dim({8.0, 0.0}, crowd, :cat, 8.0, 2.0, 2.0) == 0.0
+      # A body that dims: the real length of a line that goes up 6 along 8 is 10.
+      veil =
+        :boids_body.crowd(
+          [bodied({0, 0}, {4, 0}, %{radius: 1.0, opacity: 0.5, top: 10.0}, id: :veil)],
+          :me,
+          :none
+        )
+
+      assert_in_delta :boids_body.dim({8.0, 0.0}, veil, :cat, 8.0, 3.0, 3.0), 0.5, 1.0e-9
+      assert_in_delta :boids_body.dim({8.0, 0.0}, veil, :cat, 8.0, 0.0, 6.0), :math.pow(0.5, 1.25), 1.0e-9
       # In three dimensions, the heights have no effect.
       far = [bodied({0, 0, 0}, {4, 0, 0}, @giraffe, id: :giraffe)]
       assert [{_, :giraffe, _, _, 1.0, 1.0, +0.0, :infinity}] = :boids_body.crowd(far, :me, :none)
@@ -892,14 +973,17 @@ defmodule BoidsHeightsTest do
 
     test "the clarity is that of the better of the two lines" do
       # A cloud from 2 to 5 above the ground.
-      cloud = obstacle(:cloud, {4, 0}, 1, %{opacity: 0.7, bottom: 2.0, top: 5.0})
+      cloud = obstacle(:cloud, {5.5, 0}, 1, %{opacity: 0.7, bottom: 2.0, top: 5.0})
       other = bodied({0, 0}, {8, 0}, @person, id: :other)
       # A person looks below the cloud.
       assert :boids_boid.perceive(boid(body: @person), [other], %{obstacles: [cloud]}) == [other]
-      # A giraffe looks down through it: the line to the feet has less of the cloud on it.
+      # A giraffe looks down through it: the line to the feet goes below
+      # the cloud after a short part of it. The real length of a line
+      # that goes down by `rise` along 8 units is longer than 8.
       [seen] = :boids_boid.perceive(boid(body: @giraffe), [other], %{obstacles: [cloud]})
-      top = :math.pow(0.3, 1.0)
-      feet = :math.pow(0.3, (1 - 2 / 5.3 - 0.375) * 8 / 2)
+      long = fn rise -> :math.sqrt(64 + rise * rise) / 8 end
+      top = :math.pow(0.3, 1.0 * long.(5.3 - 1.8))
+      feet = :math.pow(0.3, (1 - 2 / 5.3 - 4.5 / 8) * 8 / 2 * long.(5.3))
       assert feet > top
       assert_in_delta seen.clarity, feet, 1.0e-9
       # A low rock hides a cat from a cat, and not a person from a person.

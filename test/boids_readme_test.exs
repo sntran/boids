@@ -261,6 +261,33 @@ defmodule BoidsReadmeTest do
     assert :boids_grid.walkable(yard, {4.5, 1.5}, :boids_body.span(bird))
   end
 
+  # The code of docs/walls.md, "The heights": water with a depth.
+  test "the heights: a fish in a lake and a person in a boat" do
+    water = %{opacity: 0.3, bottom: 0.0, top: 3.0}
+    lake = :boids_grid.from_rows(List.duplicate(~c"~~~~~~~~~~~~~~", 3), %{terrains: %{?~ => water}})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {14, 3}}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    assert :boids.set_grid(world, :lake, lake) == :ok
+    sits = %{radius: 0.3, bottom: 3.0, top: 4.0, eye: 3.9}
+    stands = %{radius: 0.3, bottom: 3.0, top: 4.8, eye: 4.7}
+    assert {:ok, :ann} = :boids.add(world, %{id: :ann, pos: {1.5, 0.5}, tick: :manual, body: sits})
+    assert {:ok, :bob} = :boids.add(world, %{id: :bob, pos: {1.5, 2.5}, tick: :manual, body: stands})
+
+    fish = fn depth ->
+      body = %{radius: 0.1, bottom: 2.9 - depth, top: 3.0 - depth}
+      :boids_boid.new(%{pos: {11.5, 1.5}, grid: :lake, perception: 30.0, body: body})
+    end
+
+    space = :boids.space(world)
+    assert [%{id: :bob}] = :boids.sense(space, fish.(0.5))
+    assert :boids.sense(space, fish.(2.5)) == []
+    near = :boids_grid.clarity(lake, {1.5, 2.5}, {11.5, 2.5}, :none, {4.7, 2.5})
+    deep = :boids_grid.clarity(lake, {1.5, 2.5}, {11.5, 2.5}, :none, {4.7, 0.5})
+    assert near > 0.4 and deep < 0.11
+    down = :boids_grid.clarity(lake, {1.5, 2.5}, {1.5, 2.5}, :none, {4.7, 0.5})
+    assert_in_delta down, :math.pow(0.7, 2.5), 1.0e-9
+  end
+
   # The code of docs/walls.md, "The heights": the walk.
   test "the heights: the walk of a boid" do
     town =

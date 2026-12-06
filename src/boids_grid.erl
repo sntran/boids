@@ -172,6 +172,11 @@ false = boids_grid:walkable(Yard, {10.5, 0.5}, {3.2, 3.2}),
   cell dims the line only on the part of it that is at the heights of
   the terrain of the cell. A line goes over a low wall, below a bridge
   and through the gap of a door.
+- **The length of a line with heights** is its real length: a line
+  that goes down is longer than its length on the ground. Thus water
+  with a bottom and a top has a depth: the line from a boat to a deep
+  fish has more water on it than the line to a fish near the surface.
+  The heights have the unit of the positions.
 - **The functions with no height** do not read the heights: for
   `walkable/2`, `hit/4`, `nearest/3`, `walls/4` and `clarity/4`, each
   terrain goes from the ground to the sky. A field of directions
@@ -1836,16 +1841,50 @@ the line only where the height of the line is in the heights of the
 terrain of the cell, from its `bottom` to its `top` (see "The
 heights"). Thus a line goes over a low wall, and below a bridge.
 
-A cell outside the grid goes from the ground to the sky. In a grid in
-which no terrain has heights, the result is that of `clarity/4`, with
-the same work.
+The length of the line is its real length, with its heights: a line
+that goes down is longer than its length on the ground. Thus deep water
+dims the line from a boat to a fish below it more than shallow water
+does. The heights have the unit of the positions. A line with no length
+on the ground goes straight up or down in one cell.
+
+A cell outside the grid goes from the ground to the sky. For a line
+with one height, in a grid in which no terrain has heights, the result
+is that of `clarity/4`, with the same work.
 """.
 -spec clarity(grid(), vec(), vec(), none | {vec(), vec()}, slope()) -> float().
 clarity(Grid, From, To, Box, Slope = {H0, H1}) when is_number(H0), is_number(H1) ->
-    case (?LAND(Grid))#land.veils of
-        none -> clarity(Grid, From, To, Box);
-        _ -> cleared(depth(Grid, From, To, Box, Slope, 0.0))
-    end.
+    View =
+        case (?LAND(Grid))#land.veils of
+            none -> flat;
+            _ -> Slope
+        end,
+    cleared(steep(depth(Grid, From, To, Box, View, 0.0), Grid, From, To, Box, View, H1 - H0)).
+
+%% The depth of a line with the real length of the line: Depth is for
+%% the length of the line on the ground, and the line goes up by Rise
+%% from its start to its end. Each part of a straight line is longer by
+%% the same number.
+steep(Depth, Grid, From, To, Box, View, Rise) when is_float(Depth), Rise /= 0 ->
+    Side = cell_size(Grid),
+    Up = Rise / Side,
+    case boids_vec:dist(From, To) / Side of
+        Ground when Ground > 0 -> Depth * math:sqrt(Ground * Ground + Up * Up) / Ground;
+        _ -> plumb(glance(Grid, cell(Grid, From), Box, View), View, abs(Up))
+    end;
+steep(Depth, _Grid, _From, _To, _Box, _View, _Rise) ->
+    Depth.
+
+%% The depth of a line that goes straight up or down in one cell, for
+%% the length Up (in cells): Seen is the result of glance/4 for that
+%% cell. A wall at the heights of the line stopped it before (depth/6).
+plumb(Depth, _View, Up) when is_float(Depth) -> Depth * Up;
+plumb({Depth, Bottom, Top}, {H0, H1}, Up) when is_float(Depth) ->
+    case shared(0.0, 1.0, Bottom, Top, H0, H1) of
+        none -> 0.0;
+        Part -> Depth * Part * Up
+    end;
+plumb(_Seen, _View, _Up) ->
+    0.0.
 
 cleared(stop) -> 0.0;
 cleared(Depth) when Depth > 0 -> math:exp(-Depth);

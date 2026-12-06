@@ -127,7 +127,7 @@ the obstacles and the boids near a boid.
 -export([crowd/3, dim/6, radii/3]).
 
 %% The test of one circle is in the loop of the lines of sight.
--compile({inline, [part/5, part/9, from/3, seen/5, hides/4]}).
+-compile({inline, [part/6, part/9, from/3, seen/5, hides/4]}).
 
 -export_type([terrain/0, body/0, circle/0, veil/0, crowd/0]).
 
@@ -372,6 +372,11 @@ only where the height of the line is from `Bottom` to `Top`: the line
 goes below a cloud, and over a low rock. A circle with no heights goes
 from the ground to the sky.
 
+The length of the line is its real length, with its heights, as for
+`boids_grid:clarity/5`: a line that goes down through a circle is
+longer than its length on the ground. A line with no length on the
+ground touches no circle.
+
 With the slope `flat` (`clarity/3`), and in a world with three
 dimensions, the heights of the circles have no effect.
 """.
@@ -381,12 +386,18 @@ clarity(_From, _To, [], _Slope) ->
 clarity({Fx, Fy}, {Tx, Ty}, Veils, Slope) ->
     Mx = float(Tx - Fx),
     My = float(Ty - Fy),
-    clear2(Veils, float(Fx), float(Fy), Mx, My, Mx * Mx + My * My, Slope, 1.0);
+    clear2(Veils, float(Fx), float(Fy), Mx, My, Mx * Mx + My * My, Slope, rise2(Slope), 1.0);
 clarity({Fx, Fy, Fz}, {Tx, Ty, Tz}, Veils, _Slope) ->
     Mx = Tx - Fx,
     My = Ty - Fy,
     Mz = Tz - Fz,
     clear3(Veils, {Fx, Fy, Fz}, {Mx, My, Mz}, float(Mx * Mx + My * My + Mz * Mz), 1.0).
+
+%% The square of the height that a line goes up or down. With the
+%% square of the length of the line on the ground, it gives the real
+%% length of the line.
+rise2({H0, H1}) -> float((H1 - H0) * (H1 - H0));
+rise2(flat) -> 0.0.
 
 %% A boid looks along one line for each neighbor that it sees: the
 %% function for two dimensions makes no tuple, and its numbers are
@@ -487,7 +498,7 @@ dim3([{_, _, {Ox, Oy, Oz}, Outside, Radius, Opacity, _, _} | Crowd], Id, Limit, 
         true ->
             dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity);
         false ->
-            case part(Along, Outside, Length2, Radius, Opacity) of
+            case part(Along, Outside, Length2, 0.0, Radius, Opacity) of
                 1.0 -> dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity);
                 +0.0 -> 0.0;
                 Part -> dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity * Part)
@@ -496,7 +507,10 @@ dim3([{_, _, {Ox, Oy, Oz}, Outside, Radius, Opacity, _, _} | Crowd], Id, Limit, 
 dim3([], _Id, _Limit, _Mx, _My, _Mz, _Length2, Clarity) ->
     Clarity.
 
-clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Clarity) when
+%% Rise2 is the square of the height that the line goes up or down
+%% (rise2/1): a circle with no heights goes from the ground to the sky,
+%% and it dims the real length of the line in it.
+clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Rise2, Clarity) when
     Clarity > 0,
     is_float(Cx),
     is_float(Cy),
@@ -506,18 +520,19 @@ clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Cl
     is_float(Mx),
     is_float(My),
     is_float(Length2),
+    is_float(Rise2),
     is_float(Clarity)
 ->
     Ox = Fx - Cx,
     Oy = Fy - Cy,
-    Part = part(Ox * Mx + Oy * My, Ox * Ox + Oy * Oy - Radius * Radius, Length2, Radius, Opacity),
-    clear2(Veils, Fx, Fy, Mx, My, Length2, Slope, Clarity * Part);
-clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Clarity) when Clarity > 0 ->
+    Part = part(Ox * Mx + Oy * My, Ox * Ox + Oy * Oy - Radius * Radius, Length2, Rise2, Radius, Opacity),
+    clear2(Veils, Fx, Fy, Mx, My, Length2, Slope, Rise2, Clarity * Part);
+clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Rise2, Clarity) when Clarity > 0 ->
     %% A circle with a number that is not a float.
-    clear2([{{float(Cx), float(Cy)}, float(Radius), Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Clarity);
-clear2([{Center, Radius, Opacity, _Bottom, _Top} | Veils], Fx, Fy, Mx, My, Length2, flat, Clarity) when Clarity > 0 ->
-    clear2([{Center, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, flat, Clarity);
-clear2([{{Cx, Cy}, Radius, Opacity, Bottom, Top} | Veils], Fx, Fy, Mx, My, Length2, Slope = {H0, H1}, Clarity) when
+    clear2([{{float(Cx), float(Cy)}, float(Radius), Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Rise2, Clarity);
+clear2([{Center, Radius, Opacity, _Bottom, _Top} | Veils], Fx, Fy, Mx, My, Length2, flat, Rise2, Clarity) when Clarity > 0 ->
+    clear2([{Center, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, flat, Rise2, Clarity);
+clear2([{{Cx, Cy}, Radius, Opacity, Bottom, Top} | Veils], Fx, Fy, Mx, My, Length2, Slope = {H0, H1}, Rise2, Clarity) when
     Clarity > 0
 ->
     Ox = Fx - Cx,
@@ -525,8 +540,8 @@ clear2([{{Cx, Cy}, Radius, Opacity, Bottom, Top} | Veils], Fx, Fy, Mx, My, Lengt
     Along = float(Ox * Mx + Oy * My),
     Outside = float(Ox * Ox + Oy * Oy - Radius * Radius),
     Part = part(Along, Outside, Length2, float(Radius), Opacity, Bottom, Top, H0, H1),
-    clear2(Veils, Fx, Fy, Mx, My, Length2, Slope, Clarity * Part);
-clear2(_Veils, _Fx, _Fy, _Mx, _My, _Length2, _Slope, Clarity) ->
+    clear2(Veils, Fx, Fy, Mx, My, Length2, Slope, Rise2, Clarity * Part);
+clear2(_Veils, _Fx, _Fy, _Mx, _My, _Length2, _Slope, _Rise2, Clarity) ->
     Clarity.
 
 clear3([Veil | Veils], From, Move, Length2, Clarity) when Clarity > 0 ->
@@ -534,7 +549,7 @@ clear3([Veil | Veils], From, Move, Length2, Clarity) when Clarity > 0 ->
     Radius = element(2, Veil),
     Out = boids_vec:sub(From, Center),
     Part = part(
-        float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, float(Radius), element(3, Veil)
+        float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, 0.0, float(Radius), element(3, Veil)
     ),
     clear3(Veils, From, Move, Length2, Clarity * Part);
 clear3(_Veils, _From, _Move, _Length2, Clarity) ->
@@ -544,9 +559,11 @@ clear3(_Veils, _From, _Move, _Length2, Clarity) ->
 %% the vector from the center to the start of the line with the vector
 %% of the line, Outside is the square of the distance from the center
 %% to the start less the square of the radius, and Length2 is the
-%% square of the length of the line.
-part(Along, Outside, Length2, Radius, Opacity) when
-    is_float(Along), is_float(Outside), is_float(Length2), is_float(Radius)
+%% square of the length of the line. In two dimensions, that length is
+%% on the ground, and Rise2 is the square of the height that the line
+%% goes up or down: the two give the real length of the line.
+part(Along, Outside, Length2, Rise2, Radius, Opacity) when
+    is_float(Along), is_float(Outside), is_float(Length2), is_float(Rise2), is_float(Radius)
 ->
     Root = Along * Along - Length2 * Outside,
     case Root > 0 of
@@ -559,7 +576,7 @@ part(Along, Outside, Length2, Radius, Opacity) when
             case {End > In, 1 - Opacity} of
                 %% A rock: the line stops in it.
                 {true, +0.0} -> 0.0;
-                {true, Keep} -> math:pow(Keep, (End - In) * math:sqrt(Length2) / (2 * Radius));
+                {true, Keep} -> math:pow(Keep, (End - In) * math:sqrt(Length2 + Rise2) / (2 * Radius));
                 %% The circle is before the start of the line, or after its end.
                 {false, _} -> 1.0
             end;
@@ -568,9 +585,10 @@ part(Along, Outside, Length2, Radius, Opacity) when
             1.0
     end.
 
-%% As part/5, for a circle that dims only the heights from Low to High,
+%% As part/6, for a circle that dims only the heights from Low to High,
 %% and a line with the height H0 at its start and H1 at its end. The
-%% circle dims only the part of the line in it that has these heights.
+%% circle dims only the part of the line in it that has these heights,
+%% with the real length of that part.
 part(Along, Outside, Length2, Radius, Opacity, Low, High, H0, H1) when
     is_float(Along), is_float(Outside), is_float(Length2), is_float(Radius)
 ->
@@ -592,7 +610,9 @@ part(Along, Outside, Length2, Radius, Opacity, Low, High, H0, H1) when
                     case 1 - Opacity of
                         %% A rock: the line stops in it.
                         +0.0 -> 0.0;
-                        Keep -> math:pow(Keep, Part * math:sqrt(Length2) / (2 * Radius))
+                        Keep ->
+                            Rise = float(H1 - H0),
+                            math:pow(Keep, Part * math:sqrt(Length2 + Rise * Rise) / (2 * Radius))
                     end
             end;
         false ->

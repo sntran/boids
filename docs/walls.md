@@ -411,6 +411,47 @@ Cat = boids_boid:new(#{id => cat, pos => {6.5, 1.5}, grid => yard, body => #{rad
 [#{id := bob}, #{id := eve}] = boids:sense(Space, Cat).
 ```
 
+Water has a depth with the same two keys. A fish near the surface sees
+a person who stands in a boat, and not a person who sits. A fish near
+the bed sees no one, and the person sees less of it:
+
+```erlang
+%% A lake: its bed is at the height 0, and its surface at the height 3.
+%% One cell of this water removes 30 % of the sight.
+Lake = boids_grid:from_rows([
+    "~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~"
+], #{terrains => #{$~ => #{opacity => 0.3, bottom => 0.0, top => 3.0}}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {14, 3}}}),
+ok = boids:set_grid(World, lake, Lake),
+%% Two persons in boats, on the surface: Ann sits, and Bob stands.
+{ok, ann} = boids:add(World, #{
+    id => ann, pos => {1.5, 0.5}, tick => manual, body => #{radius => 0.3, bottom => 3.0, top => 4.0, eye => 3.9}
+}),
+{ok, bob} = boids:add(World, #{
+    id => bob, pos => {1.5, 2.5}, tick => manual, body => #{radius => 0.3, bottom => 3.0, top => 4.8, eye => 4.7}
+}),
+%% A fish at 10 units from the boats, at a depth below the surface.
+Fish = fun(Depth) ->
+    boids_boid:new(#{
+        pos => {11.5, 1.5}, grid => lake, perception => 30.0,
+        body => #{radius => 0.1, bottom => 2.9 - Depth, top => 3.0 - Depth}
+    })
+end,
+Space = boids:space(World),
+[#{id := bob}] = boids:sense(Space, Fish(0.5)),
+[] = boids:sense(Space, Fish(2.5)),
+%% The part of the sight that stays from the eye of Bob to a point at
+%% 10 units: near the surface, and near the bed.
+Near = boids_grid:clarity(Lake, {1.5, 2.5}, {11.5, 2.5}, none, {4.7, 2.5}),
+Deep = boids_grid:clarity(Lake, {1.5, 2.5}, {11.5, 2.5}, none, {4.7, 0.5}),
+true = Near > 0.4 andalso Deep < 0.11,
+%% Straight down from the boat to the same depth: 2.5 units of water.
+Down = boids_grid:clarity(Lake, {1.5, 2.5}, {1.5, 2.5}, none, {4.7, 0.5}),
+true = abs(Down - math:pow(0.7, 2.5)) < 1.0e-9.
+```
+
 - **The rule.** A thing stops, dims or pushes another thing only when
   the two have a height in common. A terrain goes from its `bottom` to
   its `top`, and a body does too. A touch counts: a cat with the top
@@ -428,6 +469,12 @@ Cat = boids_boid:new(#{id => cat, pos => {6.5, 1.5}, grid => yard, body => #{rad
   or a body dims the line only on the part of the line that is at its
   heights. The same low wall hides a cat from a far person, and not
   from a person who is at the wall.
+- **The length of a line** is its real length, with its heights: a
+  line that goes down is longer than its length on the map. Thus deep
+  water dims the line from a boat to a fish more than shallow water
+  does, also when the fish is below the boat. The heights have the unit
+  of the positions, and a height is 0 or more: put the height 0 at the
+  bed of the deepest water.
 - **The legs.** A body hides only from the top of its legs to its top:
   a cat sees between the legs of a giraffe. Use them for an animal
   with long legs, a table, a cart.

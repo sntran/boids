@@ -96,10 +96,12 @@ loads as before.
   height of its eye to the top of a neighbor and, when a thing dims
   that line, to its bottom (`boids_grid:clarity/5`,
   `boids_body:clarity/4`): it sees over a low wall, below a door with a
-  gap at the floor, and between the legs of a tall boid. With no
-  heights, a terrain goes from the ground to the sky and a body is at
-  the ground: a world acts as before. In a world with three dimensions,
-  the heights have no effect.
+  gap at the floor, and between the legs of a tall boid. The length of
+  a line with heights is its real length: water with a bottom and a top
+  has a depth, and a fish in deep water sees less of a person in a boat
+  than a fish near the surface. With no heights, a terrain goes from
+  the ground to the sky and a body is at the ground: a world acts as
+  before. In a world with three dimensions, the heights have no effect.
 - A grid keeps the list of its terrains, and the number of the terrain
   of each cell in 1 to 32 bits. It also keeps one byte for each cell:
   the number of steps to the nearest blocked cell, and to the nearest
