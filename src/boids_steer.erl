@@ -15,7 +15,7 @@ gives it.
 
 -export([heading/1]).
 -export([seek/2, flee/2, arrive/3, pursue/4, evade/4, wander/4]).
--export([separation/2, separation/3, alignment/2, cohesion/2]).
+-export([separation/2, separation/3, separation/4, alignment/2, cohesion/2]).
 -export([avoid/4, contain/3, follow/5]).
 -export([cruise/2, leader/5, dodge/4, dodge/5, dodge/6, flow/2, walls/3]).
 
@@ -114,37 +114,78 @@ centers: a neighbor counts more when the edges are nearer.
 
 Bodies that touch or overlap count as bodies with their edges at 1 % of
 the sum of their radii: the force has a limit.
+
+Two bodies with no height in common are two points for each other: the
+radii do not count (see "The heights" in `boids_boid`). In a world with
+three dimensions, the heights have no effect.
 """.
 -spec separation(boid(), [neighbor()], number()) -> vec().
-separation(#{vel := Vel = {_, _}, max_speed := Max}, Neighbors, Radius) ->
-    wanted(apart2(Neighbors, Radius, 0.0, 0.0), Vel, Max);
-separation(#{vel := Vel = {_, _, _}, max_speed := Max}, Neighbors, Radius) ->
-    wanted(apart3(Neighbors, Radius, 0.0, 0.0, 0.0), Vel, Max).
+separation(Boid, Neighbors, Radius) ->
+    separation(Boid, Neighbors, Radius, infinity).
 
-apart2([N = #{offset := {Ox, Oy}, dist := Dist} | Rest], Own, X, Y) when Dist > 0, is_float(X), is_float(Y) ->
-    K = -1 / (Dist * edge(Dist, Own + boids_body:radius(N))),
-    apart2(Rest, Own, X + Ox * K, Y + Oy * K);
-apart2([_ | Rest], Own, X, Y) ->
+%% separation/3 for the neighbors whose body has its edge at Reach at
+%% most from the edge of the body of the boid: the rule `separation`
+%% of boids_boid selects the neighbors and adds their forces in one
+%% pass.
+-doc false.
+-spec separation(boid(), [neighbor()], number(), number() | infinity) -> vec().
+separation(Boid = #{vel := Vel = {_, _}, max_speed := Max}, Neighbors, Radius, Reach) ->
+    wanted(apart2(Neighbors, Radius, boids_body:span(Boid), limit(Reach), 0.0, 0.0), Vel, Max);
+separation(#{vel := Vel = {_, _, _}, max_speed := Max}, Neighbors, Radius, Reach) ->
+    wanted(apart3(Neighbors, Radius, limit(Reach), 0.0, 0.0, 0.0), Vel, Max).
+
+%% A limit of distance as a float: a comparison of two floats is
+%% quicker than one of a float and the atom infinity. No distance is
+%% more than the largest float.
+limit(infinity) -> 1.7976931348623157e308;
+limit(Reach) -> float(Reach).
+
+apart2([N = #{offset := {Ox, Oy}, dist := Dist} | Rest], Own, Span, Reach, X, Y) when
+    Dist > 0, is_float(Reach), is_float(X), is_float(Y)
+->
+    Radii = float(boids_body:radii(Own, Span, N)),
+    Gap = float(Dist) - Radii,
+    case Gap =< Reach of
+        true ->
+            K = -1 / (Dist * edge(Gap, Radii)),
+            apart2(Rest, Own, Span, Reach, X + Ox * K, Y + Oy * K);
+        false ->
+            apart2(Rest, Own, Span, Reach, X, Y)
+    end;
+apart2([_ | Rest], Own, Span, Reach, X, Y) ->
     {Rx, Ry} = boids_vec:random_unit(2),
-    apart2(Rest, Own, X + Rx, Y + Ry);
-apart2([], _Own, X, Y) ->
+    apart2(Rest, Own, Span, Reach, X + Rx, Y + Ry);
+apart2([], _Own, _Span, _Reach, X, Y) ->
     {X, Y}.
 
-apart3([N = #{offset := {Ox, Oy, Oz}, dist := Dist} | Rest], Own, X, Y, Z) when
-    Dist > 0, is_float(X), is_float(Y), is_float(Z)
+apart3([N = #{offset := {Ox, Oy, Oz}, dist := Dist} | Rest], Own, Reach, X, Y, Z) when
+    Dist > 0, is_float(Reach), is_float(X), is_float(Y), is_float(Z)
 ->
-    K = -1 / (Dist * edge(Dist, Own + boids_body:radius(N))),
-    apart3(Rest, Own, X + Ox * K, Y + Oy * K, Z + Oz * K);
-apart3([_ | Rest], Own, X, Y, Z) ->
+    Radii = float(Own + boids_body:radius(N)),
+    Gap = float(Dist) - Radii,
+    case Gap =< Reach of
+        true ->
+            K = -1 / (Dist * edge(Gap, Radii)),
+            apart3(Rest, Own, Reach, X + Ox * K, Y + Oy * K, Z + Oz * K);
+        false ->
+            apart3(Rest, Own, Reach, X, Y, Z)
+    end;
+apart3([_ | Rest], Own, Reach, X, Y, Z) ->
     {Rx, Ry, Rz} = boids_vec:random_unit(3),
-    apart3(Rest, Own, X + Rx, Y + Ry, Z + Rz);
-apart3([], _Own, X, Y, Z) ->
+    apart3(Rest, Own, Reach, X + Rx, Y + Ry, Z + Rz);
+apart3([], _Own, _Reach, X, Y, Z) ->
     {X, Y, Z}.
 
-%% The distance between the edges of two bodies, for a force: the
-%% distance between the centers, less the sum of the two radii. It is
-%% 1 % of that sum at least. For two points, it is the distance.
-edge(Dist, Radii) -> max(Dist - Radii, Radii * 0.01).
+%% The distance between the edges of two bodies, for a force. Gap is
+%% the distance between the centers, less the sum of the two radii.
+%% The result is 1 % of that sum at least. For two points, it is the
+%% distance.
+edge(Gap, Radii) when is_float(Gap), is_float(Radii) ->
+    Least = Radii * 0.01,
+    case Gap > Least of
+        true -> Gap;
+        false -> Least
+    end.
 
 %% The sums have a function for each size of vector, with no tuple for
 %% each neighbor: these rules are the largest part of a step.
@@ -428,12 +469,21 @@ the boid, and a neighbor with a body has the key `body`
 (`boids_space:near/3`). `Radius` is then for the distance between the
 edges of the two bodies: a neighbor counts when the distance between
 the centers will be less than `Radius` and the two radii.
+
+Two bodies with no height in common are two points for each other: the
+radii do not count (see "The heights" in `boids_boid`). In a world with
+three dimensions, the heights have no effect.
 """.
 -spec dodge(boid(), [neighbor()], number(), number(), boolean(), number()) -> vec().
 dodge(Boid = #{vel := Vel}, Neighbors, Radius, Horizon, Brake, Own) ->
+    Span =
+        case Vel of
+            {_, _} -> boids_body:span(Boid);
+            _ -> {0.0, infinity}
+        end,
     Threats = [
         Threat
-     || N <- Neighbors, Threat <- approach(Vel, N, Radius + Own + boids_body:radius(N), Horizon)
+     || N <- Neighbors, Threat <- approach(Vel, N, Radius + boids_body:radii(Own, Span, N), Horizon)
     ],
     steer(Boid, Threats, Horizon, Brake).
 

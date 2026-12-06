@@ -35,10 +35,28 @@ defmodule BoidsBodyTest do
   describe "terrain/1" do
     test "gives a terrain with all its keys" do
       assert :boids_body.terrain(%{}) ==
-               %{blocked: false, opacity: 0.0, speed: 1.0, traction: 1.0, cost: 1.0, data: :undefined}
+               %{
+                 blocked: false,
+                 opacity: 0.0,
+                 speed: 1.0,
+                 traction: 1.0,
+                 cost: 1.0,
+                 data: :undefined,
+                 bottom: 0.0,
+                 top: :infinity
+               }
 
       assert :boids_body.terrain(blocked: true) ==
-               %{blocked: true, opacity: 1.0, speed: 1.0, traction: 1.0, cost: :infinity, data: :undefined}
+               %{
+                 blocked: true,
+                 opacity: 1.0,
+                 speed: 1.0,
+                 traction: 1.0,
+                 cost: :infinity,
+                 data: :undefined,
+                 bottom: 0.0,
+                 top: :infinity
+               }
 
       assert %{blocked: false, opacity: 0.7, data: :smoke} =
                :boids_body.terrain(%{opacity: 0.7, data: :smoke})
@@ -83,7 +101,16 @@ defmodule BoidsBodyTest do
   describe "boids_grid:terrain/1" do
     test "gives a terrain with its defaults, and refuses a bad terrain" do
       assert :boids_grid.terrain(%{}) ==
-               %{blocked: false, opacity: 0.0, speed: 1.0, traction: 1.0, cost: 1.0, data: :undefined}
+               %{
+                 blocked: false,
+                 opacity: 0.0,
+                 speed: 1.0,
+                 traction: 1.0,
+                 cost: 1.0,
+                 data: :undefined,
+                 bottom: 0.0,
+                 top: :infinity
+               }
 
       assert %{blocked: true, opacity: +0.0, cost: :infinity} = :boids_grid.terrain(blocked: true, opacity: 0)
       assert catch_error(:boids_grid.terrain(%{grid: :land})) == :badarg
@@ -645,10 +672,46 @@ defmodule BoidsBodyTest do
 
   describe "body/1" do
     test "gives a body with all its keys, as floats" do
-      assert :boids_body.body(%{}) == %{radius: 0.0, opacity: 0.0, blocked: false}
-      assert :boids_body.body(radius: 2, opacity: 1) === %{radius: 2.0, opacity: 1.0, blocked: false}
-      assert :boids_body.body(%{radius: 1.5, blocked: true}) == %{radius: 1.5, opacity: 0.0, blocked: true}
-      assert :boids_body.body(%{opacity: -0.0}) === %{radius: 0.0, opacity: +0.0, blocked: false}
+      assert :boids_body.body(%{}) == %{
+               radius: 0.0,
+               opacity: 0.0,
+               blocked: false,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
+
+      assert :boids_body.body(radius: 2, opacity: 1) === %{
+               radius: 2.0,
+               opacity: 1.0,
+               blocked: false,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
+
+      assert :boids_body.body(%{radius: 1.5, blocked: true}) == %{
+               radius: 1.5,
+               opacity: 0.0,
+               blocked: true,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
+
+      assert :boids_body.body(%{opacity: -0.0}) === %{
+               radius: 0.0,
+               opacity: +0.0,
+               blocked: false,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
+
       body = :boids_body.body(%{radius: 0.3, opacity: 0.25})
       assert :boids_body.body(body) == body
     end
@@ -675,14 +738,24 @@ defmodule BoidsBodyTest do
     test "is none, or a body with all its keys" do
       assert boid().body == :none
       assert boid(body: :none).body == :none
-      assert boid(body: %{radius: 1.5}).body == %{radius: 1.5, opacity: 0.0, blocked: false}
-      assert boid(body: [radius: 2, opacity: 1]).body === %{radius: 2.0, opacity: 1.0, blocked: false}
+      assert boid(body: %{radius: 1.5}).body == :boids_body.body(%{radius: 1.5, opacity: 0.0, blocked: false})
+
+      assert boid(body: [radius: 2, opacity: 1]).body === %{
+               radius: 2.0,
+               opacity: 1.0,
+               blocked: false,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
+
       changed = :boids_boid.update(boid(), %{body: %{opacity: 0.5, radius: 1}})
-      assert changed.body == %{radius: 1.0, opacity: 0.5, blocked: false}
+      assert changed.body == :boids_body.body(%{radius: 1.0, opacity: 0.5, blocked: false})
       assert :boids_boid.update(changed, %{body: :none}).body == :none
 
       assert :boids_boid.options(%{body: %{radius: 3}}) == %{
-               body: %{radius: 3.0, opacity: 0.0, blocked: false}
+               body: :boids_body.body(%{radius: 3.0, opacity: 0.0, blocked: false})
              }
     end
 
@@ -704,7 +777,7 @@ defmodule BoidsBodyTest do
              }
 
       entry = :boids_boid.entry(boid(body: %{radius: 1.5}))
-      assert entry.body == %{radius: 1.5, opacity: 0.0, blocked: false}
+      assert entry.body == :boids_body.body(%{radius: 1.5, opacity: 0.0, blocked: false})
       assert Map.delete(entry, :body) == :boids_boid.entry(boid())
     end
   end
@@ -712,7 +785,7 @@ defmodule BoidsBodyTest do
   describe "the body of a boid in a space" do
     setup do
       space = :boids_space.new(%{cell_size: 10})
-      big = %{radius: 1.5, opacity: 1.0, blocked: false}
+      big = :boids_body.body(%{radius: 1.5, opacity: 1.0, blocked: false})
       true = :boids_space.insert_new(space, %{id: :big, pos: {5, 5}, vel: {0, 0}, body: big})
       true = :boids_space.insert_new(space, %{id: :small, pos: {8, 5}, vel: {0, 0}})
       %{space: space, big: big}
@@ -743,7 +816,7 @@ defmodule BoidsBodyTest do
       assert :boids_space.put(space, Map.put(row, :body, big))
       assert {:ets.tab2list(space.rows), :ets.tab2list(space.grid)} == before
 
-      thin = %{radius: 0.5, opacity: 0.0, blocked: true}
+      thin = :boids_body.body(%{radius: 0.5, opacity: 0.0, blocked: true})
       assert :boids_space.put(space, Map.put(row, :body, thin))
       assert {:ok, %{body: ^thin}} = :boids_space.lookup(space, :big)
       assert [%{id: :big, body: ^thin}, _] = :boids_space.near(space, {4, 5}, 10)
@@ -764,7 +837,7 @@ defmodule BoidsBodyTest do
       ghost = %{id: :far, pos: {9, 9}, vel: {1, 0}, pid: self(), body: big}
       assert :boids_space.show(space, ghost)
       assert {:ok, %{id: :far, body: ^big}} = :boids_space.lookup(space, :far)
-      thin = %{radius: 0.5, opacity: 0.0, blocked: true}
+      thin = :boids_body.body(%{radius: 0.5, opacity: 0.0, blocked: true})
       assert :boids_space.show(space, %{ghost | body: thin, pos: {9, 8}})
       assert [%{id: :far, body: ^thin, pos: {9, 8}}] = :boids_space.near(space, {9, 9}, 1)
       assert :boids_space.show(space, Map.delete(ghost, :body))
@@ -1054,6 +1127,11 @@ defmodule BoidsBodyTest do
       # The default radius is half of the perception, and infinity has no limit.
       assert_vec(force.(boid(rules: [{:separation, 1.0}], body: %{radius: 0.5}), near), {-10.0, 0.0})
       assert_vec(force.(boid(rules: rule.(:infinity), body: %{radius: 0.5}), near), {-10.0, 0.0})
+      # The same in three dimensions.
+      deep = [bodied({0, 0, 0}, {4, 0, 0}, %{radius: 2})]
+      sphere = fn radius -> boid(pos: {0, 0, 0}, rules: rule.(radius), body: %{radius: 0.5}) end
+      assert force.(sphere.(1.0), deep) == {0.0, 0.0, 0.0}
+      assert_vec(force.(sphere.(2.0), deep), {-10.0, 0.0, 0.0})
       # A point and a body together: the edges are at 1.5 and at 2.5.
       mixed = near ++ [neighbor({0, 0}, {0, 3})]
       both = force.(boid(rules: rule.(3.0), body: %{radius: 0.5}), mixed)
@@ -1202,8 +1280,25 @@ defmodule BoidsBodyTest do
       do: bodied(pos, other, %{radius: radius, blocked: true}, more)
 
     test "body/1 has the key blocked, and a bad value is an error" do
-      assert :boids_body.body(%{}) == %{radius: 0.0, opacity: 0.0, blocked: false}
-      assert :boids_body.body(radius: 1, blocked: true) == %{radius: 1.0, opacity: 0.0, blocked: true}
+      assert :boids_body.body(%{}) == %{
+               radius: 0.0,
+               opacity: 0.0,
+               blocked: false,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
+
+      assert :boids_body.body(radius: 1, blocked: true) == %{
+               radius: 1.0,
+               opacity: 0.0,
+               blocked: true,
+               bottom: 0.0,
+               top: 0.0,
+               legs: 0.0,
+               eye: 0.0
+             }
 
       for bad <- [%{blocked: 1}, %{blocked: :yes}, %{blocked: [:tank]}] do
         assert catch_error(:boids_body.body(bad)) == :badarg

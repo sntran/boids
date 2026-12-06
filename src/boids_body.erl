@@ -32,6 +32,8 @@ true = abs(boids_body:clarity({0.0, 0.0}, {10.0, 0.0}, [{{5.0, 0.0}, 2.0, 0.7}])
 | `cost` | `1 / speed` | No effect: a field of directions does not see a body. The key is here so that the terrain of a cell is a good terrain for a body. |
 | `data` | `undefined` | A term of yours: a name, a color. The library does not read it. |
 | `grid` | (none) | The name of a grid of the world. The body is then on that land: it acts only on the boids with the option `grid` of that name. With no such key, the body acts on all the boids. |
+| `bottom` | `0.0` | The height at which the body starts. See "The heights". |
+| `top` | `infinity` | The height at which the body ends. See "The heights". |
 
 For a blocked body, `speed` and `traction` have no effect: no boid is
 in it.
@@ -55,13 +57,17 @@ parts of all the bodies and all the cells of a line are multiplied.
 ## The body of a boid
 
 A boid with the option `body` is a circle around its position
-(`body/1`). Its body has two keys:
+(`body/1`). Its body has these keys:
 
 | Key | Default | Description |
 |---|---|---|
 | `radius` | `0.0` | The radius of the body. |
 | `opacity` | `0.0` | The part of the sight that a line through the center of the body removes, as for an obstacle. |
 | `blocked` | `false` | `true`: the body stops the other boids, as a blocked obstacle that moves. |
+| `bottom` | `0.0` | The height at which the body starts: more than 0 for a bird. |
+| `top` | `bottom` | The height at which the body ends. |
+| `legs` | `0.0` | The height of the legs: the part of the body, from its bottom, that does not hide. |
+| `eye` | `top` | The height from which the boid looks: from `bottom` to `top`. |
 
 ```erlang
 #{radius := 1.5, opacity := +0.0, blocked := false} = boids_body:body(#{radius => 1.5}),
@@ -78,16 +84,50 @@ and `dodge` keep two bodies apart (`gap/2`), a body with an opacity
 dims the sight of the other boids, and a blocked body stops them (see
 "The body of a boid" in `boids_boid`).
 
+## The heights
+
+A body has two heights: it starts at `bottom`, and it ends at `top`
+(`span/1`). A body stops, dims or pushes only a thing that has a height
+in common with it. In a world with three dimensions, the heights have
+no effect: the position has the height.
+
+```erlang
+%% A cloud from the height 2.0 to the height 5.0, and a low rock.
+Cloud = {{5.0, 0.0}, 2.0, 1.0, 2.0, 5.0},
+Rock = {{5.0, 0.0}, 2.0, 1.0, 0.0, 0.5},
+%% A line at the height 1.7 goes below the cloud, and over the rock.
+1.0 = boids_body:clarity({0.0, 0.0}, {10.0, 0.0}, [Cloud, Rock], {1.7, 1.7}),
+%% A line with no height does not read the heights of the circles.
++0.0 = boids_body:clarity({0.0, 0.0}, {10.0, 0.0}, [Cloud, Rock]),
+%% A person and a bird have no height in common: the radii do not count.
+Person = boids_boid:new(#{pos => {0.0, 0.0}, body => #{radius => 0.3, top => 1.8}}),
+Bird = #{dist => 4.0, body => boids_body:body(#{radius => 0.2, bottom => 10.0, top => 10.3})},
+{+0.0, 1.8} = boids_body:span(Person),
+{10.0, 10.3} = boids_body:span(Bird),
+4.0 = boids_body:gap(Person, Bird).
+```
+
+- **An obstacle** has the keys `bottom` and `top` in its terrain: a
+  cloud, a low rock, a door with a gap at the floor. With the defaults,
+  it goes from the ground to the sky.
+- **A boid** has the keys `bottom`, `top`, `legs` and `eye` in its
+  body. A body hides only from the top of its legs to its top: a small
+  boid sees between the legs of a tall one. See "The heights" in
+  `boids_boid` for the walk and the sight of a boid.
+- **A line of sight** has a height at each end (`clarity/4`). A circle
+  dims only the part of the line in it that is at the heights of the
+  circle.
+
 The functions of this module have no state. `boids_boid` calls them for
 the obstacles and the boids near a boid.
 """.
 
--export([terrain/1, body/1, radius/1, gap/2]).
--export([hit/3, clarity/3, free/2, ground/2]).
--export([crowd/3, dim/4]).
+-export([terrain/1, body/1, radius/1, span/1, gap/2]).
+-export([hit/3, clarity/3, clarity/4, free/2, ground/2]).
+-export([crowd/3, dim/6, radii/3]).
 
 %% The test of one circle is in the loop of the lines of sight.
--compile({inline, [part/5]}).
+-compile({inline, [part/5, part/9, from/3, seen/5, hides/4]}).
 
 -export_type([terrain/0, body/0, circle/0, veil/0, crowd/0]).
 
@@ -99,15 +139,39 @@ the obstacles and the boids near a boid.
     traction := float(),
     cost := float() | infinity,
     data := term(),
+    bottom := float(),
+    top := float() | infinity,
     grid => term()
 }.
--type body() :: #{radius := float(), opacity := float(), blocked := boolean()}.
+-type body() :: #{
+    radius := float(),
+    opacity := float(),
+    blocked := boolean(),
+    bottom := float(),
+    top := float(),
+    legs := float(),
+    eye := float()
+}.
 -type circle() :: {Center :: vec(), Radius :: number()}.
--type veil() :: {Center :: vec(), Radius :: number(), Opacity :: number()}.
+%% A circle that dims the sight. With heights, it dims a line only
+%% where the height of the line is from Bottom to Top.
+-type veil() ::
+    {Center :: vec(), Radius :: number(), Opacity :: number()}
+    | {Center :: vec(), Radius :: number(), Opacity :: number(), Bottom :: number(), Top :: number() | infinity}.
 %% The bodies of the boids near a boid, for the lines of sight from its
-%% eye (crowd/3).
+%% eye (crowd/3). A body hides from the height Low (the top of its
+%% legs) to the height High (its top).
 -type crowd() :: [
-    {Edge :: float(), Id :: term(), ToEye :: vec(), Outside :: float(), Radius :: float(), Opacity :: float()}
+    {
+        Edge :: float(),
+        Id :: term(),
+        ToEye :: vec(),
+        Outside :: float(),
+        Radius :: float(),
+        Opacity :: float(),
+        Low :: float(),
+        High :: float() | infinity
+    }
 ].
 
 %% The part of a radius between a contact with a circle and the edge of
@@ -145,15 +209,30 @@ error `badarg`.
 body(Body0) ->
     try
         Body = boids_boid:to_map(Body0),
-        [] = maps:keys(Body) -- [radius, opacity, blocked],
+        [] = maps:keys(Body) -- [radius, opacity, blocked, bottom, top, legs, eye],
         Radius = maps:get(radius, Body, 0.0),
         Opacity = maps:get(opacity, Body, 0.0),
         Blocked = maps:get(blocked, Body, false),
+        Bottom = maps:get(bottom, Body, 0.0),
+        Top = maps:get(top, Body, Bottom),
+        Legs = maps:get(legs, Body, 0.0),
+        Eye = maps:get(eye, Body, Top),
         true = boids_vec:is_size(Radius),
         true = is_number(Opacity) andalso Opacity >= 0 andalso Opacity =< 1,
         true = is_boolean(Blocked),
+        true = boids_vec:is_size(Bottom) andalso boids_vec:is_size(Top) andalso Top >= Bottom,
+        true = boids_vec:is_size(Legs) andalso Bottom + Legs =< Top,
+        true = is_number(Eye) andalso Eye >= Bottom andalso Eye =< Top,
         %% The sum with 0.0 makes 0.0 of the float -0.0.
-        #{radius => Radius + 0.0, opacity => Opacity + 0.0, blocked => Blocked}
+        #{
+            radius => Radius + 0.0,
+            opacity => Opacity + 0.0,
+            blocked => Blocked,
+            bottom => Bottom + 0.0,
+            top => Top + 0.0,
+            legs => Legs + 0.0,
+            eye => Eye + 0.0
+        }
     catch
         error:_ -> error(badarg)
     end.
@@ -177,7 +256,37 @@ of yours.
 """.
 -spec gap(#{body => none | body(), _ => _}, boids_space:neighbor()) -> float().
 gap(Boid, Neighbor = #{dist := Dist}) ->
-    Dist - radius(Boid) - radius(Neighbor).
+    Dist - radii(radius(Boid), span(Boid), Neighbor).
+
+-doc """
+The heights of a boid, or of a neighbor of a boid (a map of
+`boids_space:near/3`): `{Bottom, Top}`, the keys `bottom` and `top` of
+its body. With no body, the result is `{0.0, 0.0}`: a point on the
+ground. See "The heights".
+
+In a world with three dimensions, the heights have no effect. The
+result is then `{0.0, infinity}`, which has a height in common with
+each thing.
+""".
+-spec span(#{pos => vec(), body => none | body(), _ => _}) -> boids_grid:span().
+span(#{pos := {_, _, _}}) -> {0.0, infinity};
+span(#{body := #{bottom := Bottom, top := Top}}) -> {Bottom, Top};
+span(_Boid) -> {0.0, 0.0}.
+
+-doc false.
+%% The sum of the radius Own of a boid with the heights Span, and of
+%% the radius of the body of a neighbor. When the two have no height in
+%% common, the result is 0.0: the two are points for each other. A
+%% neighbor with no body is a point on the ground.
+-spec radii(number(), boids_grid:span(), boids_space:neighbor()) -> number().
+radii(Own, {Bottom, Top}, #{body := #{radius := Radius, bottom := Low, top := High}}) when Bottom =< High, Low =< Top ->
+    Own + Radius;
+radii(_Own, _Span, #{body := _}) ->
+    0.0;
+radii(Own, {Bottom, _Top}, _Point) when Bottom == 0 ->
+    Own;
+radii(_Own, _Span, _Point) ->
+    0.0.
 
 -doc """
 The first contact of the line from `From` to `To` with a circle of the
@@ -252,13 +361,28 @@ Multiply the result by `boids_grid:clarity/4` for the cells of the
 same line.
 """.
 -spec clarity(vec(), vec(), [veil()]) -> float().
-clarity(_From, _To, []) ->
+clarity(From, To, Veils) ->
+    clarity(From, To, Veils, flat).
+
+-doc """
+As `clarity/3`, for a line with heights: `Slope` is `{FromHeight,
+ToHeight}`, the heights of the line at `From` and at `To`. A circle
+with heights (`{Center, Radius, Opacity, Bottom, Top}`) dims the line
+only where the height of the line is from `Bottom` to `Top`: the line
+goes below a cloud, and over a low rock. A circle with no heights goes
+from the ground to the sky.
+
+With the slope `flat` (`clarity/3`), and in a world with three
+dimensions, the heights of the circles have no effect.
+""".
+-spec clarity(vec(), vec(), [veil()], flat | boids_grid:slope()) -> float().
+clarity(_From, _To, [], _Slope) ->
     1.0;
-clarity({Fx, Fy}, {Tx, Ty}, Veils) ->
+clarity({Fx, Fy}, {Tx, Ty}, Veils, Slope) ->
     Mx = float(Tx - Fx),
     My = float(Ty - Fy),
-    clear2(Veils, float(Fx), float(Fy), Mx, My, Mx * Mx + My * My, 1.0);
-clarity({Fx, Fy, Fz}, {Tx, Ty, Tz}, Veils) ->
+    clear2(Veils, float(Fx), float(Fy), Mx, My, Mx * Mx + My * My, Slope, 1.0);
+clarity({Fx, Fy, Fz}, {Tx, Ty, Tz}, Veils, _Slope) ->
     Mx = Tx - Fx,
     My = Ty - Fy,
     Mz = Tz - Fz,
@@ -283,12 +407,22 @@ clarity({Fx, Fy, Fz}, {Tx, Ty, Tz}, Veils) ->
 -spec crowd([boids_space:neighbor()], term(), vec() | none) -> crowd().
 crowd(Near, Id, Shift) ->
     lists:sort([
-        seen(Other, from(Offset, Dist, Shift), float(Radius), float(Opacity))
-     || #{id := Other, offset := Offset, dist := Dist, body := #{radius := Radius, opacity := Opacity}} <- Near,
+        seen(Other, from(Offset, Dist, Shift), float(Radius), float(Opacity), hides(Offset, Bottom, Legs, Top))
+     || #{
+            id := Other,
+            offset := Offset,
+            dist := Dist,
+            body := #{radius := Radius, opacity := Opacity, bottom := Bottom, legs := Legs, top := Top}
+        } <- Near,
         Other =/= Id,
         Opacity > 0,
         Radius > 0
     ]).
+
+%% The heights of a body that hide: from the top of its legs to its
+%% top. In a world with three dimensions, the heights have no effect.
+hides({_, _}, Bottom, Legs, Top) -> {Bottom + Legs, Top};
+hides(_Offset, _Bottom, _Legs, _Top) -> {0.0, infinity}.
 
 from(Offset, Dist, none) ->
     {Offset, float(Dist)};
@@ -296,53 +430,56 @@ from(Offset, _Dist, Shift) ->
     Seen = boids_vec:add(Offset, Shift),
     {Seen, boids_vec:norm(Seen)}.
 
-seen(Id, {Offset, Dist}, Radius, Opacity) ->
-    {Dist - Radius, Id, boids_vec:scale(Offset, -1.0), Dist * Dist - Radius * Radius, Radius, Opacity}.
+seen(Id, {Offset, Dist}, Radius, Opacity, {Low, High}) ->
+    {Dist - Radius, Id, boids_vec:scale(Offset, -1.0), Dist * Dist - Radius * Radius, Radius, Opacity, Low, High}.
 
 %% The part of the sight that stays through the bodies of a crowd,
-%% along the line from the eye with the vector Move: clarity/3 for the
+%% along the line from the eye with the vector Move: clarity/4 for the
 %% circles of crowd/3. The line goes to the boid Id, and its length is
 %% Limit: the body of a boid does not hide that boid, and a body with
-%% its edge farther than the end of the line is not on the line.
+%% its edge farther than the end of the line is not on the line. The
+%% line has the height H0 at the eye and the height H1 at its end: a
+%% body dims it only where the height of the line is one of the heights
+%% that the body hides.
 -doc false.
--spec dim(vec(), crowd(), term(), number()) -> float().
-dim({X, Y}, Crowd, Id, Limit) ->
+-spec dim(vec(), crowd(), term(), number(), number(), number()) -> float().
+dim({X, Y}, Crowd, Id, Limit, H0, H1) ->
     Mx = float(X),
     My = float(Y),
-    dim2(Crowd, Id, Limit, Mx, My, Mx * Mx + My * My, 1.0);
-dim({X, Y, Z}, Crowd, Id, Limit) ->
+    dim2(Crowd, Id, Limit, Mx, My, Mx * Mx + My * My, H0, H1, 1.0);
+dim({X, Y, Z}, Crowd, Id, Limit, _H0, _H1) ->
     Mx = float(X),
     My = float(Y),
     Mz = float(Z),
     dim3(Crowd, Id, Limit, Mx, My, Mz, Mx * Mx + My * My + Mz * Mz, 1.0).
 
-dim2([{Edge, _, _, _, _, _} | _], _Id, Limit, _Mx, _My, _Length2, Clarity) when Edge >= Limit ->
+dim2([{Edge, _, _, _, _, _, _, _} | _], _Id, Limit, _Mx, _My, _Length2, _H0, _H1, Clarity) when Edge >= Limit ->
     Clarity;
-dim2([{_, Id, _, _, _, _} | Crowd], Id, Limit, Mx, My, Length2, Clarity) ->
-    dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity);
-dim2([{_, _, {Ox, Oy}, Outside, Radius, Opacity} | Crowd], Id, Limit, Mx, My, Length2, Clarity) when
+dim2([{_, Id, _, _, _, _, _, _} | Crowd], Id, Limit, Mx, My, Length2, H0, H1, Clarity) ->
+    dim2(Crowd, Id, Limit, Mx, My, Length2, H0, H1, Clarity);
+dim2([{_, _, {Ox, Oy}, Outside, Radius, Opacity, Low, High} | Crowd], Id, Limit, Mx, My, Length2, H0, H1, Clarity) when
     is_float(Ox), is_float(Oy), is_float(Mx), is_float(My), is_float(Clarity)
 ->
     Along = Ox * Mx + Oy * My,
     case Along >= 0.0 andalso Outside >= 0.0 of
         %% The eye is out of the body, and the line goes away from it.
         true ->
-            dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity);
+            dim2(Crowd, Id, Limit, Mx, My, Length2, H0, H1, Clarity);
         false ->
-            case part(Along, Outside, Length2, Radius, Opacity) of
-                1.0 -> dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity);
+            case part(Along, Outside, Length2, Radius, Opacity, Low, High, H0, H1) of
+                1.0 -> dim2(Crowd, Id, Limit, Mx, My, Length2, H0, H1, Clarity);
                 +0.0 -> 0.0;
-                Part -> dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity * Part)
+                Part -> dim2(Crowd, Id, Limit, Mx, My, Length2, H0, H1, Clarity * Part)
             end
     end;
-dim2([], _Id, _Limit, _Mx, _My, _Length2, Clarity) ->
+dim2([], _Id, _Limit, _Mx, _My, _Length2, _H0, _H1, Clarity) ->
     Clarity.
 
-dim3([{Edge, _, _, _, _, _} | _], _Id, Limit, _Mx, _My, _Mz, _Length2, Clarity) when Edge >= Limit ->
+dim3([{Edge, _, _, _, _, _, _, _} | _], _Id, Limit, _Mx, _My, _Mz, _Length2, Clarity) when Edge >= Limit ->
     Clarity;
-dim3([{_, Id, _, _, _, _} | Crowd], Id, Limit, Mx, My, Mz, Length2, Clarity) ->
+dim3([{_, Id, _, _, _, _, _, _} | Crowd], Id, Limit, Mx, My, Mz, Length2, Clarity) ->
     dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity);
-dim3([{_, _, {Ox, Oy, Oz}, Outside, Radius, Opacity} | Crowd], Id, Limit, Mx, My, Mz, Length2, Clarity) when
+dim3([{_, _, {Ox, Oy, Oz}, Outside, Radius, Opacity, _, _} | Crowd], Id, Limit, Mx, My, Mz, Length2, Clarity) when
     is_float(Ox), is_float(Oy), is_float(Oz), is_float(Mx), is_float(My), is_float(Mz), is_float(Clarity)
 ->
     Along = Ox * Mx + Oy * My + Oz * Mz,
@@ -359,7 +496,7 @@ dim3([{_, _, {Ox, Oy, Oz}, Outside, Radius, Opacity} | Crowd], Id, Limit, Mx, My
 dim3([], _Id, _Limit, _Mx, _My, _Mz, _Length2, Clarity) ->
     Clarity.
 
-clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity) when
+clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Clarity) when
     Clarity > 0,
     is_float(Cx),
     is_float(Cy),
@@ -374,16 +511,31 @@ clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity) 
     Ox = Fx - Cx,
     Oy = Fy - Cy,
     Part = part(Ox * Mx + Oy * My, Ox * Ox + Oy * Oy - Radius * Radius, Length2, Radius, Opacity),
-    clear2(Veils, Fx, Fy, Mx, My, Length2, Clarity * Part);
-clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity) when Clarity > 0 ->
+    clear2(Veils, Fx, Fy, Mx, My, Length2, Slope, Clarity * Part);
+clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Clarity) when Clarity > 0 ->
     %% A circle with a number that is not a float.
-    clear2([{{float(Cx), float(Cy)}, float(Radius), Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity);
-clear2(_Veils, _Fx, _Fy, _Mx, _My, _Length2, Clarity) ->
+    clear2([{{float(Cx), float(Cy)}, float(Radius), Opacity} | Veils], Fx, Fy, Mx, My, Length2, Slope, Clarity);
+clear2([{Center, Radius, Opacity, _Bottom, _Top} | Veils], Fx, Fy, Mx, My, Length2, flat, Clarity) when Clarity > 0 ->
+    clear2([{Center, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, flat, Clarity);
+clear2([{{Cx, Cy}, Radius, Opacity, Bottom, Top} | Veils], Fx, Fy, Mx, My, Length2, Slope = {H0, H1}, Clarity) when
+    Clarity > 0
+->
+    Ox = Fx - Cx,
+    Oy = Fy - Cy,
+    Along = float(Ox * Mx + Oy * My),
+    Outside = float(Ox * Ox + Oy * Oy - Radius * Radius),
+    Part = part(Along, Outside, Length2, float(Radius), Opacity, Bottom, Top, H0, H1),
+    clear2(Veils, Fx, Fy, Mx, My, Length2, Slope, Clarity * Part);
+clear2(_Veils, _Fx, _Fy, _Mx, _My, _Length2, _Slope, Clarity) ->
     Clarity.
 
-clear3([{Center, Radius, Opacity} | Veils], From, Move, Length2, Clarity) when Clarity > 0 ->
+clear3([Veil | Veils], From, Move, Length2, Clarity) when Clarity > 0 ->
+    Center = element(1, Veil),
+    Radius = element(2, Veil),
     Out = boids_vec:sub(From, Center),
-    Part = part(float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, float(Radius), Opacity),
+    Part = part(
+        float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, float(Radius), element(3, Veil)
+    ),
     clear3(Veils, From, Move, Length2, Clarity * Part);
 clear3(_Veils, _From, _Move, _Length2, Clarity) ->
     Clarity.
@@ -412,6 +564,37 @@ part(Along, Outside, Length2, Radius, Opacity) when
                 {false, _} -> 1.0
             end;
         %% The line does not come into the circle, or it has no length.
+        false ->
+            1.0
+    end.
+
+%% As part/5, for a circle that dims only the heights from Low to High,
+%% and a line with the height H0 at its start and H1 at its end. The
+%% circle dims only the part of the line in it that has these heights.
+part(Along, Outside, Length2, Radius, Opacity, Low, High, H0, H1) when
+    is_float(Along), is_float(Outside), is_float(Length2), is_float(Radius)
+->
+    Root = Along * Along - Length2 * Outside,
+    case Root > 0 of
+        true ->
+            Half = math:sqrt(Root),
+            In = max(0.0, (-Along - Half) / Length2),
+            End = min(1.0, (-Along + Half) / Length2),
+            case End > In andalso boids_grid:shared(In, End, Low, High, H0, H1) of
+                %% The circle is before the start of the line, or after
+                %% its end.
+                false ->
+                    1.0;
+                %% The line goes below the circle, or over it.
+                none ->
+                    1.0;
+                Part ->
+                    case 1 - Opacity of
+                        %% A rock: the line stops in it.
+                        +0.0 -> 0.0;
+                        Keep -> math:pow(Keep, Part * math:sqrt(Length2) / (2 * Radius))
+                    end
+            end;
         false ->
             1.0
     end.

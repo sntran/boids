@@ -58,6 +58,8 @@ easily on ice. A terrain has these properties: a map (or a list of
 | `traction` | `1.0` | In the cell, the force of the rules of a boid is multiplied by this number, which is 0 or more. Ice: 0.1. The boid turns, starts and stops slowly. |
 | `cost` | `1 / speed` | The cost of the cell for a way (`steps/2`, `boids_field`): a number more than 0. With the default, the cost of a way is its time. |
 | `data` | `undefined` | A term of yours: a name, a color. The library does not read it. |
+| `bottom` | `0.0` | The height at which the terrain starts: 0.3 for a door with a gap at the floor. See "The heights". |
+| `top` | `infinity` | The height at which the terrain ends: 1.0 for a low wall. See "The heights". |
 
 `blocked => true` with no other key is a wall, and the empty map is an
 open cell with the cost 1. For a blocked terrain, `speed`, `traction`
@@ -127,9 +129,64 @@ true = abs(boids_grid:clarity(Lake, {1.5, 0.5}, {6.5, 0.5}) - math:pow(0.8, 4)) 
 - **A wall** has the opacity 1: a line that touches a wall has the
   clarity 0.0, also when it starts or ends in the wall. The line does
   not go between two walls that touch at a corner.
-- **A cell has no height:** a boid sees over a cell with the opacity 0,
-  and not over a wall, from all the places. See "A wall has no height"
-  in the guide "Walls".
+- **A terrain has heights:** with the keys `bottom` and `top`, a
+  terrain stops or dims only the lines at its heights. See "The
+  heights".
+
+## The heights
+
+A terrain that stops or dims has two heights: it starts at the key
+`bottom`, and it ends at the key `top`. With the defaults, it goes from
+the ground to the sky. With other numbers, it is a low wall, a bridge,
+a door with a gap at the floor or a layer of fog.
+
+```erlang
+Yard = boids_grid:from_rows(["....w.....b...."], #{terrains => #{
+    $w => #{blocked => true, top => 1.0},
+    $b => #{blocked => true, bottom => 3.0, top => 3.5}
+}}),
+%% A person has the heights from 0.0 to 1.8. The low wall stops the
+%% person, and the bridge does not.
+false = boids_grid:walkable(Yard, {4.5, 0.5}, {0.0, 1.8}),
+true = boids_grid:walkable(Yard, {10.5, 0.5}, {0.0, 1.8}),
+%% A bird at the height 3.2 flies over the low wall, and not through
+%% the bridge.
+true = boids_grid:walkable(Yard, {4.5, 0.5}, {3.2, 3.2}),
+false = boids_grid:walkable(Yard, {10.5, 0.5}, {3.2, 3.2}),
+%% A line of sight from the height 1.7 to the height 1.8 goes over the
+%% low wall, and below the bridge.
+1.0 = boids_grid:clarity(Yard, {0.5, 0.5}, {14.5, 0.5}, none, {1.7, 1.8}),
+%% The wall hides the ground behind it from a far place, and not from
+%% a near place.
++0.0 = boids_grid:clarity(Yard, {0.5, 0.5}, {6.5, 0.5}, none, {1.7, 0.0}),
+1.0 = boids_grid:clarity(Yard, {3.5, 0.5}, {8.5, 0.5}, none, {1.7, 0.0}).
+```
+
+- **A span** is the two heights of a thing: `{Bottom, Top}`. The top
+  can be `infinity`. Two spans have a height in common when each of
+  them starts at or below the end of the other: a touch counts.
+- **The walk.** `walkable/3`, `hit/5`, `nearest/4` and `walls/5` have a
+  span for the thing that moves. A blocked cell stops it only when the
+  terrain of the cell and the thing have a height in common.
+- **The sight.** `clarity/5` has a height for each end of the line. A
+  cell dims the line only on the part of it that is at the heights of
+  the terrain of the cell. A line goes over a low wall, below a bridge
+  and through the gap of a door.
+- **The functions with no height** do not read the heights: for
+  `walkable/2`, `hit/4`, `nearest/3`, `walls/4` and `clarity/4`, each
+  terrain goes from the ground to the sky. A field of directions
+  (`boids_field`) and `steps/2` do not read them either: a bridge is a
+  wall for a way. Make the field from a grid in which the cells below
+  the bridge are open.
+- **The ground has no height.** `ground/2` gives the speed and the
+  traction of a cell. A boid uses them only when its body starts at the
+  ground (see "The heights" in `boids_boid`).
+- **A terrain that does not stop and does not dim** (not blocked, with
+  the opacity 0) has no heights: the grid keeps the defaults for it.
+- **A boid** has heights with the option `body`: the keys `bottom`,
+  `top`, `legs` and `eye` (see "The heights" in `boids_boid`).
+- **The cost.** A grid in which no terrain has heights keeps nothing
+  more, and its lines cost the same as with no heights.
 
 ## How a grid keeps its cells
 
@@ -259,13 +316,16 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 
 -export([new/1, from_rows/2, is_grid/1, shape/1]).
 -export([size/1, cell_size/1, origin/1, bounds/1]).
--export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2]).
+-export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2, walkable/3]).
 -export([terrain/1, terrain/2, terrains/1, set_terrain/3, set_cost/3, ground/2]).
--export([steps/2, hit/3, hit/4, clarity/3, clarity/4, clearance/3]).
--export([nearest/2, nearest/3, walls/3, walls/4]).
--export([ways/3]).
+-export([steps/2, hit/3, hit/4, hit/5, clarity/3, clarity/4, clarity/5, clearance/3]).
+-export([nearest/2, nearest/3, nearest/4, walls/3, walls/4, walls/5]).
+-export([ways/3, overlap/2, shared/6, level/1]).
 
--export_type([grid/0, cell/0, shape/0, terrain/0]).
+%% These are in the loop of the cells of a line of sight.
+-compile({inline, [sum/6, stops/3, haze/1]}).
+
+-export_type([grid/0, cell/0, shape/0, terrain/0, span/0, slope/0]).
 
 %% The cells of a grid: the terrains, and the terrain of each cell.
 -record(land, {
@@ -282,7 +342,7 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
     near :: binary(),
     %% The terrains, in the order of the terms. The terrain with the
     %% number N is the element N + 1: {Blocked, Cost, Speed, Traction,
-    %% Opacity, Data}. Each terrain has a cell.
+    %% Opacity, Data, Bottom, Top}. Each terrain has a cell.
     terrains :: tuple(),
     %% The number of the cells of each terrain.
     counts :: tuple(),
@@ -293,7 +353,15 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
     depths :: tuple(),
     %% For each terrain, {Speed, Traction}, or none when each of them
     %% is {1.0, 1.0}.
-    grounds :: tuple() | none
+    grounds :: tuple() | none,
+    %% For each terrain, its heights {Bottom, Top}, or none when each
+    %% blocked terrain goes from the ground to the sky.
+    spans :: tuple() | none,
+    %% For each terrain, what one cell removes from a line of sight
+    %% that has heights: the term of depths, or {Depth, Bottom, Top}
+    %% for a terrain with heights. none when each terrain with an
+    %% opacity goes from the ground to the sky.
+    veils :: tuple() | none
 }).
 
 -record(boids_grid, {
@@ -301,7 +369,10 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
     origin :: {float(), float()},
     cols :: pos_integer(),
     rows :: pos_integer(),
-    land :: #land{} | undefined
+    land :: #land{} | undefined,
+    %% The heights of the thing that asks (hit/5), or none. A grid that
+    %% a function gives has none.
+    span = none :: none | span()
 }).
 
 %% A grid of hexagons: the fields of a grid of squares, and the layout
@@ -313,6 +384,7 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
     cols :: pos_integer(),
     rows :: pos_integer(),
     land :: #land{} | undefined,
+    span = none :: none | span(),
     shape :: {hex, pointy | flat, odd | even},
     %% The calculations of the hexagons (boids_hex).
     layout :: boids_hex:layout(),
@@ -330,19 +402,26 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
     speed => number(),
     traction => number(),
     cost => number() | infinity,
-    data => term()
+    data => term(),
+    bottom => number(),
+    top => number() | infinity
 }.
+%% The heights of a thing: from its bottom to its top.
+-type span() :: {Bottom :: number(), Top :: number() | infinity}.
+%% The heights of a line of sight, at its start and at its end.
+-type slope() :: {number(), number()}.
 
 %% The two records of a grid start with the same fields: these read
 %% them from the two.
 -define(COLS(Grid), element(#boids_grid.cols, Grid)).
 -define(ROWS(Grid), element(#boids_grid.rows, Grid)).
 -define(LAND(Grid), element(#boids_grid.land, Grid)).
+-define(SPAN(Grid), element(#boids_grid.span, Grid)).
 
 %% The terrain of an open cell with the cost 1, and of a wall.
--define(OPEN, {false, 1.0, 1.0, 1.0, 0.0, undefined}).
--define(WALL, {true, infinity, 1.0, 1.0, 1.0, undefined}).
--define(KEYS, [blocked, opacity, speed, traction, cost, data]).
+-define(OPEN, {false, 1.0, 1.0, 1.0, 0.0, undefined, 0.0, infinity}).
+-define(WALL, {true, infinity, 1.0, 1.0, 1.0, undefined, 0.0, infinity}).
+-define(KEYS, [blocked, opacity, speed, traction, cost, data, bottom, top]).
 
 -define(OPTIONS, [size, cell_size, origin, blocked, costs, terrains, shape]).
 
@@ -556,7 +635,9 @@ origin_option(Origin) -> error({bad_option, {origin, Origin}}).
 
 -doc "True for a grid of this module: of squares or of hexagons.".
 -spec is_grid(term()) -> boolean().
-is_grid(Term) -> is_record(Term, boids_grid) orelse is_record(Term, boids_hex).
+is_grid(#boids_grid{land = #land{}}) -> true;
+is_grid(#boids_hex{land = #land{}}) -> true;
+is_grid(_Term) -> false.
 
 -doc """
 The form of the cells: `square`, or `{hex, Orientation, Offset}` for
@@ -625,8 +706,8 @@ costs(Grid) ->
     Land = ?LAND(Grid),
     Costs = list_to_tuple([
         case Kind of
-            {true, _, _, _, _, _} -> -1.0;
-            {false, Cost, _, _, _, _} -> Cost
+            {true, _, _, _, _, _, _, _} -> -1.0;
+            {false, Cost, _, _, _, _, _, _} -> Cost
         end
      || Kind <- tuple_to_list(Land#land.terrains)
     ]),
@@ -639,6 +720,15 @@ blocked(Grid, Cell) -> room(Grid, Cell, none) =:= 0.
 -doc "True when a boid with this grid can be at the position `Pos`.".
 -spec walkable(grid(), vec()) -> boolean().
 walkable(Grid, Pos) -> room(Grid, cell(Grid, Pos), none) =/= 0.
+
+-doc """
+As `walkable/2`, for a thing with the heights `Span` (`{Bottom, Top}`):
+a blocked cell stops the thing only when the heights of its terrain and
+the heights of the thing overlap (see "The heights"). A place outside
+the grid stops each thing.
+""".
+-spec walkable(grid(), vec(), span()) -> boolean().
+walkable(Grid, Pos, Span) -> walkable(aim(Grid, Span), Pos).
 
 -doc """
 The terrain of a cell: a map with all the keys of a terrain (see "The
@@ -679,8 +769,17 @@ terrains(Grid) ->
     lists:zip([described(Kind) || Kind <- tuple_to_list(Terrains)], tuple_to_list(Counts)).
 
 %% The terrain of a kind, as a map.
-described({Blocked, Cost, Speed, Traction, Opacity, Data}) ->
-    #{blocked => Blocked, opacity => Opacity, speed => Speed, traction => Traction, cost => Cost, data => Data}.
+described({Blocked, Cost, Speed, Traction, Opacity, Data, Bottom, Top}) ->
+    #{
+        blocked => Blocked,
+        opacity => Opacity,
+        speed => Speed,
+        traction => Traction,
+        cost => Cost,
+        data => Data,
+        bottom => Bottom,
+        top => Top
+    }.
 
 -doc """
 The speed and the traction of the ground at a position: `{Speed,
@@ -755,9 +854,10 @@ at(_Grid, _Cell) ->
 %% --- The terrains ----------------------------------------------------
 
 %% The kind of a terrain: {Blocked, Cost, Speed, Traction, Opacity,
-%% Data}, with floats. Two terrains with the same effect have the same
-%% kind: a blocked terrain has no cost, no speed and no traction. A bad
-%% terrain is an error.
+%% Data, Bottom, Top}, with floats. Two terrains with the same effect
+%% have the same kind: a blocked terrain has no cost, no speed and no
+%% traction, and a terrain that stops nothing and dims nothing has no
+%% heights. A bad terrain is an error.
 kind(Terrain0) ->
     Terrain = boids_boid:to_map(Terrain0),
     [] = maps:keys(Terrain) -- ?KEYS,
@@ -773,11 +873,19 @@ kind(Terrain0) ->
     true = is_cost(Speed) andalso boids_vec:is_size(Traction),
     true = is_number(Opacity) andalso Opacity >= 0 andalso Opacity =< 1,
     Data = maps:get(data, Terrain, undefined),
-    case Blocked of
+    Bottom = maps:get(bottom, Terrain, 0.0),
+    Top = maps:get(top, Terrain, infinity),
+    true = boids_vec:is_size(Bottom),
+    true = Top =:= infinity orelse boids_vec:is_size(Top) andalso Top >= Bottom,
+    case {Blocked, Opacity > 0} of
         %% The sum with 0.0 makes 0.0 of the float -0.0.
-        true -> {true, infinity, 1.0, 1.0, Opacity + 0.0, Data};
-        false -> {false, float(Cost), float(Speed), Traction + 0.0, Opacity + 0.0, Data}
+        {true, _} -> {true, infinity, 1.0, 1.0, Opacity + 0.0, Data, Bottom + 0.0, height(Top)};
+        {false, true} -> {false, float(Cost), float(Speed), Traction + 0.0, Opacity + 0.0, Data, Bottom + 0.0, height(Top)};
+        {false, false} -> {false, float(Cost), float(Speed), Traction + 0.0, 0.0, Data, 0.0, infinity}
     end.
+
+height(infinity) -> infinity;
+height(Top) -> Top + 0.0.
 
 opacity(true) -> 1.0;
 opacity(false) -> 0.0.
@@ -785,15 +893,31 @@ opacity(false) -> 0.0.
 %% The values of a land that come from its terrains.
 derive(Land = #land{terrains = Terrains}) ->
     Kinds = tuple_to_list(Terrains),
-    Grounds = [{Speed, Traction} || {_, _, Speed, Traction, _, _} <- Kinds],
+    Grounds = [{Speed, Traction} || {_, _, Speed, Traction, _, _, _, _} <- Kinds],
+    Depths = [depth(Opacity) || {_, _, _, _, Opacity, _, _, _} <- Kinds],
+    Spans = [{Bottom, Top} || {_, _, _, _, _, _, Bottom, Top} <- Kinds],
     Land#land{
-        depths = list_to_tuple([depth(Opacity) || {_, _, _, _, Opacity, _} <- Kinds]),
+        depths = list_to_tuple(Depths),
         grounds =
             case lists:all(fun(Ground) -> Ground =:= {1.0, 1.0} end, Grounds) of
                 true -> none;
                 false -> list_to_tuple(Grounds)
+            end,
+        spans =
+            case [Span || {{true, _, _, _, _, _, _, _}, Span} <- lists:zip(Kinds, Spans), Span =/= {+0.0, infinity}] of
+                [] -> none;
+                _ -> list_to_tuple(Spans)
+            end,
+        %% A terrain with no opacity has no heights (kind/1).
+        veils =
+            case lists:all(fun(Span) -> Span =:= {+0.0, infinity} end, Spans) of
+                true -> none;
+                false -> list_to_tuple([veil(Depth, Span) || {Depth, Span} <- lists:zip(Depths, Spans)])
             end
     }.
+
+veil(Depth, {+0.0, infinity}) -> Depth;
+veil(Depth, {Bottom, Top}) -> {Depth, Bottom, Top}.
 
 %% What one cell with an opacity removes from the sight: a line of the
 %% length L in the cell keeps exp(-Depth * L) = (1 - Opacity) ^ L.
@@ -937,7 +1061,9 @@ land(Totals) ->
         counts = list_to_tuple([map_get(Kind, Totals) || Kind <- Terrains]),
         open = open(Totals),
         depths = {},
-        grounds = none
+        grounds = none,
+        spans = none,
+        veils = none
     }),
     {Land, maps:from_list(lists:zip(Terrains, lists:seq(0, length(Terrains) - 1)))}.
 
@@ -988,7 +1114,7 @@ write(Grid, Kind, Ixs) ->
 
 %% The number of the open cells.
 open(Totals) ->
-    lists:sum([Count || {false, _, _, _, _, _} := Count <- Totals]).
+    lists:sum([Count || {false, _, _, _, _, _, _, _} := Count <- Totals]).
 
 %% The number of a kind in the terrains of a grid, or none.
 number_of(_Kind, Terrains, Place) when Place > tuple_size(Terrains) -> none;
@@ -1047,7 +1173,7 @@ renumbered(_Index, _Numbers) -> 0.
 
 %% True when the cells of a terrain stop the walk, and when they dim
 %% the sight.
-seeds({Blocked, _Cost, _Speed, _Traction, Opacity, _Data}) -> {Blocked, Opacity > 0}.
+seeds({Blocked, _Cost, _Speed, _Traction, Opacity, _Data, _Bottom, _Top}) -> {Blocked, Opacity > 0}.
 
 seed(true) -> 0;
 seed(false) -> ?FAR.
@@ -1270,11 +1396,79 @@ least(Value, Beside, _A, B, C, high) -> min(Value, 1 + min(Beside, min(B, C))).
 %% cell outside the grid. With a box, a cell outside the grid is the
 %% cell at its place in the box: it has 1 when it is open, because the
 %% cells around it in the box are not the cells around it in the grid.
+%%
+%% For a thing with heights (the span of the grid), a blocked cell has
+%% 1 when the thing goes below its terrain, or over it.
 room(Grid, Cell, Box) ->
     case at(Grid, Cell) of
-        outside when Box =:= none -> 0;
-        outside -> min(1, room(Grid, place(Grid, Cell, Box), none));
-        Ix -> binary:at((?LAND(Grid))#land.near, Ix) bsr 4
+        outside when Box =:= none ->
+            0;
+        outside ->
+            min(1, room(Grid, place(Grid, Cell, Box), none));
+        Ix ->
+            Land = ?LAND(Grid),
+            case binary:at(Land#land.near, Ix) bsr 4 of
+                0 when ?SPAN(Grid) =/= none ->
+                    case overlap(element(index(Land, Ix) + 1, Land#land.spans), ?SPAN(Grid)) of
+                        true -> 0;
+                        false -> 1
+                    end;
+                Room ->
+                    Room
+            end
+    end.
+
+%% The grid for a thing with the heights Span. A grid in which each
+%% blocked terrain goes from the ground to the sky does not change.
+aim(Grid, Span = {Bottom, Top}) when
+    is_number(Bottom), Bottom >= 0, Top =:= infinity orelse is_number(Top) andalso Top >= Bottom
+->
+    case (?LAND(Grid))#land.spans of
+        none -> Grid;
+        _ -> setelement(#boids_grid.span, Grid, Span)
+    end.
+
+-doc false.
+%% True when no terrain of a grid has heights for the sight: a line
+%% with heights (clarity/5) then has the clarity of a line with none.
+-spec level(grid()) -> boolean().
+level(Grid) -> (?LAND(Grid))#land.veils =:= none.
+
+-doc false.
+%% True when two things have a height in common: {Bottom, Top} for
+%% each. A number is less than the atom infinity.
+-spec overlap(span(), span()) -> boolean().
+overlap({Bottom, Top}, {Low, High}) -> Bottom =< High andalso Low =< Top.
+
+-doc false.
+%% The part of a line between its parts T0 and T1 that is in the
+%% heights from Bottom to Top: the length of that part (as a part of
+%% the line), or none. The line has the height H0 at its start (the
+%% part 0), and the height H1 at its end (the part 1).
+%%
+%% The floats can put T1 a little before T0, for a line that only
+%% touches a cell: the part is then the point T0.
+-spec shared(number(), number(), number(), number() | infinity, number(), number()) -> number() | none.
+shared(T0, T1, Bottom, Top, H0, H1) when T1 < T0 ->
+    shared(T0, T0, Bottom, Top, H0, H1);
+shared(T0, T1, Bottom, Top, H0, H1) when H0 == H1 ->
+    case H0 >= Bottom andalso H0 =< Top of
+        true -> T1 - T0;
+        false -> none
+    end;
+shared(T0, T1, Bottom, Top, H0, H1) ->
+    Rise = H1 - H0,
+    Low = (Bottom - H0) / Rise,
+    {In, Out} =
+        case {Rise > 0, Top} of
+            {true, infinity} -> {max(T0, Low), T1};
+            {true, _} -> {max(T0, Low), min(T1, (Top - H0) / Rise)};
+            {false, infinity} -> {T0, min(T1, Low)};
+            {false, _} -> {max(T0, (Top - H0) / Rise), min(T1, Low)}
+        end,
+    case Out >= In of
+        true -> Out - In;
+        false -> none
     end.
 
 %% What the sight meets in a cell: stop for a wall and for a cell
@@ -1282,19 +1476,25 @@ room(Grid, Cell, Box) ->
 %% with an opacity, and the clearance of the sight (an integer, 1 or
 %% more) for a clear cell. With a box, a clear cell outside the grid
 %% has 1, as for room/3.
-glance(Grid, Cell, Box) ->
+%%
+%% View is flat for a line with no heights. For a line with heights
+%% (its slope), a cell of a terrain with heights gives {Depth, Bottom,
+%% Top}, where Depth is stop or a float: the line can go below the
+%% terrain, or over it (sum/6).
+glance(Grid, Cell, Box, View) ->
     case at(Grid, Cell) of
         outside when Box =:= none ->
             stop;
         outside ->
-            case glance(Grid, place(Grid, Cell, Box), none) of
+            case glance(Grid, place(Grid, Cell, Box), none, View) of
                 Clear when is_integer(Clear) -> 1;
                 Other -> Other
             end;
         Ix ->
             Land = ?LAND(Grid),
             case binary:at(Land#land.near, Ix) band 15 of
-                0 -> element(index(Land, Ix) + 1, Land#land.depths);
+                0 when View =:= flat -> element(index(Land, Ix) + 1, Land#land.depths);
+                0 -> element(index(Land, Ix) + 1, Land#land.veils);
                 Clear -> Clear
             end
     end.
@@ -1336,7 +1536,7 @@ does a position in a cell with an opacity for `sight`.
 clearance(Grid, Pos, walk) ->
     max(0.0, free(Grid, room(Grid, cell(Grid, Pos), none)));
 clearance(Grid, Pos, sight) ->
-    case glance(Grid, cell(Grid, Pos), none) of
+    case glance(Grid, cell(Grid, Pos), none, flat) of
         Clear when is_integer(Clear) -> max(0.0, free(Grid, Clear));
         _Dim -> 0.0
     end.
@@ -1367,7 +1567,7 @@ steps(Grid = #boids_grid{}, Cell = {I, J}) ->
                 Cost =/= infinity,
                 Di =:= 0 orelse Dj =:= 0 orelse
                     not (blocked(Grid, {I + Di, J}) orelse blocked(Grid, {I, J + Dj})),
-                Length <- [span(Di, Dj)]
+                Length <- [stride(Di, Dj)]
             ]
     end;
 steps(Grid = #boids_hex{layout = Layout}, Cell) ->
@@ -1381,8 +1581,8 @@ steps(Grid = #boids_hex{layout = Layout}, Cell) ->
             ]
     end.
 
-span(Di, Dj) when Di =:= 0; Dj =:= 0 -> 1.0;
-span(_Di, _Dj) -> math:sqrt(2).
+stride(Di, Dj) when Di =:= 0; Dj =:= 0 -> 1.0;
+stride(_Di, _Dj) -> math:sqrt(2).
 
 -doc false.
 %% For a field of directions: the costs of the cells of the rectangle
@@ -1395,7 +1595,7 @@ span(_Di, _Dj) -> math:sqrt(2).
 ways(Grid, {I0, J0, I1, J1}, One) ->
     Land = ?LAND(Grid),
     Cols = ?COLS(Grid),
-    Costs = list_to_tuple([Cost || {_, Cost, _, _, _, _} <- tuple_to_list(Land#land.terrains)]),
+    Costs = list_to_tuple([Cost || {_, Cost, _, _, _, _, _, _} <- tuple_to_list(Land#land.terrains)]),
     Lines = [indexes(Land, J * Cols + I0, I1 - I0 + 1) || J <- lists:seq(J0, J1)],
     %% A number is less than the atom infinity, the cost of a blocked
     %% cell.
@@ -1447,6 +1647,16 @@ hit(Grid, From, To, Box) ->
         {At, Normal, _Blocked} -> {At, Normal};
         Other -> Other
     end.
+
+-doc """
+As `hit/4`, for a thing with the heights `Span` (`{Bottom, Top}`): the
+line stops only at a blocked cell whose terrain has a height in common
+with the thing (see "The heights"). The thing goes below the other
+blocked cells, or over them.
+""".
+-spec hit(grid(), vec(), vec(), none | {vec(), vec()}, span()) -> none | inside | {vec(), vec()}.
+hit(Grid, From, To, Box, Span) ->
+    hit(aim(Grid, Span), From, To, Box).
 
 %% As hit/4, with the blocked cells of the contact: none, inside, or
 %% {At, Normal, Blocked}.
@@ -1617,22 +1827,41 @@ shorter than `clearance(Grid, From, sight)` costs one read of a byte.
 """.
 -spec clarity(grid(), vec(), vec(), none | {vec(), vec()}) -> float().
 clarity(Grid, From, To, Box) ->
-    case depth(Grid, From, To, Box, 0.0) of
-        stop -> 0.0;
-        Depth when Depth > 0 -> math:exp(-Depth);
-        _Clear -> 1.0
+    cleared(depth(Grid, From, To, Box, flat, 0.0)).
+
+-doc """
+As `clarity/4`, for a line with heights: `Slope` is `{FromHeight,
+ToHeight}`, the heights of the line at `From` and at `To`. A cell dims
+the line only where the height of the line is in the heights of the
+terrain of the cell, from its `bottom` to its `top` (see "The
+heights"). Thus a line goes over a low wall, and below a bridge.
+
+A cell outside the grid goes from the ground to the sky. In a grid in
+which no terrain has heights, the result is that of `clarity/4`, with
+the same work.
+""".
+-spec clarity(grid(), vec(), vec(), none | {vec(), vec()}, slope()) -> float().
+clarity(Grid, From, To, Box, Slope = {H0, H1}) when is_number(H0), is_number(H1) ->
+    case (?LAND(Grid))#land.veils of
+        none -> clarity(Grid, From, To, Box);
+        _ -> cleared(depth(Grid, From, To, Box, Slope, 0.0))
     end.
+
+cleared(stop) -> 0.0;
+cleared(Depth) when Depth > 0 -> math:exp(-Depth);
+cleared(_Clear) -> 1.0.
 
 %% What the cells of a line remove from the sight: stop, or the sum of
 %% the depth of each cell multiplied by the length of the line in that
 %% cell (in cells), added to Acc. From a clear cell with the clearance
 %% N, the next N - 1 cells are clear in each direction: the line starts
-%% again at the end of these cells.
-depth(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, To = {X1, Y1}, Box, Acc) ->
+%% again at the end of these cells. View is flat, or the slope of a
+%% line with heights.
+depth(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, To = {X1, Y1}, Box, View, Acc) ->
     Gx = (X0 - Ox) / Side,
     Gy = (Y0 - Oy) / Side,
     Cell = {floor(Gx), floor(Gy)},
-    case glance(Grid, Cell, Box) of
+    case glance(Grid, Cell, Box, View) of
         stop ->
             stop;
         Seen ->
@@ -1645,133 +1874,189 @@ depth(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, 
                     Dx = (X1 - X0) / Side,
                     Dy = (Y1 - Y0) / Side,
                     Length = math:sqrt(Dx * Dx + Dy * Dy),
-                    case leap(Seen, Length, Seen - 1) of
+                    case leap(Grid, Seen, Length) of
                         done ->
                             Acc;
                         {to, Part} ->
-                            depth(Grid, boids_vec:lerp(From, To, Part), To, Box, Acc);
+                            depth(Grid, boids_vec:lerp(From, To, Part), To, Box, rise(View, Part), Acc);
                         no ->
                             {Sx, Tx, Ex} = axis(Gx, Dx),
                             {Sy, Ty, Ey} = axis(Gy, Dy),
-                            Line = {From, To, Length, Last},
+                            Line = {From, To, Length, Last, View},
                             see(Grid, Box, Cell, haze(Seen), 0.0, {Sx, Sy}, {Tx, Ty}, {Ex, Ey}, Line, Acc)
                     end
             end
     end;
-depth(Grid = #boids_hex{layout = Layout, cell_size = Width}, From, To, Box, Acc) ->
+depth(Grid = #boids_hex{layout = Layout, cell_size = Width}, From, To, Box, View, Acc) ->
     Cell = boids_hex:cell(Layout, From),
-    case glance(Grid, Cell, Box) of
+    case glance(Grid, Cell, Box, View) of
         stop ->
             stop;
         Seen ->
             Length = boids_vec:dist(From, To) / Width,
-            case leap(Seen, Length, Seen * ?HALF_SQRT3 - 1.155) of
+            case leap(Grid, Seen, Length) of
                 done ->
                     Acc;
                 {to, Part} ->
-                    depth(Grid, boids_vec:lerp(From, To, Part), To, Box, Acc);
+                    depth(Grid, boids_vec:lerp(From, To, Part), To, Box, rise(View, Part), Acc);
                 no ->
                     case boids_hex:inside(Layout, Cell, To) of
                         true ->
-                            Acc + haze(Seen) * Length;
+                            sum(Acc, haze(Seen), 0.0, 1, Length, View);
                         false ->
                             Line = boids_hex:line(Layout, From, To),
-                            End = {To, Length, boids_hex:axial(Layout, boids_hex:cell(Layout, To))},
+                            End = {To, Length, boids_hex:axial(Layout, boids_hex:cell(Layout, To)), View},
                             pass(Grid, Box, Line, End, boids_hex:axial(Layout, Cell), haze(Seen), 0.0, Acc)
                     end
             end
     end.
 
 %% From a clear cell with the clearance Seen, a line of the length
-%% Length (in cells) can go the length Free with no look at a cell:
-%% done when the line ends before that, {to, Part} with the part of the
-%% line where it starts again, or no for a cell with a small clearance,
-%% or with an opacity.
-leap(Seen, Length, Free) when is_integer(Seen), Seen >= ?LEAP ->
+%% Length (in cells) can go some distance with no look at a cell: done
+%% when the line ends before that, {to, Part} with the part of the line
+%% where it starts again, or no for a cell with a small clearance, or
+%% with an opacity.
+leap(Grid, Seen, Length) when is_integer(Seen), Seen >= ?LEAP ->
+    Free = clear_cells(Grid, Seen),
     case Length =< Free of
         true -> done;
         false -> {to, Free / Length}
     end;
-leap(_Seen, _Length, _Free) ->
+leap(_Grid, _Seen, _Length) ->
     no.
+
+%% The length (in cells) from a point of a cell with the clearance Seen
+%% in which each cell is clear: see free/2.
+clear_cells(#boids_grid{}, Seen) -> Seen - 1;
+clear_cells(#boids_hex{}, Seen) -> Seen * ?HALF_SQRT3 - 1.155.
+
+%% The slope of a line from its part Part to its end.
+rise(flat, _Part) -> flat;
+rise({H0, H1}, Part) -> {H0 + Part * (H1 - H0), H1}.
 
 %% The depth of one cell: a clear cell has none.
 haze(Clear) when is_integer(Clear) -> 0.0;
 haze(Depth) -> Depth.
 
+%% The depth of a line after its part from T0 to T in a cell with the
+%% depth Depth, or stop. A cell of a terrain with heights ({Depth,
+%% Bottom, Top}, see glance/4) dims the line only where the height of
+%% the line is in the heights of the terrain. Such a wall stops the
+%% line only there.
+sum(Acc, Depth, T0, T, Length, _View) when is_float(Depth) ->
+    Acc + Depth * (T - T0) * Length;
+sum(Acc, {Depth, Bottom, Top}, T0, T, Length, {H0, H1}) ->
+    case shared(T0, T, Bottom, Top, H0, H1) of
+        none -> Acc;
+        _Part when Depth =:= stop -> stop;
+        Part -> Acc + Depth * Part * Length
+    end.
+
+%% True when a cell stops a line that touches it at the part T of the
+%% line: a wall, or a wall with heights when the line has one of these
+%% heights there.
+stops(stop, _T, _View) ->
+    true;
+stops({stop, Bottom, Top}, T, {H0, H1}) ->
+    Height = H0 + T * (H1 - H0),
+    Height >= Bottom andalso Height =< Top;
+stops(_Seen, _T, _View) ->
+    false.
+
 %% The squares along a line, as walk/7. The line came into Cell at the
 %% part T0 of the line, and Depth is the depth of that cell. The line
 %% ends in the cell Last of its end: an end on an edge of a cell is in
 %% one cell only, as with cell/2, and the line does not touch the other.
-see(_Grid, _Box, Last, Depth, T0, _S, _Ts, _E, {_From, _To, Length, Last}, Acc) ->
-    Acc + Depth * (1 - T0) * Length;
-see(Grid, Box, {I, J}, Depth, T0, S = {Sx, Sy}, {Tx, Ty}, E = {Ex, Ey}, Line = {_From, _To, Length, Last}, Acc) ->
+see(_Grid, _Box, Last, Depth, T0, _S, _Ts, _E, {_From, _To, Length, Last, View}, Acc) ->
+    sum(Acc, Depth, T0, 1, Length, View);
+see(Grid, Box, {I, J}, Depth, T0, S = {Sx, Sy}, {Tx, Ty}, E = {Ex, Ey}, Line = {_From, _To, Length, Last, View}, Acc) ->
     T = min(Tx, Ty),
     if
         T > 1 ->
             %% The floats put the end of the line before the edge of
             %% its cell.
-            last(Grid, Box, Last, Acc + Depth * (1 - T0) * Length);
+            last(Grid, Box, Last, View, sum(Acc, Depth, T0, 1, Length, View));
         Tx < Ty ->
-            enter(Grid, Box, {I + Sx, J}, T, S, {Tx + Ex, Ty}, E, Line, Acc + Depth * (T - T0) * Length);
+            enter(Grid, Box, {I + Sx, J}, T, S, {Tx + Ex, Ty}, E, Line, sum(Acc, Depth, T0, T, Length, View));
         Ty < Tx ->
-            enter(Grid, Box, {I, J + Sy}, T, S, {Tx, Ty + Ey}, E, Line, Acc + Depth * (T - T0) * Length);
+            enter(Grid, Box, {I, J + Sy}, T, S, {Tx, Ty + Ey}, E, Line, sum(Acc, Depth, T0, T, Length, View));
         true ->
             %% The line goes through a corner: a wall beside the corner
             %% stops it.
-            case glance(Grid, {I + Sx, J}, Box) =:= stop orelse glance(Grid, {I, J + Sy}, Box) =:= stop of
+            case
+                stops(glance(Grid, {I + Sx, J}, Box, View), T, View) orelse
+                    stops(glance(Grid, {I, J + Sy}, Box, View), T, View)
+            of
                 true ->
                     stop;
                 false ->
                     Next = {I + Sx, J + Sy},
-                    enter(Grid, Box, Next, T, S, {Tx + Ex, Ty + Ey}, E, Line, Acc + Depth * (T - T0) * Length)
+                    enter(Grid, Box, Next, T, S, {Tx + Ex, Ty + Ey}, E, Line, sum(Acc, Depth, T0, T, Length, View))
             end
     end.
 
 %% The line has no length in the cell of its end: only a wall there
 %% changes the result.
-last(Grid, Box, Last, Acc) ->
-    case glance(Grid, Last, Box) of
-        stop -> stop;
-        _Seen -> Acc
+last(_Grid, _Box, _Last, _View, stop) ->
+    stop;
+last(Grid, Box, Last, View, Acc) ->
+    case stops(glance(Grid, Last, Box, View), 1, View) of
+        true -> stop;
+        false -> Acc
     end.
 
 %% The line comes into a cell at the part T of the line.
-enter(Grid, Box, Cell, T, S, Ts, E, Line = {From, To, Length, _Last}, Acc) ->
-    case glance(Grid, Cell, Box) of
+enter(_Grid, _Box, _Cell, _T, _S, _Ts, _E, _Line, stop) ->
+    stop;
+enter(Grid, Box, Cell, T, S, Ts, E, Line = {From, To, Length, _Last, View}, Acc) ->
+    case glance(Grid, Cell, Box, View) of
         stop ->
             stop;
         Seen ->
-            case leap(Seen, (1 - T) * Length, Seen - 1) of
-                done -> Acc;
-                {to, Part} -> depth(Grid, boids_vec:lerp(From, To, T + Part * (1 - T)), To, Box, Acc);
-                no -> see(Grid, Box, Cell, haze(Seen), T, S, Ts, E, Line, Acc)
+            case leap(Grid, Seen, (1 - T) * Length) of
+                done ->
+                    Acc;
+                {to, Part} ->
+                    Start = T + Part * (1 - T),
+                    depth(Grid, boids_vec:lerp(From, To, Start), To, Box, rise(View, Start), Acc);
+                no ->
+                    see(Grid, Box, Cell, haze(Seen), T, S, Ts, E, Line, Acc)
             end
     end.
 
 %% The hexagons along a line, as cross/4. The line came into Hex at the
 %% part T0 of the line, and Depth is the depth of that hexagon. The
 %% line ends in the hexagon Last of its end, as with see/10.
-pass(_Grid, _Box, _Line, {_To, Length, Last}, Last, Depth, T0, Acc) ->
-    Acc + Depth * (1 - T0) * Length;
-pass(Grid = #boids_hex{layout = Layout}, Box, Line, End = {To, Length, Last}, Hex, Depth, T0, Acc) ->
+pass(_Grid, _Box, _Line, {_To, Length, Last, View}, Last, Depth, T0, Acc) ->
+    sum(Acc, Depth, T0, 1, Length, View);
+pass(Grid = #boids_hex{layout = Layout}, Box, Line, End = {To, Length, Last, View}, Hex, Depth, T0, Acc) ->
     case boids_hex:exits(Line, Hex) of
         none ->
-            last(Grid, Box, boids_hex:offset(Layout, Last), Acc + Depth * (1 - T0) * Length);
+            last(Grid, Box, boids_hex:offset(Layout, Last), View, sum(Acc, Depth, T0, 1, Length, View));
         {T, Edge, Other} ->
             Next = boids_hex:step(Hex, Edge),
             %% At a corner, the line touches the two hexagons across
             %% it: a wall in one of them stops it.
-            Beside = Other =/= none andalso glance(Grid, boids_hex:offset(Layout, boids_hex:step(Hex, Other)), Box),
-            case Beside =:= stop orelse glance(Grid, boids_hex:offset(Layout, Next), Box) of
+            Beside =
+                Other =/= none andalso
+                    stops(glance(Grid, boids_hex:offset(Layout, boids_hex:step(Hex, Other)), Box, View), T, View),
+            case Beside orelse glance(Grid, boids_hex:offset(Layout, Next), Box, View) of
                 Stop when Stop =:= true; Stop =:= stop ->
                     stop;
                 Seen ->
-                    Sum = Acc + Depth * (T - T0) * Length,
-                    case leap(Seen, (1 - T) * Length, Seen * ?HALF_SQRT3 - 1.155) of
-                        done -> Sum;
-                        {to, Part} -> depth(Grid, boids_hex:point(Line, T + Part * (1 - T)), To, Box, Sum);
-                        no -> pass(Grid, Box, Line, End, Next, haze(Seen), T, Sum)
+                    case sum(Acc, Depth, T0, T, Length, View) of
+                        stop ->
+                            stop;
+                        Sum ->
+                            case leap(Grid, Seen, (1 - T) * Length) of
+                                done ->
+                                    Sum;
+                                {to, Part} ->
+                                    Start = T + Part * (1 - T),
+                                    depth(Grid, boids_hex:point(Line, Start), To, Box, rise(View, Start), Sum);
+                                no ->
+                                    pass(Grid, Box, Line, End, Next, haze(Seen), T, Sum)
+                            end
                     end
             end
     end.
@@ -1795,10 +2080,20 @@ point of a hexagon is the point of its 6 edges nearest to `Pos`.
 """.
 -spec nearest(grid(), vec(), none | {vec(), vec()}) -> vec() | none.
 nearest(Grid, Pos, Box) ->
-    case (?LAND(Grid))#land.open of
-        0 -> none;
-        _ -> near(Grid, Pos, Box)
+    %% A thing with heights can be in a blocked cell.
+    case (?LAND(Grid))#land.open =:= 0 andalso ?SPAN(Grid) =:= none of
+        true -> none;
+        false -> near(Grid, Pos, Box)
     end.
+
+-doc """
+As `nearest/3`, for a thing with the heights `Span` (`{Bottom, Top}`):
+a blocked cell that the thing goes below, or over, is a walkable place
+(see "The heights").
+""".
+-spec nearest(grid(), vec(), none | {vec(), vec()}, span()) -> vec() | none.
+nearest(Grid, Pos, Box, Span) ->
+    nearest(aim(Grid, Span), Pos, Box).
 
 near(Grid = #boids_grid{cols = Cols, rows = Rows}, Pos, Box) ->
     Cell = {I, J} = cell(Grid, Pos),
@@ -1922,6 +2217,15 @@ walls(Grid, Pos, Distance, Box) ->
                 false -> lists:usort(sides(Grid, Pos, Distance, Box))
             end
     end.
+
+-doc """
+As `walls/4`, for a thing with the heights `Span` (`{Bottom, Top}`):
+only the blocked cells that stop the thing are walls (see "The
+heights").
+""".
+-spec walls(grid(), vec(), number(), none | {vec(), vec()}, span()) -> [vec()].
+walls(Grid, Pos, Distance, Box, Span) ->
+    walls(aim(Grid, Span), Pos, Distance, Box).
 
 sides(Grid = #boids_grid{}, Pos = {X, Y}, Distance, Box) ->
     {Bi, Bj} = cell(Grid, Pos),

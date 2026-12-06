@@ -162,6 +162,8 @@ grid has a terrain with these properties:
 | `traction` | 1.0 | | It multiplies the force of the rules of a boid in the cell. |
 | `cost` | `1 / speed` | | The cost of the cell for a way. |
 | `data` | | | A term of yours: a name, a color. |
+| `bottom` | 0.0 | 0.0 | The height at which the terrain starts (see [The heights](#the-heights)). |
+| `top` | | the sky | The height at which the terrain ends. |
 
 ```erlang
 %% A river (~) with a rock (#) in it, and a pane of dark glass (g).
@@ -320,28 +322,153 @@ ok = boids:remove_obstacle(World, door).
   that do not move, and obstacles for the few things that move or
   change.
 
-### A wall has no height
+### The heights
 
-A terrain stops or dims the sight from the ground up, for all the
-boids and from all the places. A bird that flies over a wall is in a
-wall of the grid of the boid that looks, so it is behind the wall. Real
-walls are not all the same:
+A world with two dimensions is flat, but real walls are not all the
+same. A person sees over a low wall, a bridge stops only a tall
+animal, and a door with a gap at the floor shows the feet of the person
+behind it. A terrain thus has two heights: it starts at the key
+`bottom`, and it ends at the key `top`. The body of a boid has heights
+too (the option `body`): `bottom`, `top`, the height of its `legs` and
+the height of its `eye`.
 
-- **A low wall.** A blocked terrain with the opacity 0 is a low wall
-  that all the boids see over, from all the places. In a real place, a
-  taller boid sees over more walls, a boid sees over a low wall from
-  near it but not from far, and a boid that hides behind a low wall is
-  out of the sight of a short boid.
-- **A gap at the floor.** A wall or a door with a gap under it stops the
-  sight of a boid, but light and shadow go through the gap: a boid in a
-  dark room sees the light of a lamp in the next room under the door.
+```erlang
+%% A low wall (w), a bridge (b), and a door with a gap at the floor (d).
+Town = boids_grid:from_rows([
+    "....w....b....d....",
+    "....w....b....d....",
+    "....w....b....d...."
+], #{terrains => #{
+    $w => #{blocked => true, top => 1.0},
+    $b => #{blocked => true, bottom => 3.0, top => 3.5},
+    $d => #{blocked => true, bottom => 0.3}
+}}),
+{ok, World} = boids:start_world(#{
+    bounds => {{0, 0}, {19, 3}},
+    defaults => #{tick => manual, grid => town, rules => []}
+}),
+ok = boids:set_grid(World, town, Town),
+Person = #{radius => 0.3, top => 1.8, eye => 1.7},
+Giraffe = #{radius => 1.0, top => 5.5, legs => 2.0, eye => 5.3},
+Bird = #{radius => 0.2, bottom => 10.0, top => 10.3},
+Cat = #{radius => 0.2, top => 0.25},
+%% Each boid goes to the right, 3 units in each second.
+[{ok, _} = boids:add(World, #{id => Id, pos => Pos, vel => {3.0, 0.0}, body => Body})
+ || {Id, Pos, Body} <- [
+        {ann, {2.5, 0.5}, Person}, {bird, {2.5, 2.5}, Bird},
+        {bob, {7.5, 0.5}, Person}, {tall, {7.5, 1.5}, Giraffe},
+        {cat, {12.5, 1.5}, Cat}, {eve, {12.5, 2.5}, Person}
+    ]],
+ok = boids:step(World, 1.0),
+At = fun(Id) -> {ok, #{pos := Pos}} = boids:lookup(World, Id), Pos end,
+%% The low wall stops Ann at its edge, and the bird flies over it.
+{Ax, 0.5} = At(ann),
+true = Ax < 4.0 andalso Ax > 3.99,
+{5.5, 2.5} = At(bird),
+%% Bob goes below the bridge, which stops the giraffe.
+{10.5, 0.5} = At(bob),
+{Tx, 1.5} = At(tall),
+true = Tx < 9.0 andalso Tx > 8.99,
+%% The cat goes through the gap of the door, which stops Eve.
+{15.5, 1.5} = At(cat),
+{Ex, 2.5} = At(eve),
+true = Ex < 14.0 andalso Ex > 13.99.
+```
 
-The library has none of these now. A later version can give a height to
-a terrain (one more key, as the opacity), a height to the eye of a
-boid, and a gap at the floor for light. Until then, a game can give a
-boid another sight with `handle_sense/2`: it can add a boid behind a
-low wall to the neighbors, for example with a second grid of the tall
-walls and `boids_grid:clarity/3`.
+The sight has the same heights. A boid looks from the height of its
+eye to the top of a neighbor and, when a thing dims that line, to its
+bottom:
+
+```erlang
+Yard = boids_grid:from_rows([
+    "....w....d....",
+    "....w....d....",
+    "....w....d...."
+], #{terrains => #{
+    $w => #{blocked => true, top => 1.0},
+    $d => #{blocked => true, bottom => 0.3}
+}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {14, 3}}}),
+ok = boids:set_grid(World, yard, Yard),
+Person = #{radius => 0.3, top => 1.8, eye => 1.7},
+{ok, Space, Ann} = boids:join(World, #{id => ann, pos => {2.5, 1.5}, grid => yard, body => Person}),
+{ok, bob} = boids:add(World, #{id => bob, pos => {7.5, 1.5}, tick => manual, body => Person}),
+{ok, eve} = boids:add(World, #{id => eve, pos => {11.5, 1.5}, tick => manual, body => Person}),
+%% Ann sees Bob over the low wall. The door hides Eve.
+[#{id := bob}] = boids:sense(Space, Ann),
+%% A cat between the wall and the door looks from the height 0.25. It
+%% sees the feet of Eve below the door, and the wall hides Ann.
+Cat = boids_boid:new(#{id => cat, pos => {6.5, 1.5}, grid => yard, body => #{radius => 0.2, top => 0.25}}),
+[#{id := bob}, #{id := eve}] = boids:sense(Space, Cat).
+```
+
+- **The rule.** A thing stops, dims or pushes another thing only when
+  the two have a height in common. A terrain goes from its `bottom` to
+  its `top`, and a body does too. A touch counts: a cat with the top
+  0.3 does not go below a door with the bottom 0.3.
+- **The defaults change nothing.** A terrain with no heights goes from
+  the ground to the sky, and a body with no heights is at the ground.
+  Each wall then stops each boid, and hides the boids behind it.
+- **The walk.** A blocked cell, a blocked obstacle and a blocked body
+  stop only a boid whose body has a height in common with them. The
+  legs are a part of the body for the walk.
+- **The ground.** Mud and ice change the movement of a boid only when
+  its body starts at the ground: a bird is not slow over the mud.
+- **The sight.** A line of sight starts at the height of the eye, and
+  ends at the top or at the bottom of the neighbor. A cell, an obstacle
+  or a body dims the line only on the part of the line that is at its
+  heights. The same low wall hides a cat from a far person, and not
+  from a person who is at the wall.
+- **The legs.** A body hides only from the top of its legs to its top:
+  a cat sees between the legs of a giraffe. Use them for an animal
+  with long legs, a table, a cart.
+- **An obstacle** has the same two keys in its terrain
+  (`boids:set_obstacle/5`): a cloud with `bottom => 2.0`, a low rock
+  with `top => 0.5`.
+- **A boid with no body** is a point on the ground, and it looks from
+  the ground. It goes below a door with a gap: give a body with a `top`
+  to each boid that the door must stop.
+- **The rules.** The rule `walls` gets only the walls with a height in
+  common with the body, and the rule `avoid` only such obstacles. For
+  the rules `separation` and `dodge`, two bodies with no height in
+  common are two points.
+- **Three dimensions.** A world with three dimensions has no grid, and
+  the position of a boid has its height: the heights of the bodies and
+  of the obstacles have no effect there.
+- **The cost.** A grid in which no terrain has heights keeps nothing
+  more, and a step in which nothing that dims has heights makes one
+  line for each neighbor, as before. With heights, a boid makes a
+  second line for each neighbor that a thing dims. For one boid with 14
+  neighbors that each have a radius and the opacity 0.3, the sight and
+  the rules took 9.0 µs, and 10.1 µs when each boid also has a top and
+  an eye. In a world of 1,000 boids among rooms, a step of all the
+  boids (`boids:step/2`) took 13.6 ms with no body and 13.8 ms with the
+  body of a person (the radius 0.3, the top 1.8, the eye 1.7). With
+  walls that have the top 2.5, it took 13.5 ms. With walls that have
+  the top 1.0, over which each person sees more neighbors, it took
+  14.0 ms. When each person also has the opacity 0.3, it took 15.3 ms
+  and 14.9 ms (the median of 3 runs, and the runs differ by about
+  1 ms).
+- **The limits.**
+  - A terrain has one bottom and one top: a wall with a window is two
+    kinds of cells, and not one cell with a hole.
+  - The ground is flat. A boid on a bridge is a boid with its bottom
+    at the top of the bridge, and your code changes its body at the
+    start of the bridge. There are no slopes and no stairs.
+  - A boid makes two lines to a neighbor: to its top, and to its
+    bottom. It does not see a neighbor of which only the middle shows.
+  - A field of directions (`boids_field`) does not read the heights: a
+    bridge and a low wall are walls for a way. Make the field from a
+    grid in which the cells below the bridge are open.
+  - Light does not go through a gap. A lamp behind a door is a thing
+    of your game.
+
+These are the usual ways of games. The maps of Doom give a floor and a
+ceiling to each sector, and a thing goes through an opening only when
+its height fits. The tiles of Dwarf Fortress and the voxels of
+Minecraft have one more dimension for the same question. Two heights
+for each terrain and each body are less: a world that stays flat, with
+low walls, bridges, doors with a gap and birds.
 
 ## A grid of hexagons
 

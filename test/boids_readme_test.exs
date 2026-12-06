@@ -196,6 +196,117 @@ defmodule BoidsReadmeTest do
     assert :boids_body.gap(boid, neighbor) == 2.0
   end
 
+  # The code of "The heights" in the docs of boids_grid and of
+  # boids_body.
+  test "the heights of a terrain and of a circle" do
+    yard =
+      :boids_grid.from_rows(["....w.....b...."],
+        terrains: %{
+          ?w => %{blocked: true, top: 1.0},
+          ?b => %{blocked: true, bottom: 3.0, top: 3.5}
+        }
+      )
+
+    # The low wall stops a person, and the bridge does not.
+    refute :boids_grid.walkable(yard, {4.5, 0.5}, {0.0, 1.8})
+    assert :boids_grid.walkable(yard, {10.5, 0.5}, {0.0, 1.8})
+    # A bird at the height 3.2 flies over the low wall, and not through the bridge.
+    assert :boids_grid.walkable(yard, {4.5, 0.5}, {3.2, 3.2})
+    refute :boids_grid.walkable(yard, {10.5, 0.5}, {3.2, 3.2})
+    # A line of sight over the low wall, and below the bridge.
+    assert :boids_grid.clarity(yard, {0.5, 0.5}, {14.5, 0.5}, :none, {1.7, 1.8}) == 1.0
+    # The wall hides the ground behind it from a far place, and not from a near place.
+    assert :boids_grid.clarity(yard, {0.5, 0.5}, {6.5, 0.5}, :none, {1.7, 0.0}) == 0.0
+    assert :boids_grid.clarity(yard, {3.5, 0.5}, {8.5, 0.5}, :none, {1.7, 0.0}) == 1.0
+
+    # A cloud from the height 2.0 to the height 5.0, and a low rock.
+    cloud = {{5.0, 0.0}, 2.0, 1.0, 2.0, 5.0}
+    rock = {{5.0, 0.0}, 2.0, 1.0, 0.0, 0.5}
+    assert :boids_body.clarity({0.0, 0.0}, {10.0, 0.0}, [cloud, rock], {1.7, 1.7}) == 1.0
+    assert :boids_body.clarity({0.0, 0.0}, {10.0, 0.0}, [cloud, rock]) == 0.0
+    # A person and a bird have no height in common: the radii do not count.
+    person = :boids_boid.new(%{pos: {0.0, 0.0}, body: %{radius: 0.3, top: 1.8}})
+    bird = %{dist: 4.0, body: :boids_body.body(%{radius: 0.2, bottom: 10.0, top: 10.3})}
+    assert :boids_body.span(person) == {0.0, 1.8}
+    assert :boids_body.span(bird) == {10.0, 10.3}
+    assert :boids_body.gap(person, bird) == 4.0
+  end
+
+  # The code of "The heights" in the docs of boids_boid, and of
+  # docs/walls.md, "The heights": the sight.
+  test "the heights: the sight of a boid" do
+    yard =
+      :boids_grid.from_rows(["....w....d....", "....w....d....", "....w....d...."],
+        terrains: %{
+          ?w => %{blocked: true, top: 1.0},
+          ?d => %{blocked: true, bottom: 0.3}
+        }
+      )
+
+    {:ok, world} = :boids.start_world(bounds: {{0, 0}, {14, 3}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    assert :boids.set_grid(world, :yard, yard) == :ok
+    person = %{radius: 0.3, top: 1.8, eye: 1.7}
+    {:ok, space, ann} = :boids.join(world, %{id: :ann, pos: {2.5, 1.5}, grid: :yard, body: person})
+    assert {:ok, :bob} = :boids.add(world, %{id: :bob, pos: {7.5, 1.5}, tick: :manual, body: person})
+    assert {:ok, :eve} = :boids.add(world, %{id: :eve, pos: {11.5, 1.5}, tick: :manual, body: person})
+    # Ann sees Bob over the low wall. The door hides Eve.
+    assert [%{id: :bob}] = :boids.sense(space, ann)
+    # A cat sees the feet of Eve below the door, and the wall hides Ann.
+    cat = :boids_boid.new(%{id: :cat, pos: {6.5, 1.5}, grid: :yard, body: %{radius: 0.2, top: 0.25}})
+    assert [%{id: :bob}, %{id: :eve}] = :boids.sense(space, cat)
+    # The wall stops Ann. A bird flies over it.
+    refute :boids_grid.walkable(yard, {4.5, 1.5}, :boids_body.span(ann))
+    bird = :boids_boid.new(%{pos: {4.5, 1.5}, grid: :yard, body: %{radius: 0.2, bottom: 10.0, top: 10.3}})
+    assert :boids_grid.walkable(yard, {4.5, 1.5}, :boids_body.span(bird))
+  end
+
+  # The code of docs/walls.md, "The heights": the walk.
+  test "the heights: the walk of a boid" do
+    town =
+      :boids_grid.from_rows(["....w....b....d....", "....w....b....d....", "....w....b....d...."],
+        terrains: %{
+          ?w => %{blocked: true, top: 1.0},
+          ?b => %{blocked: true, bottom: 3.0, top: 3.5},
+          ?d => %{blocked: true, bottom: 0.3}
+        }
+      )
+
+    {:ok, world} =
+      :boids.start_world(bounds: {{0, 0}, {19, 3}}, defaults: %{tick: :manual, grid: :town, rules: []})
+
+    on_exit(fn -> :boids.stop_world(world) end)
+    assert :boids.set_grid(world, :town, town) == :ok
+    person = %{radius: 0.3, top: 1.8, eye: 1.7}
+    giraffe = %{radius: 1.0, top: 5.5, legs: 2.0, eye: 5.3}
+    bird = %{radius: 0.2, bottom: 10.0, top: 10.3}
+    cat = %{radius: 0.2, top: 0.25}
+
+    # Each boid goes to the right, 3 units in each second.
+    for {id, pos, body} <- [
+          {:ann, {2.5, 0.5}, person},
+          {:bird, {2.5, 2.5}, bird},
+          {:bob, {7.5, 0.5}, person},
+          {:tall, {7.5, 1.5}, giraffe},
+          {:cat, {12.5, 1.5}, cat},
+          {:eve, {12.5, 2.5}, person}
+        ] do
+      assert {:ok, ^id} = :boids.add(world, %{id: id, pos: pos, vel: {3.0, 0.0}, body: body})
+    end
+
+    assert :boids.step(world, 1.0) == :ok
+    at = fn id -> elem(:boids.lookup(world, id), 1).pos end
+    # The low wall stops Ann, and the bird flies over it.
+    assert_vec(at.(:ann), {4.0, 0.5}, 1.0e-4)
+    assert at.(:bird) == {5.5, 2.5}
+    # Bob goes below the bridge, which stops the giraffe.
+    assert at.(:bob) == {10.5, 0.5}
+    assert_vec(at.(:tall), {9.0, 1.5}, 1.0e-4)
+    # The cat goes through the gap of the door, which stops Eve.
+    assert at.(:cat) == {15.5, 1.5}
+    assert_vec(at.(:eve), {14.0, 2.5}, 1.0e-4)
+  end
+
   # The code of docs/boid.md, "A rule of your own".
   test "a rule of your own", %{world: world} do
     gravity = fn _boid, _neighbors, _seen -> {0, -9.81} end

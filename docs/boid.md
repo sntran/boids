@@ -215,6 +215,12 @@ rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
   boid is a blocked obstacle that moves: each other boid stops with the
   edge of its body at the edge of this body, and slides along it. Give
   it to all the boids of a crowd, and no two of them overlap.
+- **The heights.** A body starts at its `bottom` and ends at its
+  `top`, and the boid looks from the height `eye`: a person with
+  `top => 1.8` sees over a low wall, and goes below a bridge. A bird
+  with `bottom => 10.0` flies over a person, and the two do not push
+  each other. A body does not hide below the top of its `legs`. See
+  [The heights](walls.md#the-heights).
 - **A rule of yours** gets the body of a neighbor in the key `body` of
   its map. `boids_body:gap/2` gives the distance between the edges of
   the boid and of a neighbor.
@@ -255,12 +261,13 @@ the boids before the door, while 80 % of the crowd goes through it:
   60 s.
 
 The cost of a body is in the step of each boid. For one boid with 14
-neighbors, the sight and the rules took 2.0 microseconds with no body
-in the world, 2.8 microseconds when each boid has a radius, and 8.8
+neighbors, the sight and the rules took 2.1 microseconds with no body
+in the world, 3.0 microseconds when each boid has a radius, and 9.0
 microseconds when each boid has an opacity too. In a world of 1,000
-boids among rooms, a step of all the boids (`boids:step/2`) took 11.4 ms
-with no body, 12.7 ms with a radius and 14.6 ms with an opacity (the
-noise of the measurement is about 1.5 ms).
+boids among rooms, a step of all the boids (`boids:step/2`) took 13.6 ms
+with no body, 13.3 ms with a radius and 14.3 ms with an opacity (the
+median of 3 runs: the runs differ by about 1 ms, which is more than the
+cost of a radius).
 
 - A world with no body has one test for each step of a boid.
 - A body with an opacity costs the most: each line of sight looks at
@@ -268,6 +275,9 @@ noise of the measurement is about 1.5 ms).
   boids that hide other boids.
 - A blocked body costs one test of a circle for each boid near it, in
   the movement of that boid.
+- A body with heights costs a second line of sight for each neighbor
+  that a thing dims: 10.1 microseconds for the boid with 14 neighbors
+  when each boid has an opacity, a top and an eye.
 - With `max_neighbors`, a boid makes no line of sight after the last
   neighbor that it keeps.
 

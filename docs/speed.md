@@ -63,12 +63,11 @@ obstacle.
   regular.
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
-- A wall has no height: the terrain of a cell stops or dims the sight
-  of a boid with that grid from the ground up (a wall stops all of it,
-  and water with the opacity 0 none). The sight over a low wall does
-  not change with the height of a boid or its distance to the wall, and
-  light does not go through a gap under a door (see
-  [A wall has no height](walls.md#a-wall-has-no-height)).
+- A terrain and a body each have one bottom and one top (see
+  [The heights](walls.md#the-heights)): a wall with a window is not one
+  cell. The ground is flat, with no slopes and no stairs. A field of
+  directions does not read the heights, and light does not go through
+  a gap below a door.
 - A terrain is the same for all the boids of a grid: a kind of boid
   that moves on another ground (a boat, a bird) has another grid. The
   speed and the traction of a terrain do not change with the direction

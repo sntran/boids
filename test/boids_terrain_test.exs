@@ -52,8 +52,29 @@ defmodule BoidsTerrainTest do
 
     test "terrain/2 gives all the keys, and a place outside the grid is a wall" do
       land = land()
-      open = %{blocked: false, opacity: 0.0, speed: 1.0, traction: 1.0, cost: 1.0, data: :undefined}
-      wall = %{blocked: true, opacity: 1.0, speed: 1.0, traction: 1.0, cost: :infinity, data: :undefined}
+
+      open = %{
+        blocked: false,
+        opacity: 0.0,
+        speed: 1.0,
+        traction: 1.0,
+        cost: 1.0,
+        data: :undefined,
+        bottom: 0.0,
+        top: :infinity
+      }
+
+      wall = %{
+        blocked: true,
+        opacity: 1.0,
+        speed: 1.0,
+        traction: 1.0,
+        cost: :infinity,
+        data: :undefined,
+        bottom: 0.0,
+        top: :infinity
+      }
+
       assert :boids_grid.terrain(land, {0, 0}) == open
       assert :boids_grid.terrain(land, {4, 0}) == wall
       assert :boids_grid.terrain(land, {10, 0}) == wall
