@@ -184,15 +184,107 @@ defmodule BoidsExamples.TutorialTest do
     {:ok, sea} = :boids.grid(scene.space, :sea)
     Process.sleep(1500)
     for %{pos: pos} <- rows(scene, :seals), do: assert(:boids_grid.walkable(sea, pos))
-    # A penguin at the edge of the water (X 80 here), and a seal 2 from it.
+    # A penguin at the edge of the water (X 80 here), and a seal 1.5 from it.
     [%{id: seal} | _] = rows(scene, :seals)
     {:ok, land} = :boids.grid(scene.space, :land)
-    assert :boids_grid.walkable(land, {79.0, 42.5}) and :boids_grid.walkable(sea, {81.0, 42.5})
+    assert :boids_grid.walkable(land, {79.0, 42.5}) and :boids_grid.walkable(sea, {80.5, 42.5})
     [%{id: penguin} | _] = rows(scene, :penguins)
-    :ok = :boids.update(scene.space, seal, %{pos: {81.0, 42.5}, vel: {0.0, 0.0}})
+    :ok = :boids.update(scene.space, seal, %{pos: {80.5, 42.5}, vel: {0.0, 0.0}})
     :ok = :boids.update(scene.space, penguin, %{pos: {79.0, 42.5}, vel: {0.0, 0.0}})
     assert within(3000, fn -> game(scene).lost >= 1 end)
     assert :boids.lookup(scene.space, penguin) == :error
     assert Enum.any?(game(scene).readings, &match?({"Lost", n} when n >= 1, &1))
+  end
+
+  test "chapter 8: a storm comes, the wind pushes, and the penguins walk slowly" do
+    scene = start(chapter(8))
+    assert %{storm: false, soon: false} = game(scene)
+    # The same script with a storm at all times.
+    code = String.replace(chapter(8), "rem(trunc(time), 30) >= 22", "rem(trunc(time), 30) >= 0")
+    assert code != chapter(8)
+    scene = start(code)
+    assert within(2000, fn -> game(scene).storm end)
+    assert game(scene).message == "A storm! Keep the penguins together."
+    assert {0, 0, 160, 90, :rock} in game(scene).zones
+    # The wind pushes the leader to the south, with no key down.
+    {_x, y0} = leader(scene)
+    Process.sleep(2000)
+    {_x, y1} = leader(scene)
+    assert y1 < y0 - 0.5
+    # In the storm, a penguin walks at 4 or less.
+    for %{vel: vel} <- rows(scene, :penguins), do: assert(:boids_vec.norm(vel) < 4.3)
+  end
+
+  test "chapter 9: a chick follows its parent, and a chick with no parent finds the way to the nest" do
+    scene = start(chapter(9))
+    assert length(rows(scene, :chicks)) == 6
+    assert :boids.related(scene.space, {:chick, 1}, :parent) == [{:penguin, 1}]
+    assert {:ok, _field} = :boids.field(scene.space, :home)
+    # The parent is 12 from its chick, in the open snow: the chick follows it.
+    :ok = :boids.update(scene.space, {:penguin, 1}, %{pos: {40.0, 45.0}, vel: {0.0, 0.0}})
+    :ok = :boids.update(scene.space, {:chick, 1}, %{pos: {40.0, 33.0}, vel: {0.0, 0.0}})
+    assert within(4000, fn ->
+             {:ok, %{pos: chick}} = :boids.lookup(scene.space, {:chick, 1})
+             {:ok, %{pos: parent}} = :boids.lookup(scene.space, {:penguin, 1})
+             :boids_vec.dist(chick, parent) < 6.0
+           end)
+
+    # A chick with no parent is alone, and walks to the nest.
+    :ok = :boids.remove(scene.space, {:penguin, 2})
+    assert within(1000, fn -> match?([%{id: {:chick, 2}}], rows(scene, :alone)) end)
+    :ok = :boids.update(scene.space, {:chick, 2}, %{pos: {112.0, 30.0}, vel: {0.0, 0.0}})
+    assert within(15_000, fn -> {"Chicks", 1} in game(scene).readings end)
+    assert [%{id: {:chick, 2}}] = rows(scene, :chicks_home)
+  end
+
+  test "chapter 10: the elephant seal stops the leader, and hides a penguin from a seal" do
+    scene = start(chapter(10))
+    {:ok, %{pos: {ex, ey}}} = :boids.lookup(scene.space, :elephant)
+    :ok = :boids.update(scene.space, :leader, %{pos: {ex - 9.0, ey}, vel: {0.0, 0.0}})
+    Fork.input(scene, %{"keys" => ["right"]})
+    Process.sleep(2000)
+    {:ok, %{pos: elephant}} = :boids.lookup(scene.space, :elephant)
+    assert :boids_vec.dist(leader(scene), elephant) >= 4.9
+    assert :boids_vec.dist(elephant, {ex, ey}) < 2.5
+    Fork.input(scene, %{"keys" => []})
+
+    # A leopard seal looks from the ground. The elephant seal is between
+    # it and a penguin: the seal does not see the penguin. With no
+    # elephant seal, it sees the penguin.
+    {:ok, %{pos: {ex, ey}}} = :boids.lookup(scene.space, :elephant)
+    {:ok, _} = :boids.add(scene.space, %{id: :hidden, group: :penguins, pos: {ex + 8.0, ey}, tick: :manual})
+    seal = :boids_boid.new(%{id: :probe, pos: {ex - 8.0, ey}, perception: 30.0})
+    refute Enum.any?(:boids.sense(scene.space, seal), &(&1.id == :hidden))
+    :ok = :boids.remove(scene.space, :elephant)
+    assert within(1000, fn -> Enum.any?(:boids.sense(scene.space, seal), &(&1.id == :hidden)) end)
+  end
+
+  test "chapter 11: a skua over a rock sees a chick behind it, and takes a chick with no penguin near" do
+    scene = start(chapter(11))
+    # The rock at {70, 42} is 6 wide and 3 high. A chick behind it.
+    {:ok, _} = :boids.add(scene.space, %{id: :hidden, group: :chicks, pos: {78.5, 42.0}, tick: :manual})
+    seal = :boids_boid.new(%{id: :probe, pos: {60.0, 42.0}, perception: 30.0})
+    refute Enum.any?(:boids.sense(scene.space, seal), &(&1.id == :hidden))
+    skua = :boids_boid.new(%{id: :probe, pos: {74.0, 42.0}, perception: 30.0, body: %{bottom: 6.0, top: 6.5}})
+    assert Enum.any?(:boids.sense(scene.space, skua), &(&1.id == :hidden))
+    :ok = :boids.remove(scene.space, :hidden)
+
+    # A chick far from the penguins, at the place of a skua.
+    lost = game(scene).lost
+    [%{id: chick} | _] = rows(scene, :chicks)
+    :ok = :boids.remove(scene.space, {:penguin, elem(chick, 1)})
+
+    assert within(6000, fn ->
+             guards = for %{group: g, pos: p} <- :boids.snapshot(scene.space), g in [:penguins, :leader], do: p
+
+             case Enum.find(rows(scene, :skuas), fn %{pos: p} -> Enum.all?(guards, &(:boids_vec.dist(&1, p) > 6)) end) do
+               %{pos: p} -> :boids.update(scene.space, chick, %{pos: p, vel: {0.0, 0.0}})
+               nil -> :ok
+             end
+
+             :boids.lookup(scene.space, chick) == :error
+           end)
+
+    assert game(scene).lost >= lost + 1
   end
 end

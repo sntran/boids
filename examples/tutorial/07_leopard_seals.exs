@@ -69,7 +69,7 @@ map = [
   ".................~~~............",
   ".................~~~............",
   "................................",
-  "..................~~~...........",
+  "................................",
   ".................~~~............",
   ".................~~~............",
   "................~~~............."
@@ -144,7 +144,7 @@ rest = [
   {:wander, 0.2}
 ]
 
-# A seal catches each penguin nearer than 2.5: the penguin goes out of
+# A seal catches each penguin nearer than 2: the penguin goes out of
 # the world.
 hunt = fn %{world: world}, game ->
   boids = :boids.snapshot(world)
@@ -152,7 +152,7 @@ hunt = fn %{world: world}, game ->
   caught =
     for %{group: :seals, pos: p} <- boids,
         %{group: :penguins, id: id, pos: q} <- boids,
-        :boids_vec.dist(p, q) < 2.5,
+        :boids_vec.dist(p, q) < 2.0,
         uniq: true,
         do: id
 

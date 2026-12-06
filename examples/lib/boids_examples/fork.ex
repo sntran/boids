@@ -20,7 +20,7 @@ defmodule BoidsExamples.Fork do
   | `boids` | The boids at the start: the options of `boids_boid`, and `kind`, `decide` and `act` (see `BoidsExamples.Fork.Boid`) (necessary) |
   | `grids` | `#{Name => Grid}`: grids of `boids_grid`, of squares or of hexagons. The page draws each grid: its blocked cells, and a shade for a cost of 2 or more. A terrain with a color for its data (`#{data => cool}`) shows in that color |
   | `draw` | `#{Name => Color}`: the color of the blocked cells of a grid on the page (default `leaf`), or `none`: the page does not draw that grid |
-  | `fields` | `#{Name => Field}`: fields of `boids_field`, or funs |
+  | `fields` | `#{Name => Field}`: fields of `boids_field` |
   | `obstacles` | `[{X, Y, Radius}]`, or `{X, Y, Radius, Terrain}` for an obstacle with a terrain (`boids:set_obstacle/5`): `#{blocked => true}` for a rock that stops the boids |
   | `relations` | `[{From, Label, To}]`, with the ids of boids |
   | `paths`, `zones` | For the page: lists of points, and `{X0, Y0, X1, Y1, Color, Label}` |
