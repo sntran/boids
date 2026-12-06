@@ -16,11 +16,17 @@ defmodule BoidsTest do
   # A boid with no rule and no clock: it moves only with step/2.
   defp still(more \\ %{}), do: Map.merge(%{pos: {0, 0}, rules: [], tick: :manual}, Map.new(more))
 
-  # Only a process that hibernates has a heap smaller than the minimum
-  # heap of a new process.
+  # Only a process that hibernates has a heap smaller than its minimum
+  # heap. A boid process starts with a minimum heap of some thousands
+  # of words (see gen_boid). A boid that hibernates holds its state and
+  # its dictionary: 227 to 235 words for a boid with no rule. That size
+  # changes from run to run: two keys of the dictionary in the same
+  # slot of its table are 4 more words.
   defp hibernates?(pid) do
-    {:total_heap_size, words} = Process.info(pid, :total_heap_size)
-    words < 233
+    [total_heap_size: words, garbage_collection: collection] =
+      Process.info(pid, [:total_heap_size, :garbage_collection])
+
+    words < Keyword.fetch!(collection, :min_heap_size)
   end
 
   defp pos(world, id) do
