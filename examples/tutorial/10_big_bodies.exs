@@ -160,6 +160,7 @@ land =
 # seal, the land and the bridges are blocked, but a seal sees across
 # them. The water is open.
 shore = %{blocked: true, opacity: 0.0}
+
 sea =
   :boids_grid.from_rows(Enum.reverse(map), %{
     cell_size: 5.0,
@@ -279,7 +280,9 @@ total = length(penguins) + length(chicks)
 home = fn %{world: world, time: time}, game ->
   # A penguin that comes into the nest goes into the group home, and a
   # chick into the group chicks_home.
-  for %{group: group, id: id, pos: pos} <- :boids.snapshot(world), group in [:penguins, :chicks, :alone], in_nest.(pos) do
+  for %{group: group, id: id, pos: pos} <- :boids.snapshot(world),
+      group in [:penguins, :chicks, :alone],
+      in_nest.(pos) do
     :boids.update(world, id, %{group: if(group == :penguins, do: :home, else: :chicks_home), rules: rest})
   end
 

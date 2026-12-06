@@ -109,6 +109,7 @@ land =
 # seal, the land and the bridges are blocked, but a seal sees across
 # them. The water is open.
 shore = %{blocked: true, opacity: 0.0}
+
 sea =
   :boids_grid.from_rows(Enum.reverse(map), %{
     cell_size: 5.0,
