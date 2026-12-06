@@ -456,6 +456,10 @@ true = abs(Down - math:pow(0.7, 2.5)) < 1.0e-9.
   the two have a height in common. A terrain goes from its `bottom` to
   its `top`, and a body does too. A touch counts: a cat with the top
   0.3 does not go below a door with the bottom 0.3.
+- **A boid stands on a thing** when its bottom is at the top of that
+  thing, or over it: a cell or an obstacle does not stop a boid that
+  stands on it. A boid with `bottom => 3.5` walks on a bridge with
+  `top => 3.5`.
 - **The defaults change nothing.** A terrain with no heights goes from
   the ground to the sky, and a body with no heights is at the ground.
   Each wall then stops each boid, and hides the boids behind it.
@@ -474,7 +478,8 @@ true = abs(Down - math:pow(0.7, 2.5)) < 1.0e-9.
   water dims the line from a boat to a fish more than shallow water
   does, also when the fish is below the boat. The heights have the unit
   of the positions, and a height is 0 or more: put the height 0 at the
-  bed of the deepest water.
+  bed of the deepest water. The distance that a boid sees
+  (`perception`) stays a distance on the map.
 - **The legs.** A body hides only from the top of its legs to its top:
   a cat sees between the legs of a giraffe. Use them for an animal
   with long legs, a table, a cart.
@@ -513,6 +518,9 @@ true = abs(Down - math:pow(0.7, 2.5)) < 1.0e-9.
     start of the bridge. There are no slopes and no stairs.
   - A boid makes two lines to a neighbor: to its top, and to its
     bottom. It does not see a neighbor of which only the middle shows.
+  - A line straight up or down touches no circle: an obstacle or a
+    body does not dim the line to a neighbor at the same place on the
+    map. A cell does.
   - A field of directions (`boids_field`) does not read the heights: a
     bridge and a low wall are walls for a way. Make the field from a
     grid in which the cells below the bridge are open.

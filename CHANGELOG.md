@@ -92,8 +92,9 @@ loads as before.
   pushes another thing only when the two have a height in common
   (`boids_grid:walkable/3`, `boids_grid:hit/5`, `boids_grid:nearest/4`,
   `boids_grid:walls/5`, `boids_body:span/1`). A person goes below a
-  bridge, and a bird flies over a low wall. A boid looks from the
-  height of its eye to the top of a neighbor and, when a thing dims
+  bridge, and a bird flies over a low wall. A boid with its bottom at
+  the top of a cell or of an obstacle stands on it. A boid looks from
+  the height of its eye to the top of a neighbor and, when a thing dims
   that line, to its bottom (`boids_grid:clarity/5`,
   `boids_body:clarity/4`): it sees over a low wall, below a door with a
   gap at the floor, and between the legs of a tall boid. The length of

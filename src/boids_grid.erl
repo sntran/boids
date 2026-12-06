@@ -167,7 +167,9 @@ false = boids_grid:walkable(Yard, {10.5, 0.5}, {3.2, 3.2}),
   them starts at or below the end of the other: a touch counts.
 - **The walk.** `walkable/3`, `hit/5`, `nearest/4` and `walls/5` have a
   span for the thing that moves. A blocked cell stops it only when the
-  terrain of the cell and the thing have a height in common.
+  terrain of the cell and the thing have a height in common. A thing
+  with its bottom at the top of the terrain, or over it, stands on the
+  cell: the cell does not stop it.
 - **The sight.** `clarity/5` has a height for each end of the line. A
   cell dims the line only on the part of it that is at the heights of
   the terrain of the cell. A line goes over a low wall, below a bridge
@@ -325,7 +327,7 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 -export([terrain/1, terrain/2, terrains/1, set_terrain/3, set_cost/3, ground/2]).
 -export([steps/2, hit/3, hit/4, hit/5, clarity/3, clarity/4, clarity/5, clearance/3]).
 -export([nearest/2, nearest/3, nearest/4, walls/3, walls/4, walls/5]).
--export([ways/3, overlap/2, shared/6, level/1]).
+-export([ways/3, overlap/2, bars/2, shared/6, level/1]).
 
 %% These are in the loop of the cells of a line of sight.
 -compile({inline, [sum/6, stops/3, haze/1]}).
@@ -1403,7 +1405,7 @@ least(Value, Beside, _A, B, C, high) -> min(Value, 1 + min(Beside, min(B, C))).
 %% cells around it in the box are not the cells around it in the grid.
 %%
 %% For a thing with heights (the span of the grid), a blocked cell has
-%% 1 when the thing goes below its terrain, or over it.
+%% 1 when the thing goes below its terrain, over it, or on it (bars/2).
 room(Grid, Cell, Box) ->
     case at(Grid, Cell) of
         outside when Box =:= none ->
@@ -1414,7 +1416,7 @@ room(Grid, Cell, Box) ->
             Land = ?LAND(Grid),
             case binary:at(Land#land.near, Ix) bsr 4 of
                 0 when ?SPAN(Grid) =/= none ->
-                    case overlap(element(index(Land, Ix) + 1, Land#land.spans), ?SPAN(Grid)) of
+                    case bars(element(index(Land, Ix) + 1, Land#land.spans), ?SPAN(Grid)) of
                         true -> 0;
                         false -> 1
                     end;
@@ -1444,6 +1446,15 @@ level(Grid) -> (?LAND(Grid))#land.veils =:= none.
 %% each. A number is less than the atom infinity.
 -spec overlap(span(), span()) -> boolean().
 overlap({Bottom, Top}, {Low, High}) -> Bottom =< High andalso Low =< Top.
+
+-doc false.
+%% True when a thing with the heights {Low, High} stops a thing that
+%% moves with the heights {Bottom, Top}: the two have a height in
+%% common, and the thing that moves does not stand on the other. It
+%% stands on the other when its bottom is at the top of the other, or
+%% over it: a boid on a bridge, a boid on a low wall.
+-spec bars(span(), span()) -> boolean().
+bars({Low, High}, {Bottom, Top}) -> Bottom < High andalso Low =< Top.
 
 -doc false.
 %% The part of a line between its parts T0 and T1 that is in the

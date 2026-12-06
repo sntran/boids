@@ -464,7 +464,9 @@ true = boids_grid:walkable(Yard, {4.5, 1.5}, boids_body:span(Bird)).
   obstacle and a blocked body stop the boid only when they have a
   height in common with its body. The legs are a part of the body. A
   person does not go through a low wall, and goes below a bridge. A
-  bird flies over the two.
+  bird flies over the two. A boid with its bottom at the top of a cell
+  or of an obstacle, or over it, stands on that thing: the thing does
+  not stop the boid.
 - **The ground.** The speed and the traction of a cell or of an
   obstacle change the movement of a boid only when its body starts at
   the ground (`bottom => 0.0`): a bird is not slow over the mud.
@@ -1019,11 +1021,12 @@ on_land(#{grid := Name}, #{grid := Own}) -> Name =:= Own;
 on_land(_Terrain, _Boid) -> true.
 
 %% True when the rule avoid of a boid with the heights Span sees an
-%% obstacle: the obstacle acts on the boid, and the two have a height
-%% in common. An obstacle with no terrain acts on all the boids, and
-%% goes from the ground to the sky.
+%% obstacle: the obstacle acts on the boid, the two have a height in
+%% common, and the boid does not stand on the obstacle
+%% (boids_grid:bars/2). An obstacle with no terrain acts on all the
+%% boids, and goes from the ground to the sky.
 acts(#{terrain := Terrain = #{bottom := Bottom, top := Top}}, Boid, Span) ->
-    on_land(Terrain, Boid) andalso boids_grid:overlap({Bottom, Top}, Span);
+    on_land(Terrain, Boid) andalso boids_grid:bars({Bottom, Top}, Span);
 acts(_Obstacle, _Boid, _Span) ->
     true.
 
@@ -1054,7 +1057,7 @@ through([N | Rest], Sight, Pos, Perception, Max) ->
 %% second line goes to its bottom: the clarity is that of the better
 %% line. The second line is necessary only when a thing dims the first.
 visible(N = #{dist := Dist}, {_Grid, _Box, _Eye, Free, _Veils, Clear, _Crowd, _Look}, _Pos, _Perception) when
-    Dist =< Free, Dist =< Clear
+    Dist =< Free, Dist =< Clear, Free > 0
 ->
     N;
 visible(N = #{dist := Dist, offset := Offset}, Sight, Pos, Perception) ->
@@ -1085,8 +1088,12 @@ visible(N = #{dist := Dist, offset := Offset}, Sight, Pos, Perception) ->
 %% line shorter than the clear distance of the cells needs no read of
 %% a cell (Free), and a line shorter than that of the circles needs no
 %% circle (Clear).
+%%
+%% In a cell that dims (Free is 0), a line with no length on the ground
+%% has a length when it goes up or down: a neighbor over the boid, or
+%% below it.
 line({Grid, Box, Eye, Free, Veils, Clear, Crowd, _Look}, To, Pos, N = #{dist := Dist}, H0, H1) ->
-    case {Dist =< Free, Dist =< Clear} of
+    case {Dist =< Free andalso (Free > 0 orelse H0 == H1), Dist =< Clear} of
         {true, _} ->
             veiled(Eye, To, Veils, Crowd, Pos, N, H0, H1);
         {false, true} ->
@@ -1263,13 +1270,14 @@ ground(Grid, Bodies, Pos, _Span) ->
 
 %% The circles of the blocked obstacles that stop a boid with the
 %% heights Span: the walls with a round edge. An obstacle stops the
-%% boid only when the two have a height in common.
+%% boid only when the two have a height in common, and the boid does
+%% not stand on the obstacle.
 circles(Bodies, Span) ->
     [
         {Center, Radius}
      || #{pos := Center, radius := Radius, terrain := #{blocked := true, bottom := Bottom, top := Top}} <- Bodies,
         Radius > 0,
-        boids_grid:overlap({Bottom, Top}, Span)
+        boids_grid:bars({Bottom, Top}, Span)
     ].
 
 %% The grid that limits a boid: the grid of Seen with the name of its

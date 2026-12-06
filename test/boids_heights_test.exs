@@ -140,6 +140,19 @@ defmodule BoidsHeightsTest do
       refute :boids_grid.overlap({0.0, 0.0}, {0.3, :infinity})
     end
 
+    test "a thing does not stop a thing that stands on it" do
+      # A person below a bridge, in it, on it and over it.
+      refute :boids_grid.bars({3.0, 3.5}, {0.0, 1.8})
+      assert :boids_grid.bars({3.0, 3.5}, {0.0, 3.0})
+      assert :boids_grid.bars({3.0, 3.5}, {3.4, 5.2})
+      refute :boids_grid.bars({3.0, 3.5}, {3.5, 5.3})
+      refute :boids_grid.bars({3.0, 3.5}, {4.0, 5.8})
+      # A point on the ground does not stand on a wall that starts at the ground.
+      assert :boids_grid.bars({0.0, :infinity}, {0.0, 0.0})
+      assert :boids_grid.bars({0.0, 2.0}, {0.0, 0.0})
+      refute :boids_grid.bars({0.0, 2.0}, {2.0, 2.0})
+    end
+
     test "a line with one height is in the heights, or it is not" do
       assert :boids_grid.shared(0.25, 0.75, 1.0, 2.0, 1.5, 1.5) == 0.5
       assert :boids_grid.shared(0.25, 0.75, 1.0, 2.0, 1.0, 1.0) == 0.5
@@ -706,6 +719,28 @@ defmodule BoidsHeightsTest do
       assert out > 8.0 or out < 7.0
     end
 
+    test "a boid stands on a thing when its bottom is at the top of that thing" do
+      # On the low wall (its top is 2.0), and thus below the bridge.
+      assert %{pos: {x, 1.5}} = walk(%{radius: 0.3, bottom: 2.0, top: 2.9})
+      assert_in_delta x, 9.5, 1.0e-9
+      # On the bridge (its top is 3.5), over the low wall.
+      assert %{pos: {over, 1.5}} = walk(%{radius: 0.3, bottom: 3.5, top: 5.3})
+      assert_in_delta over, 9.5, 1.0e-9
+      # A little below the top of the bridge, the bridge stops the boid.
+      assert %{pos: {stopped, 1.5}} = walk(%{radius: 0.3, bottom: 3.4, top: 5.2})
+      assert_in_delta stopped, 7.0, 1.0e-5
+      # A rock with the top 0.5: a boid on it, and a boid a little below its top.
+      rock = obstacle(:rock, {5, 0}, 1, %{blocked: true, top: 0.5})
+
+      go = fn body ->
+        :boids_boid.step(boid(vel: {10, 0}, max_speed: 10, body: body), [], %{obstacles: [rock]}, 1.0).pos
+      end
+
+      assert go.(%{radius: 0.2, bottom: 0.5, top: 2.3}) == {10.0, 0.0}
+      assert {at_rock, +0.0} = go.(%{radius: 0.2, bottom: 0.4, top: 2.2})
+      assert_in_delta at_rock, 4.0, 1.0e-5
+    end
+
     test "an obstacle stops a boid only when their heights overlap" do
       beam = obstacle(:beam, {5, 0}, 1, %{blocked: true, bottom: 3.0, top: 3.5})
 
@@ -818,6 +853,9 @@ defmodule BoidsHeightsTest do
       assert force.(@person, [beam]) == {0.0, 0.0}
       assert force.(@bird, [beam]) == {0.0, 0.0}
       assert force.(@giraffe, [beam]) != {0.0, 0.0}
+      # A boid that stands on the beam does not see it.
+      assert force.(%{radius: 0.3, bottom: 3.5, top: 5.3}, [beam]) == {0.0, 0.0}
+      assert force.(%{radius: 0.3, bottom: 3.4, top: 5.2}, [beam]) != {0.0, 0.0}
       # An obstacle with no terrain goes from the ground to the sky.
       post = %{id: :post, pos: {4, 0.2}, radius: 1}
       assert force.(@bird, [post]) != {0.0, 0.0}
@@ -995,6 +1033,28 @@ defmodule BoidsHeightsTest do
       assert :boids_boid.perceive(boid(body: @cat), [other], %{obstacles: [rock]}) == []
       just = bodied({0, 0}, {5.5, 0}, @person, id: :just)
       assert :boids_boid.perceive(boid(body: @cat), [just], %{obstacles: [rock]}) == [just]
+    end
+
+    test "a neighbor at the same place on the map is over the boid, or below it" do
+      # Water from the bed (0) to the surface (12): one cell of it removes a half of the sight.
+      sea = :boids_grid.from_rows(["~~~~"], %{terrains: %{?~ => %{opacity: 0.5, bottom: 0.0, top: 12.0}}})
+      grids = %{grids: %{sea: sea}}
+      fish = boid(pos: {1.5, 0.5}, grid: :sea, body: %{radius: 0.1, bottom: 8.9, top: 9.0})
+      # A boat on the surface: the line goes up 3 through the water.
+      boat = bodied({1.5, 0.5}, {1.5, 0.5}, %{radius: 0.3, bottom: 12.0, top: 13.0}, id: :boat)
+      assert [seen] = :boids_boid.perceive(fish, [boat], grids)
+      assert_in_delta seen.clarity, :math.pow(0.5, 3), 1.0e-9
+      # A person in the boat looks down 3.9 to the fish: 3 through the water.
+      person = boid(pos: {1.5, 0.5}, grid: :sea, body: %{radius: 0.3, bottom: 12.0, top: 13.0, eye: 12.9})
+      below = bodied({1.5, 0.5}, {1.5, 0.5}, %{radius: 0.1, bottom: 8.9, top: 9.0}, id: :below)
+      assert [down] = :boids_boid.perceive(person, [below], grids)
+      assert_in_delta down.clarity, :math.pow(0.5, 3), 1.0e-9
+      # A fish at the same height is at the same place: nothing is between the two.
+      assert :boids_boid.perceive(fish, [below], grids) == [below]
+      # With no heights, a neighbor at the same place in a fog is clear.
+      fog = :boids_grid.from_rows(["ffff"], %{terrains: %{?f => %{opacity: 0.5}}})
+      twin = neighbor({1.5, 0.5}, {1.5, 0.5}, nil, %{id: :twin})
+      assert :boids_boid.perceive(boid(pos: {1.5, 0.5}, grid: :fog), [twin], %{grids: %{fog: fog}}) == [twin]
     end
 
     test "a step with no body has lines on the ground" do
