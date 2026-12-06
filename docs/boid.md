@@ -274,7 +274,11 @@ cost of a radius).
   each body that is nearer than its end. Give an opacity only to the
   boids that hide other boids.
 - A blocked body costs one test of a circle for each boid near it, in
-  the movement of that boid.
+  the movement of that boid. For the boid with 14 neighbors, the same
+  work took 5.9 microseconds when each boid has a radius and a blocked
+  body, where a radius only gave 3.0 microseconds. In the world of
+  1,000 boids, a step of all the boids took 14.3 ms with blocked
+  bodies, where a radius only gave 13.2 ms (the median of 5 runs).
 - A body with heights costs a second line of sight for each neighbor
   that a thing dims: 10.1 microseconds for the boid with 14 neighbors
   when each boid has an opacity, a top and an eye.

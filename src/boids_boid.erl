@@ -412,9 +412,11 @@ ok = boids:update(World, ox, #{body => #{radius => 1.0}}),
 - **The cost.** In a world with no body, the cost is one test for each
   step (`bodies/2`). A step of one boid with 14 neighbors took 2.1
   microseconds with no body, and 3.0 microseconds when each boid has a
-  radius. When each boid has an opacity too, it took 9.0 microseconds:
-  each line of sight then looks at each body that is nearer than its
-  end. With `max_neighbors`, the boid makes no line after the last
+  radius. When each body is blocked too, it took 5.9 microseconds: the
+  movement tests the circle of each near boid. When each boid has an
+  opacity and no blocked body, it took 9.0 microseconds: each line of
+  sight then looks at each body that is nearer than its end. With
+  `max_neighbors`, the boid makes no line after the last
   neighbor that it keeps. See the guide "Boid" for the measurements.
 
 ## The heights
