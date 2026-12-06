@@ -142,7 +142,7 @@
       var style = getComputedStyle(document.documentElement);
       var read = function (name) { return style.getPropertyValue(name).trim(); };
       var c = {};
-      ["rock", "warm", "cool", "panel", "field", "wool", "fur", "gold", "leaf", "plum", "edge", "shade", "grass", "water", "sand", "floor", "night"]
+      ["rock", "warm", "cool", "panel", "field", "wool", "fur", "gold", "leaf", "plum", "edge", "shade", "grass", "water", "sand", "floor", "night", "snow"]
         .forEach(function (name) { c[name] = read("--color-" + name); });
       c.ink = read("--color-boid");
       return c;
@@ -706,6 +706,40 @@
         ellipse(0, 0, s * 0.3, s * 0.52); fillEdge(fill, c);
         ellipse(s * 0.05, 0, s * 0.25, s * 0.25); fillEdge(c.fur, c, 1);
       },
+      penguin: function (s, t, p, fill, c, chick) {
+        // A penguin walks with a waddle: its body turns a little from side
+        // to side. A chick is round and soft, with no white front.
+        var waddle = Math.sin(t * 0.016 + p) * 0.18;
+        ctx.rotate(waddle);
+        ctx.fillStyle = c.gold;
+        [-1, 1].forEach(function (side) { ellipse(-s * 0.4, side * s * 0.15, s * 0.12, s * 0.07, side * 0.3); ctx.fill(); });
+        if (!chick) {
+          [-1, 1].forEach(function (side) { ellipse(-s * 0.02, side * s * 0.38, s * 0.26, s * 0.07, side * (0.35 + waddle)); fillEdge(fill, c, 1); });
+        }
+        ellipse(-s * 0.05, 0, s * (chick ? 0.4 : 0.45), s * (chick ? 0.38 : 0.34)); fillEdge(fill, c);
+        if (!chick) { ellipse(s * 0.16, 0, s * 0.18, s * 0.26); ctx.fillStyle = c.wool; ctx.fill(); }
+        ellipse(s * 0.36, 0, s * 0.2, s * 0.19); fillEdge(fill, c);
+        ctx.beginPath(); ctx.moveTo(s * 0.5, -s * 0.06); ctx.lineTo(s * (chick ? 0.64 : 0.74), 0); ctx.lineTo(s * 0.5, s * 0.06); ctx.closePath();
+        ctx.fillStyle = c.gold; ctx.fill();
+      },
+      seal: function (s, t, p, fill, c) {
+        // A seal moves as a wave: its back part and its tail swing.
+        var wave = Math.sin(t * 0.01 + p) * 0.25;
+        ctx.save(); ctx.translate(-s * 0.45, 0); ctx.rotate(wave);
+        [-1, 1].forEach(function (side) {
+          ctx.beginPath(); ctx.moveTo(-s * 0.28, 0); ctx.lineTo(-s * 0.62, side * s * 0.24); ctx.lineTo(-s * 0.5, side * s * 0.03); ctx.closePath();
+          fillEdge(fill, c, 1);
+        });
+        ellipse(-s * 0.1, 0, s * 0.3, s * 0.18); fillEdge(fill, c);
+        ctx.restore();
+        [-1, 1].forEach(function (side) { ellipse(s * 0.12, side * s * 0.3, s * 0.18, s * 0.06, side * 0.6); fillEdge(fill, c, 1); });
+        ellipse(0, 0, s * 0.55, s * 0.3); fillEdge(fill, c);
+        ellipse(s * 0.58, 0, s * 0.22, s * 0.2); fillEdge(fill, c);
+        ctx.fillStyle = c.edge;
+        [-1, 1].forEach(function (side) { ellipse(s * 0.66, side * s * 0.09, s * 0.035, s * 0.035); ctx.fill(); });
+        ctx.fillStyle = "rgba(0,0,0,0.18)";
+        [[-0.1, -0.12], [0.15, 0.1], [-0.3, 0.06], [0.3, -0.08]].forEach(function (q) { ellipse(q[0] * s, q[1] * s, s * 0.06, s * 0.045); ctx.fill(); });
+      },
       leaf: function (s, t, p, fill, c) {
         ctx.rotate(p);
         ctx.beginPath(); ctx.moveTo(-s, 0); ctx.quadraticCurveTo(0, -s * 0.7, s, 0); ctx.quadraticCurveTo(0, s * 0.7, -s, 0);
@@ -722,6 +756,7 @@
     // Other names for the same animals.
     sprites.child = function (s, t, p, fill, c) { sprites.person(s * 0.8, t, p, fill, c); };
     sprites.duckling = function (s, t, p, fill, c) { sprites.duck(s, t, p, fill === c.ink ? c.gold : fill, c); };
+    sprites.chick = function (s, t, p, fill, c) { sprites.penguin(s, t, p, fill === c.ink ? c.rock : fill, c, true); };
     sprites.grazer = sprites.deer;
     sprites.hunter = sprites.wolf;
 
@@ -730,11 +765,11 @@
 
     // The shadow of a shape: its half length and its half width, as parts
     // of the size. A person is wider across than along its way.
-    var shadows = { person: [0.42, 0.62], child: [0.36, 0.52], sheep: [0.75, 0.6], beetle: [0.65, 0.5], bee: [0.6, 0.45], duck: [0.6, 0.45], duckling: [0.6, 0.45], firefly: [0.4, 0.3], leaf: [0.9, 0.5], spark: [0.5, 0.5] };
+    var shadows = { person: [0.42, 0.62], child: [0.36, 0.52], sheep: [0.75, 0.6], beetle: [0.65, 0.5], bee: [0.6, 0.45], duck: [0.6, 0.45], duckling: [0.6, 0.45], firefly: [0.4, 0.3], leaf: [0.9, 0.5], spark: [0.5, 0.5], penguin: [0.55, 0.45], chick: [0.5, 0.45] };
 
     // --- The grounds --------------------------------------------------
     //
-    // `ground` of the header: grass, water, sand, floor or night. The
+    // `ground` of the header: grass, water, sand, floor, night or snow. The
     // ground is drawn one time in a canvas of its own, then copied at
     // each frame.
     var groundCanvas = null;
@@ -749,7 +784,7 @@
       var g = document.createElement("canvas");
       g.width = width; g.height = height;
       var gx = g.getContext("2d");
-      var base = { grass: c.grass, water: c.water, sand: c.sand, floor: c.floor, night: c.night }[kind] || c.field;
+      var base = { grass: c.grass, water: c.water, sand: c.sand, floor: c.floor, night: c.night, snow: c.snow }[kind] || c.field;
       gx.fillStyle = base; gx.fillRect(0, 0, width, height);
       var count = Math.round(width * height / 2600);
       for (var i = 0; i < count; i++) {
@@ -761,6 +796,14 @@
           if (i % 3 === 0) { gx.strokeStyle = c.cool; gx.globalAlpha = 0.1; gx.lineWidth = 1.5; gx.beginPath(); gx.arc(x, y, r * 6, Math.PI * 1.15, Math.PI * 1.85); gx.stroke(); }
         } else if (kind === "sand") {
           gx.fillStyle = c.fur; gx.globalAlpha = 0.08 + seeded(i) * 0.08; gx.fillRect(x, y, r * 0.7, r * 0.7);
+        } else if (kind === "snow") {
+          // Long, flat drifts of snow that the wind made, and a few marks
+          // of feet.
+          if (i % 2 === 0) {
+            gx.fillStyle = c.water; gx.globalAlpha = 0.35 + seeded(i) * 0.3;
+            gx.beginPath(); gx.ellipse(x, y, r * 10, r * 2.2, -0.25, 0, 2 * Math.PI); gx.fill();
+          }
+          if (i % 7 === 0) { gx.fillStyle = c.rock; gx.globalAlpha = 0.16; gx.fillRect(x, y, 1.6, 1.6); gx.fillRect(x + 4, y + 2, 1.6, 1.6); }
         } else if (kind === "night") {
           if (i % 2 === 0) { gx.fillStyle = "#cfe0ff"; gx.globalAlpha = seeded(i + 2) * 0.5; gx.fillRect(x, y, 1.4, 1.4); }
         }

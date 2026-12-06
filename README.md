@@ -129,6 +129,7 @@ in Elixir, and all the callbacks: [A boid](docs/boid.md).
 
 ## The documentation
 
+- [Tutorial: Penguin Trek](docs/tutorial.md): build a complete game with boids, one part at a time: first in the playground, then in a project of your own.
 - [A boid](docs/boid.md): a module with the behavior `gen_boid`, the rules of a boid and their order, a rule of your own, a process with another behavior as a boid, and a boid that stops.
 - [A world of boids](docs/world.md): the box and the obstacles, the time, the relations, the flocks, the save and the load of a world.
 - [The walls of a world](docs/walls.md): a grid where a boid can walk, the doors, the sight that the walls stop, the terrains (water, glass, mud, ice), and a grid of hexagons.

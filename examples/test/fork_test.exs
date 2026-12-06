@@ -591,6 +591,69 @@ defmodule BoidsExamples.ForkTest do
     end
   end
 
+  describe "the colors of a grid, and the obstacles with a terrain" do
+    test "a terrain with a color of the page for its data shows in that color" do
+      code = ~S"""
+      water = %{blocked: true, data: :cool}
+      mud = %{speed: 0.5, data: :rock}
+      land = :boids_grid.from_rows(["~.s", "#~."], %{cell_size: 5.0, terrains: %{?~ => water, ?s => mud}})
+      plain = :boids_grid.from_rows(["#."], %{})
+      %{box: {60, 40}, kinds: [%{name: :a}], boids: [], grids: %{land: land, plain: plain}}
+      """
+
+      scene = started("elixir", code)
+      header = Scene.header(scene)
+      assert is_binary(IO.iodata_to_binary(:json.encode(header)))
+      assert [%{paints: paints, rows: rows}, plain] = header.grids
+      assert Enum.sort(paints) == ["cool", "rock"]
+      # The color N is the letter N: a capital letter for a blocked cell,
+      # and a small letter for an open cell. The top row is first.
+      cool = <<?A + Enum.find_index(paints, &(&1 == "cool"))>>
+      rock = <<?a + Enum.find_index(paints, &(&1 == "rock"))>>
+      assert rows == ["#" <> cool <> ".", cool <> "." <> rock]
+      # A grid with no color in its terrains has no paints.
+      assert plain.rows == ["#."] and not Map.has_key?(plain, :paints)
+    end
+
+    test "an obstacle has a terrain in the spec, and a step of the game sets one" do
+      code = ~S"""
+      door = fn
+        %{world: world, time: time}, game when time > 0.3 ->
+          :boids.set_obstacle(world, :door, {50, 20}, 3.0, %{blocked: true, opacity: 0.5})
+          game
+
+        _tick, game ->
+          game
+      end
+
+      %{
+        box: {100, 40},
+        kinds: [%{name: :a}],
+        boids: [],
+        obstacles: [{20, 20, 4, %{speed: 0.5}}, {80, 20, 2}],
+        step: door
+      }
+      """
+
+      scene = started("elixir", code)
+
+      assert [%{pos: {20, 20}, radius: 4, terrain: %{blocked: false, speed: 0.5}}, %{pos: {80, 20}, radius: 2} = plain] =
+               :boids.obstacles(scene.space)
+
+      refute Map.has_key?(plain, :terrain)
+      assert Scene.header(scene).rocks == [[20, 20, 4], [80, 20, 2]]
+
+      assert within(2000, fn ->
+               Enum.any?(:boids.obstacles(scene.space), &match?(%{id: :door, terrain: %{opacity: 0.5}}, &1))
+             end)
+
+      assert view(scene).error == nil
+
+      assert {_pid, {:error, text}} = start("elixir", String.replace(code, "{80, 20, 2}", "{80, 20, 2, :rock}"))
+      assert text == "The spec of the fork: obstacles is [{X, Y, Radius}] or [{X, Y, Radius, Terrain}], 64 at most."
+    end
+  end
+
   describe "the forks of the games" do
     @forks for game <- Game.all(), Fork.scripts(game), do: game
 

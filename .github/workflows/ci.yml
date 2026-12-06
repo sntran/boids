@@ -127,6 +127,32 @@ jobs:
           MIX_TEST_PARTITION: ${{ matrix.part }}
         run: mix test --partitions 3
 
+  # The project of the tutorial (examples/tutorial/penguin_trek, the last
+  # chapter of docs/tutorial.md): a Mix project of its own, with the
+  # library of this commit.
+  tutorial:
+    name: Tutorial project (format, tests)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/tutorial/penguin_trek
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+      - name: Get the dependencies
+        run: |
+          mix local.hex --force
+          mix deps.get
+      - name: Check the format
+        run: mix format --check-formatted
+      - name: Run the tests
+        run: mix test
+
   # The site of the examples: the build of the file that runs on
   # Cloudflare Workers (at the root, as Workers Builds makes it), and the
   # check of each page on a phone. Workers Builds of Cloudflare deploys
