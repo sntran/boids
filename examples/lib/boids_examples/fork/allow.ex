@@ -239,6 +239,7 @@ defmodule BoidsExamples.Fork.Allow do
              {:add_rule, 3},
              {:delete_rule, 3},
              {:set_obstacle, 4},
+             {:set_obstacle, 5},
              {:remove_obstacle, 2},
              {:set_time_scale, 2},
              {:add, 2}

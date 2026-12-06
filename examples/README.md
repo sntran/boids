@@ -66,7 +66,7 @@ follow each other.
 | `/examples` | The games as a grid of cards, with what each one shows of the library. The last card, "Create your own", goes to the playground. |
 | `/examples/SLUG` | The page of one game. A game with a fork has the button Fork (see [Code forks](#code-forks)). |
 | `/examples/SLUG/fork` | The scripts of the fork of a game, as JSON. |
-| `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move, or runs the fork of a game (`?fork=SLUG`). |
+| `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move, or runs the fork of a game (`?fork=SLUG`) or a chapter of the tutorial (`?fork=tutorial-N`, see [the tutorial](../docs/tutorial.md)). |
 | `/ws/SCENE`, `/assets/...` | The socket of a scene, and the files of the pages. |
 
 The addresses of the versions of the site before go to the new
@@ -2112,7 +2112,7 @@ and an allowlist checks each call.
   | `box`, `wrap`, `ground` | The world: `{Width, Height}` (each from 40 to 400), `true` for a world that wraps, and the ground of the page |
   | `kinds` | How the page draws the boids: `#{name, shape, color, size}`. The page draws a boid with the kind of `kind` in its data, else with the kind of the name of its group |
   | `boids` | The boids at the start: the options of `boids_boid`, with rules that can be funs, and `kind`, `decide` (`fun(Seen, Boid) -> Boid`, before the forces) and `act` (`fun(Boid) -> Boid`, after the movement) |
-  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`, of squares or of hexagons), the fields (`boids_field`), the obstacles and the relations of the world |
+  | `grids`, `fields`, `obstacles`, `relations` | The grids (`boids_grid`, of squares or of hexagons), the fields (`boids_field`), the obstacles (`{X, Y, Radius}`, or `{X, Y, Radius, Terrain}` for an obstacle with a terrain) and the relations of the world |
   | `draw` | `#{Grid => Color}`: the color of the blocked cells of a grid on the page (default `leaf`), or `none` for a grid that the page does not draw |
   | `paths`, `zones`, `keys` | For the page: lines, zones, and the labels of the actions A and B |
   | `game`, `step` | The state of the game, and a fun (or a list of small funs) `fun(Tick, Game) -> Game` for each step of the game: the score, the waves, a win and a loss |
@@ -2120,8 +2120,9 @@ and an allowlist checks each call.
 
   The shapes of `kinds` are the shapes of `scene.js` (`bird`, `sheep`,
   `dog`, `wolf`, `fish`, `shark`, `deer`, `fox`, `bee`, `beetle`, `ant`,
-  `duck`, `duckling`, `firefly`, `person`, `child`, `leaf`, `spark`,
-  `dart`, `dot`, `hex`, `rock`) and the shapes of the games in
+  `duck`, `duckling`, `firefly`, `person`, `child`, `penguin`, `chick`,
+  `seal`, `leaf`, `spark`, `dart`, `dot`, `hex`, `rock`) and the shapes
+  of the games in
   `shapes.js`: Hedge Run (`mouse`, `cat`), Swoop Wing (`skiff`, `swift`,
   `quill`), Rock Patrol (`ship`, `piece`), Caterpillar Drop (`gardener`,
   `caterpillar`, `drop`), Crab Crossing (`crab`), Hill Fort (`tank`,

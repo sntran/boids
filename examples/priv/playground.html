@@ -69,7 +69,7 @@
       <div class="overflow-x-auto"><table>
         <tr><th>Key</th><th>Value</th></tr>
         <tr><td><code>box</code></td><td><code>[WIDTH, HEIGHT]</code>, each from 40 to 400</td></tr>
-        <tr><td><code>ground</code></td><td><code>grass</code>, <code>water</code>, <code>sand</code>, <code>floor</code>, <code>night</code> or <code>none</code></td></tr>
+        <tr><td><code>ground</code></td><td><code>grass</code>, <code>water</code>, <code>sand</code>, <code>floor</code>, <code>night</code>, <code>snow</code> or <code>none</code></td></tr>
         <tr><td><code>wrap</code></td><td><code>true</code>: each side continues at the opposite side</td></tr>
         <tr><td><code>rocks</code></td><td>A list of <code>[X, Y, RADIUS]</code>. The rule <code>avoid</code> moves a boid around them.</td></tr>
         <tr><td><code>kinds</code></td><td>The kinds of boids: 6 kinds at most. The server has a limit of the boids of a scene, and tells it.</td></tr>
@@ -85,7 +85,7 @@
         <tr><td><code>when</code></td><td>A list of <code>{"sees": GROUP, "rules": RULES}</code>: the rules of a boid while it sees a boid of that group</td></tr>
         <tr><td><code>follows</code></td><td><code>"chain"</code>: each boid has the relation <code>follows</code> to the boid before it. The target <code>"leader"</code> of a rule is that boid.</td></tr>
         <tr><td><code>combine</code></td><td><code>"priority"</code>: the first rules use the force first</td></tr>
-        <tr><td><code>shape</code></td><td>An animal: <code>bird</code>, <code>sheep</code>, <code>dog</code>, <code>wolf</code>, <code>fish</code>, <code>shark</code>, <code>deer</code>, <code>fox</code>, <code>bee</code>, <code>beetle</code>, <code>ant</code>, <code>duck</code>, <code>duckling</code>, <code>firefly</code>, <code>person</code> or <code>child</code>; or <code>leaf</code>, <code>spark</code>, <code>dart</code>, <code>dot</code>, <code>hex</code>, <code>rock</code></td></tr>
+        <tr><td><code>shape</code></td><td>An animal: <code>bird</code>, <code>sheep</code>, <code>dog</code>, <code>wolf</code>, <code>fish</code>, <code>shark</code>, <code>deer</code>, <code>fox</code>, <code>bee</code>, <code>beetle</code>, <code>ant</code>, <code>duck</code>, <code>duckling</code>, <code>firefly</code>, <code>person</code>, <code>child</code>, <code>penguin</code>, <code>chick</code> or <code>seal</code>; or <code>leaf</code>, <code>spark</code>, <code>dart</code>, <code>dot</code>, <code>hex</code>, <code>rock</code></td></tr>
         <tr><td><code>color</code>, <code>size</code></td><td><code>ink</code>, <code>warm</code>, <code>cool</code>, <code>rock</code>, <code>wool</code>, <code>fur</code>, <code>gold</code>, <code>leaf</code> or <code>plum</code>; a number</td></tr>
       </table></div>
     </div>
@@ -173,9 +173,11 @@
     }
   };
 
-  // The forks of the games (the server gives them), the setting of the
-  // forks here, and the site of GitHub Pages.
-  var data = el("forks") ? JSON.parse(el("forks").textContent) : { forks: [], on: false, pages: "" };
+  // The forks of the games and the chapters of the tutorial (the server
+  // gives them), the setting of the forks here, and the site of GitHub
+  // Pages.
+  var data = el("forks") ? JSON.parse(el("forks").textContent) : { forks: [], chapters: [], on: false, pages: "" };
+  data.chapters = data.chapters || [];
   // The base path of the app (GitHub Pages): the prefix of scene.js.
   var base = document.querySelector('script[src$="/assets/scene.js"]').getAttribute("src").replace(/\/assets\/scene\.js$/, "");
   var mode = "json";      // "json" (a definition) or "code" (a fork)
@@ -200,6 +202,16 @@
     data.forks.forEach(function (one) {
       var option = forks.appendChild(document.createElement("option"));
       option.textContent = "Fork: " + one.title;
+      option.value = "fork:" + one.slug;
+    });
+  }
+  // The chapters of the tutorial (docs/tutorial.md) open as forks.
+  if (data.chapters.length > 0) {
+    var chapters = select.appendChild(document.createElement("optgroup"));
+    chapters.label = data.on ? "Tutorial: Penguin Trek" : "Tutorial: Penguin Trek (on GitHub Pages)";
+    data.chapters.forEach(function (one) {
+      var option = chapters.appendChild(document.createElement("option"));
+      option.textContent = one.title;
       option.value = "fork:" + one.slug;
     });
   }
@@ -286,10 +298,13 @@
     fetch(base + "/examples/" + slug + "/fork").then(function (r) { return r.json(); }).then(function (one) {
       fork = one;
       drafts = { erlang: one.erlang, elixir: one.elixir };
+      // The tutorial is in Elixir.
+      var tutorial = one.slug.indexOf("tutorial-") === 0;
+      if (tutorial && code === undefined) { el("language").value = "elixir"; }
       if (code !== undefined) { drafts[language()] = code; }
       select.value = "fork:" + slug;
       setMode("code");
-      say("note", "The fork of " + one.title + ". Change the code, then press Run.");
+      say("note", (tutorial ? "The tutorial, " : "The fork of ") + one.title + ". Change the code, then press Run.");
       el("definition").value = drafts[language()];
       autorun = true;
       run(true);
@@ -393,9 +408,12 @@
   }
 
   // Draw the grids: a blocked cell (#) in the color of its grid, a cost of
-  // 2 to 9 as a shade of that color, and the lines of the hexagons.
+  // 2 to 9 as a shade of that color, and the lines of the hexagons. A
+  // letter is a cell with a color of its terrain (`grid.paints`): A for
+  // the first color, a capital letter for a blocked cell, and a small
+  // letter for an open cell.
   function gridLayer(scale, height, c) {
-    var key = grids.version + "|" + scale + "|" + c.leaf + c.rock + c.edge + c.cool;
+    var key = grids.version + "|" + scale + "|" + c.leaf + c.rock + c.edge + c.cool + c.ink;
     if (grids.key === key) { return grids.canvas; }
     var g = document.createElement("canvas");
     g.width = Math.ceil(header.box[0] * scale);
@@ -403,12 +421,15 @@
     var gx = g.getContext("2d");
     (header.grids || []).forEach(function (grid) {
       var n = grid.rows.length, side = grid.cell * scale, pointy = grid.shape === "pointy", r = grid.cell / SQRT3 * scale;
-      var color = c[grid.color] || c.leaf;
+      var color = c[grid.color] || c.leaf, paints = grid.paints || [];
       grid.rows.forEach(function (row, k) {
         var j = n - 1 - k;
         for (var i = 0; i < row.length; i++) {
           var ch = row.charAt(i), shade = ch === "#" ? 0.85 : (ch === "." ? 0 : 0.07 * (Number(ch) - 1));
-          gx.fillStyle = color;
+          var code = ch.charCodeAt(0), paint = null;
+          if (code >= 65 && code < 65 + paints.length) { paint = paints[code - 65]; shade = 0.55; }
+          if (code >= 97 && code < 97 + paints.length) { paint = paints[code - 97]; shade = 0.22; }
+          gx.fillStyle = paint ? (c[paint] || color) : color;
           if (grid.shape === "square") {
             if (!shade) { continue; }
             var x = (grid.origin[0] + i * grid.cell) * scale, y = (height - grid.origin[1] - (j + 1) * grid.cell) * scale;
@@ -640,7 +661,7 @@
     restore(stash);
   } else if (linked) {
     fromLink(linked[1], linked[2]);
-  } else if (wanted && data.forks.some(function (one) { return one.slug === wanted; })) {
+  } else if (wanted && data.forks.concat(data.chapters).some(function (one) { return one.slug === wanted; })) {
     if (data.on) { load(wanted); } else { off("Code forks run only where the VM is your own."); }
   }
 </script>

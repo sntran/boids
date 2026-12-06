@@ -15,13 +15,13 @@ defmodule BoidsExamples.Fork do
   |---|---|
   | `box` | `{Width, Height}`, each from 40 to 400 (necessary) |
   | `wrap` | `true`: each side continues at the opposite side (default `false`) |
-  | `ground` | `grass`, `water`, `sand`, `floor`, `night` or `none` |
+  | `ground` | `grass`, `water`, `sand`, `floor`, `night`, `snow` or `none` |
   | `kinds` | How the page draws the boids: `#{name => N, shape => S, color => C, size => Z}`. A boid has the kind of `kind` in its data, else the kind with the name of its group (necessary) |
   | `boids` | The boids at the start: the options of `boids_boid`, and `kind`, `decide` and `act` (see `BoidsExamples.Fork.Boid`) (necessary) |
-  | `grids` | `#{Name => Grid}`: grids of `boids_grid`, of squares or of hexagons. The page draws each grid: its blocked cells, and a shade for a cost of 2 or more |
+  | `grids` | `#{Name => Grid}`: grids of `boids_grid`, of squares or of hexagons. The page draws each grid: its blocked cells, and a shade for a cost of 2 or more. A terrain with a color for its data (`#{data => cool}`) shows in that color |
   | `draw` | `#{Name => Color}`: the color of the blocked cells of a grid on the page (default `leaf`), or `none`: the page does not draw that grid |
   | `fields` | `#{Name => Field}`: fields of `boids_field`, or funs |
-  | `obstacles` | `[{X, Y, Radius}]` |
+  | `obstacles` | `[{X, Y, Radius}]`, or `{X, Y, Radius, Terrain}` for an obstacle with a terrain (`boids:set_obstacle/5`): `#{blocked => true}` for a rock that stops the boids |
   | `relations` | `[{From, Label, To}]`, with the ids of boids |
   | `paths`, `zones` | For the page: lists of points, and `{X0, Y0, X1, Y1, Color, Label}` |
   | `keys` | `#{a => Label, b => Label}`: the labels of the two actions |
@@ -59,6 +59,7 @@ defmodule BoidsExamples.Fork do
   @shapes ~w(
     bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling
     firefly person child leaf spark dart dot hex rock
+    penguin chick seal
     mouse cat
     skiff swift quill
     ship piece
@@ -73,7 +74,7 @@ defmodule BoidsExamples.Fork do
     ball flipper plunger wasp
   )
   @colors ~w(ink warm cool rock wool fur gold leaf plum edge shade panel)
-  @grounds [:none, :grass, :water, :sand, :floor, :night]
+  @grounds [:none, :grass, :water, :sand, :floor, :night, :snow]
   @keys %{"up" => :up, "down" => :down, "left" => :left, "right" => :right, "a" => :a, "b" => :b}
   @max_kinds 12
   @max_marks 600
@@ -201,11 +202,14 @@ defmodule BoidsExamples.Fork do
   defp facts(space, spec) do
     for {name, grid} <- spec.grids, do: :ok = :boids.set_grid(space, name, grid)
     for {name, field} <- spec.fields, do: :ok = :boids.set_field(space, name, field)
-    for {{x, y, r}, n} <- Enum.with_index(spec.obstacles), do: :ok = :boids.set_obstacle(space, {:rock, n}, {x, y}, r)
+    for {obstacle, n} <- Enum.with_index(spec.obstacles), do: :ok = obstacle(space, {:rock, n}, obstacle)
     :ok
   catch
     _kind, _reason -> {:error, "The spec of the fork: a grid, a field or an obstacle is not good for the library."}
   end
+
+  defp obstacle(space, id, {x, y, r}), do: :boids.set_obstacle(space, id, {x, y}, r)
+  defp obstacle(space, id, {x, y, r, terrain}), do: :boids.set_obstacle(space, id, {x, y}, r, terrain)
 
   defp boids(session, boids) do
     Enum.reduce_while(boids, :ok, fn options, :ok ->
@@ -251,17 +255,21 @@ defmodule BoidsExamples.Fork do
   # blocked cell, . for a cost less than 1.5, and else the cost (2 to 9,
   # 9 for a cost of 9 or more). For hexagons, `shape` is pointy or flat,
   # and `offset` odd or even (see "A grid of hexagons" in boids_grid).
+  #
+  # A terrain with a color of the page for its data (water with the data
+  # cool) shows in that color: `paints` has the colors, and a cell of
+  # the color N is the letter N of the alphabet, A for the first: a
+  # capital letter for a blocked cell, a small letter for an open cell.
   defp grid_view(grid, color) do
     {cols, rows} = :boids_grid.size(grid)
     {ox, oy} = :boids_grid.origin(grid)
-    costs = :boids_grid.costs(grid)
 
-    text =
-      for j <- (rows - 1)..0//-1 do
-        for <<cost::float-64 <- :binary.part(costs, j * cols * 8, cols * 8)>>, into: "", do: cost_char(cost)
-      end
+    paints =
+      for {%{data: data}, _count} <- :boids_grid.terrains(grid), name = paint(data), uniq: true, do: name
 
+    text = if paints == [], do: cost_rows(grid, cols, rows), else: paint_rows(grid, cols, rows, paints)
     view = %{shape: "square", cell: :boids_grid.cell_size(grid), origin: [ox, oy], rows: text, color: color}
+    view = if paints == [], do: view, else: Map.put(view, :paints, paints)
 
     case :boids_grid.shape(grid) do
       :square ->
@@ -271,6 +279,39 @@ defmodule BoidsExamples.Fork do
         %{view | shape: Atom.to_string(orientation)} |> Map.put(:offset, Atom.to_string(offset))
     end
   end
+
+  defp cost_rows(grid, cols, rows) do
+    costs = :boids_grid.costs(grid)
+
+    for j <- (rows - 1)..0//-1 do
+      for <<cost::float-64 <- :binary.part(costs, j * cols * 8, cols * 8)>>, into: "", do: cost_char(cost)
+    end
+  end
+
+  defp paint_rows(grid, cols, rows, paints) do
+    letters = paints |> Enum.with_index() |> Map.new()
+
+    for j <- (rows - 1)..0//-1 do
+      for i <- 0..(cols - 1), into: "" do
+        %{blocked: blocked, cost: cost, data: data} = :boids_grid.terrain(grid, {i, j})
+
+        case {letters[paint(data)], blocked} do
+          {nil, true} -> "#"
+          {nil, false} -> cost_char(cost)
+          {n, true} -> <<?A + n>>
+          {n, false} -> <<?a + n>>
+        end
+      end
+    end
+  end
+
+  # The data of a terrain that is a color of the page, as a text, or nil.
+  defp paint(data) when is_atom(data) do
+    name = Atom.to_string(data)
+    if name in @colors, do: name
+  end
+
+  defp paint(_data), do: nil
 
   defp cost_char(cost) when cost < 0, do: "#"
   defp cost_char(cost) when cost < 1.5, do: "."
@@ -384,8 +425,8 @@ defmodule BoidsExamples.Fork do
          :ok <- check(is_map(spec.fields) and map_size(spec.fields) <= 16, "fields is a map, with 16 fields at most."),
          :ok <-
            check(
-             points?(spec.obstacles, 3) and length(spec.obstacles) <= 64,
-             "obstacles is [{X, Y, Radius}], 64 at most."
+             obstacles?(spec.obstacles) and length(spec.obstacles) <= 64,
+             "obstacles is [{X, Y, Radius}] or [{X, Y, Radius, Terrain}], 64 at most."
            ),
          :ok <- check(is_list(spec.relations) and Enum.all?(spec.relations, &match?({_, _, _}, &1)), @relations),
          :ok <-
@@ -427,6 +468,16 @@ defmodule BoidsExamples.Fork do
       )
 
   defp points?(_list, _size), do: false
+
+  # An obstacle is {X, Y, Radius}, or {X, Y, Radius, Terrain}.
+  defp obstacles?(list) when is_list(list) do
+    Enum.all?(list, fn
+      {x, y, r, terrain} -> points?([{x, y, r}], 3) and is_map(terrain)
+      obstacle -> points?([obstacle], 3)
+    end)
+  end
+
+  defp obstacles?(_list), do: false
 
   defp kinds_of(kinds) when is_list(kinds) and kinds != [] and length(kinds) <= @max_kinds do
     kinds

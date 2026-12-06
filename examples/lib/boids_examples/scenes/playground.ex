@@ -57,9 +57,9 @@ defmodule BoidsExamples.Scenes.Playground do
   # becomes an atom.
   @rules ~w(separation alignment cohesion seek flee arrive pursue evade wander avoid contain follow cruise leader dodge flow)
   @options ~w(radius groups target lookahead clearance margin speed distance slow_radius max_time horizon jitter path loop ahead predict field)
-  @shapes ~w(bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling firefly person child leaf spark dart dot hex rock)
+  @shapes ~w(bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling firefly person child penguin chick seal leaf spark dart dot hex rock)
   @colors ~w(ink warm cool rock wool fur gold leaf plum)
-  @grounds ~w(none grass water sand floor night)
+  @grounds ~w(none grass water sand floor night snow)
 
   # A definition with code is a code fork (BoidsExamples.Fork): its scene
   # has the module of the fork for its callbacks.
