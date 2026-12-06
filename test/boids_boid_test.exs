@@ -33,6 +33,7 @@ defmodule BoidsBoidTest do
                rules: [{:separation, 1.5, %{}}, {:alignment, 1.0, %{}}, {:cohesion, 1.0, %{}}],
                combine: :sum,
                grid: :none,
+               body: :none,
                memory: %{},
                state: :undefined
              } = boid
@@ -62,6 +63,7 @@ defmodule BoidsBoidTest do
         max_neighbors: 7,
         combine: :priority,
         grid: :none,
+        body: %{radius: 1.5, opacity: 0.5},
         rules: []
       }
 

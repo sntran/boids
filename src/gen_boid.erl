@@ -690,8 +690,10 @@ plan(State0 = #{space := Space, boid := Boid0 = #{id := Id, pos := Pos}, mod := 
     %% The grids before the neighbors: the walls of its grid hide boids
     %% from the boid.
     {#{grids := Grids, fields := Fields}, State1} = named(State0),
-    {Neighbors, State} = look(State1, Env#{grids => Grids}),
-    Seen0 = maps:merge(Env, Tools#{neighbors => Neighbors, dt => Dt, grids => Grids, fields => Fields}),
+    {Neighbors, Bodies, State} = look(State1, Env#{grids => Grids}),
+    Seen0 = maps:merge(
+        Env, Tools#{neighbors => Neighbors, bodies => Bodies, dt => Dt, grids => Grids, fields => Fields}
+    ),
     maybe
         {ok, Seen, Boid1 = #{id := Id}} ?= sense(Module, Seen0, Boid0),
         {ok, Boid2 = #{id := Id}} ?= decide(Module, Seen, Boid1),
@@ -782,20 +784,26 @@ settle(_Place, State) ->
 %% Sight. At one step of `search`, the boid searches the grid of the
 %% space. At the other steps, it reads the rows of the boids that it
 %% found, also the boids behind a wall: they can come into its sight.
+%% The result has the test of the bodies of these boids
+%% (boids_boid:bodies/2), for the rules of the step.
 look(State = #{space := Space, boid := Boid, search := 1}, Sight) ->
     #{pos := Pos, perception := Perception} = Boid,
-    {boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception), Sight), State};
+    perceive(Boid, boids_space:near(Space, Pos, Perception), Sight, State);
 look(State = #{space := Space, boid := Boid, search := Search, steps := Steps, known := Known}, Sight) ->
     #{pos := Pos, perception := Perception} = Boid,
     case Steps of
         0 ->
             Near = boids_space:near(Space, Pos, Perception),
             Ids = [Id || #{id := Id} <- Near],
-            {boids_boid:perceive(Boid, Near, Sight), State#{steps := 1 rem Search, known := Ids}};
+            perceive(Boid, Near, Sight, State#{steps := 1 rem Search, known := Ids});
         _ ->
             Near = boids_space:seen(Space, Pos, Perception, Known),
-            {boids_boid:perceive(Boid, Near, Sight), State#{steps := (Steps + 1) rem Search}}
+            perceive(Boid, Near, Sight, State#{steps := (Steps + 1) rem Search})
     end.
+
+perceive(Boid, Near, Sight, State) ->
+    Bodies = boids_boid:bodies(Boid, Near),
+    {boids_boid:perceive(Boid, Near, Sight, Bodies), Bodies, State}.
 
 %% The result of a callback of the module, as a result of gen_server.
 result({reply, Reply, Boid}, State) -> {reply, Reply, keep(Boid, State)};

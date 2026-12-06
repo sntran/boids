@@ -652,6 +652,31 @@ defmodule BoidsClusterTest do
       assert call(left, :boids, :count, [world, :local]) == 0
     end
 
+    test "the other node sees the body of a boid, and a boid keeps its body when it moves", %{nodes: nodes} do
+      %{world: world, border: border, left: left, right: right, left_node: ln, right_node: rn} = world(nodes)
+      ox = %{radius: 1.5, opacity: 1.0}
+      {:ok, :ox} = call(left, :boids, :add, [world, still(id: :ox, pos: {border - 5, 80}, body: ox)])
+      assert eventually(fn -> kind(right, world, :ox) == {{:ghost, :server}, ln} end)
+      assert {:ok, %{body: ^ox}} = call(right, :boids, :lookup, [world, :ox])
+      assert [%{id: :ox, body: ^ox}] = call(right, :boids, :near, [world, {border, 80}, 8])
+      # A change of the body is for the other node too. Each node can make it.
+      thin = %{radius: 0.5, opacity: 0.0}
+      :ok = call(right, :boids, :update, [world, :ox, %{body: thin}])
+      assert eventually(fn -> match?({:ok, %{body: ^thin}}, call(right, :boids, :lookup, [world, :ox])) end)
+      :ok = call(left, :boids, :update, [world, :ox, %{body: :none}])
+      assert eventually(fn -> not is_map_key(elem(call(right, :boids, :lookup, [world, :ox]), 1), :body) end)
+
+      # A boid that crosses the border has its body on the other node.
+      body = %{radius: 0.5, opacity: 0.25}
+
+      {:ok, :walker} =
+        call(left, :boids, :add, [world, mover(id: :walker, pos: {border - 10, 80}, body: body)])
+
+      assert eventually(fn -> kind(right, world, :walker) == {:server, rn} end)
+      assert {:ok, %{body: ^body}} = call(right, :boids, :boid, [world, :walker])
+      assert {:ok, %{body: ^body}} = call(right, :boids, :lookup, [world, :walker])
+    end
+
     test "two boids with one id on two nodes become one boid", %{nodes: nodes} do
       %{world: world, border: border, left: left, right: right} = world(nodes)
 

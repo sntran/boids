@@ -68,6 +68,17 @@ loads as before.
   each node, and not a new grid. `boids:populate/3` puts no boid in a
   blocked obstacle. `boids_grid:terrain/1` checks a terrain and gives
   it with all its keys.
+- The body of a boid (the option `body`): a circle around the boid,
+  with a `radius` and an `opacity`. The rules `separation` and `dodge`
+  then use the distance between the edges of two bodies
+  (`boids_body:gap/2`, `boids_steer:separation/3`,
+  `boids_steer:dodge/6`), so a large boid gets more room with the same
+  rules. A body with an opacity hides or dims the boids behind it, as
+  an obstacle does. A neighbor with a body has the key `body`, and the
+  body is in the row of the boid on all the nodes and in a save. A body
+  does not stop another boid. A world with no body has one test for
+  each step of a boid (`boids_boid:bodies/2`), and a boid makes no line
+  of sight after the last neighbor that `max_neighbors` keeps.
 - A grid keeps the list of its terrains, and the number of the terrain
   of each cell in 1 to 32 bits. It also keeps one byte for each cell:
   the number of steps to the nearest blocked cell, and to the nearest

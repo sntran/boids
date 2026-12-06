@@ -640,4 +640,557 @@ defmodule BoidsBodyTest do
       assert :boids.populate(world, 1, area: area, grid: :land) == {:error, {:not_walkable, area}}
     end
   end
+
+  # --- The body of a boid -------------------------------------------------
+
+  describe "body/1" do
+    test "gives a body with all its keys, as floats" do
+      assert :boids_body.body(%{}) == %{radius: 0.0, opacity: 0.0}
+      assert :boids_body.body(radius: 2, opacity: 1) === %{radius: 2.0, opacity: 1.0}
+      assert :boids_body.body(%{radius: 1.5}) == %{radius: 1.5, opacity: 0.0}
+      assert :boids_body.body(%{opacity: -0.0}) === %{radius: 0.0, opacity: +0.0}
+      body = :boids_body.body(%{radius: 0.3, opacity: 0.25})
+      assert :boids_body.body(body) == body
+    end
+
+    test "a bad body is an error" do
+      for bad <- [
+            %{radius: -1},
+            %{radius: :big},
+            %{radius: 1.0e200},
+            %{opacity: 1.5},
+            %{opacity: -0.1},
+            %{opacity: :dark},
+            %{blocked: true},
+            %{speed: 0.5},
+            [:radius],
+            :round
+          ] do
+        assert catch_error(:boids_body.body(bad)) == :badarg
+      end
+    end
+  end
+
+  describe "the option body of a boid" do
+    test "is none, or a body with all its keys" do
+      assert boid().body == :none
+      assert boid(body: :none).body == :none
+      assert boid(body: %{radius: 1.5}).body == %{radius: 1.5, opacity: 0.0}
+      assert boid(body: [radius: 2, opacity: 1]).body === %{radius: 2.0, opacity: 1.0}
+      changed = :boids_boid.update(boid(), %{body: %{opacity: 0.5, radius: 1}})
+      assert changed.body == %{radius: 1.0, opacity: 0.5}
+      assert :boids_boid.update(changed, %{body: :none}).body == :none
+      assert :boids_boid.options(%{body: %{radius: 3}}) == %{body: %{radius: 3.0, opacity: 0.0}}
+    end
+
+    test "a bad body is a bad option" do
+      for bad <- [%{radius: -1}, %{opacity: 2}, %{blocked: true}, :round, 1.5] do
+        assert catch_error(boid(body: bad)) == {:bad_option, {:body, bad}}
+        assert catch_error(:boids_boid.update(boid(), %{body: bad})) == {:bad_option, {:body, bad}}
+        assert catch_error(:boids_boid.options(%{body: bad})) == {:bad_option, {:body, bad}}
+      end
+    end
+
+    test "is in the row of the boid only when the boid has a body" do
+      assert :boids_boid.entry(boid()) == %{
+               id: :me,
+               pos: {0, 0},
+               vel: {0.0, 0.0},
+               group: :default,
+               data: :undefined
+             }
+
+      entry = :boids_boid.entry(boid(body: %{radius: 1.5}))
+      assert entry.body == %{radius: 1.5, opacity: 0.0}
+      assert Map.delete(entry, :body) == :boids_boid.entry(boid())
+    end
+  end
+
+  describe "the body of a boid in a space" do
+    setup do
+      space = :boids_space.new(%{cell_size: 10})
+      big = %{radius: 1.5, opacity: 1.0}
+      true = :boids_space.insert_new(space, %{id: :big, pos: {5, 5}, vel: {0, 0}, body: big})
+      true = :boids_space.insert_new(space, %{id: :small, pos: {8, 5}, vel: {0, 0}})
+      %{space: space, big: big}
+    end
+
+    test "is in the rows and in the neighbors, only for a boid with a body", %{space: space, big: big} do
+      assert {:ok, %{id: :big, body: ^big}} = :boids_space.lookup(space, :big)
+      {:ok, small} = :boids_space.lookup(space, :small)
+      refute is_map_key(small, :body)
+      assert [%{id: :big, body: ^big}, plain] = :boids_space.all(space)
+      refute is_map_key(plain, :body)
+
+      assert [{1, _, :big, :process, %{body: ^big}}, {2, _, :small, :process, row}] =
+               :boids_space.ordered(space)
+
+      refute is_map_key(row, :body)
+
+      assert [%{id: :big, body: ^big, dist: 1.0}, near] = :boids_space.near(space, {4, 5}, 10)
+      assert %{id: :small, dist: 4.0} = near
+      refute is_map_key(near, :body)
+      assert [%{id: :big, body: ^big}, %{id: :small}] = :boids_space.seen(space, {4, 5}, 10, [:small, :big])
+    end
+
+    test "changes with put/2, and goes with a body none", %{space: space, big: big} do
+      row = %{id: :big, pos: {5, 5}, vel: {0, 0}, group: :default, data: :undefined}
+      # The same row: no write.
+      before = {:ets.tab2list(space.rows), :ets.tab2list(space.grid)}
+      assert :boids_space.put(space, Map.put(row, :body, big))
+      assert {:ets.tab2list(space.rows), :ets.tab2list(space.grid)} == before
+
+      thin = %{radius: 0.5, opacity: 0.0}
+      assert :boids_space.put(space, Map.put(row, :body, thin))
+      assert {:ok, %{body: ^thin}} = :boids_space.lookup(space, :big)
+      assert [%{id: :big, body: ^thin}, _] = :boids_space.near(space, {4, 5}, 10)
+      # The grid has one copy of the row.
+      assert [{{0, 0}, :big, {5, 5}, {0, 0}, :default, :undefined, ^thin}] =
+               for(copy <- :ets.tab2list(space.grid), elem(copy, 1) == :big, do: copy)
+
+      assert :boids_space.put(space, Map.put(row, :body, :none))
+      {:ok, plain} = :boids_space.lookup(space, :big)
+      refute is_map_key(plain, :body)
+      # A row with no key body is a row with no body.
+      assert :boids_space.put(space, Map.put(row, :body, thin))
+      assert :boids_space.put(space, row)
+      assert :boids_space.lookup(space, :big) == {:ok, plain}
+    end
+
+    test "comes with the row of a boid of another node", %{space: space, big: big} do
+      ghost = %{id: :far, pos: {9, 9}, vel: {1, 0}, pid: self(), body: big}
+      assert :boids_space.show(space, ghost)
+      assert {:ok, %{id: :far, body: ^big}} = :boids_space.lookup(space, :far)
+      thin = %{radius: 0.5, opacity: 0.0}
+      assert :boids_space.show(space, %{ghost | body: thin, pos: {9, 8}})
+      assert [%{id: :far, body: ^thin, pos: {9, 8}}] = :boids_space.near(space, {9, 9}, 1)
+      assert :boids_space.show(space, Map.delete(ghost, :body))
+      {:ok, plain} = :boids_space.lookup(space, :far)
+      refute is_map_key(plain, :body)
+      # The rows of the boids of this node have no row of another node.
+      assert Enum.map(:boids_space.all(space), & &1.id) == [:big, :small]
+    end
+  end
+
+  describe "the bodies of a step" do
+    defp bodied(pos, other, body, more \\ %{}),
+      do: neighbor(pos, other, nil, Map.merge(%{body: :boids_body.body(body)}, Map.new(more)))
+
+    test "bodies/2 is true when the boid, or a boid near it, has a body" do
+      plain = [neighbor({0, 0}, {4, 0}), neighbor({0, 0}, {0, 6})]
+      sized = plain ++ [bodied({0, 0}, {7, 0}, %{radius: 1})]
+      refute :boids_boid.bodies(boid(), [])
+      refute :boids_boid.bodies(boid(), plain)
+      assert :boids_boid.bodies(boid(), sized)
+      assert :boids_boid.bodies(boid(body: %{radius: 0.5}), plain)
+      assert :boids_boid.bodies(boid(body: %{radius: 0.5}), [])
+    end
+
+    test "radius/1 is the radius of a body, and 0.0 with no body" do
+      assert :boids_body.radius(boid()) === 0.0
+      assert :boids_body.radius(boid(body: %{radius: 2})) === 2.0
+      assert :boids_body.radius(bodied({0, 0}, {4, 0}, %{radius: 1.5})) === 1.5
+      assert :boids_body.radius(neighbor({0, 0}, {4, 0})) === 0.0
+    end
+
+    test "gap/2 is the distance between the edges of the two bodies" do
+      big = bodied({0, 0}, {4, 0}, %{radius: 1})
+      plain = neighbor({0, 0}, {0, 6})
+      # The boid has no body, and one neighbor has one.
+      assert :boids_body.gap(boid(), big) == 3.0
+      assert :boids_body.gap(boid(), plain) == 6.0
+      # The two have a body.
+      assert :boids_body.gap(boid(body: %{radius: 0.5}), big) == 2.5
+      assert :boids_body.gap(boid(body: %{radius: 0.5}), plain) == 5.5
+      # It is less than 0 for bodies that overlap.
+      assert :boids_body.gap(boid(body: %{radius: 1}), bodied({0, 0}, {2, 0}, %{radius: 1.5})) == -0.5
+    end
+
+    test "perceive/3 keeps the neighbors as they are, with their bodies" do
+      near = [bodied({0, 0}, {1, 0}, %{radius: 0.2}, id: :a), neighbor({0, 0}, {2, 0}, nil, %{id: :b})]
+      assert :boids_boid.perceive(boid(body: %{radius: 0.5}), near) == near
+      assert :boids_boid.perceive(boid(max_neighbors: 1), near) == [hd(near)]
+      # The boid is not a neighbor of itself.
+      me = neighbor({0, 0}, {0, 0}, nil, %{id: :me, body: :boids_body.body(%{radius: 1})})
+      assert :boids_boid.perceive(boid(), [me]) == []
+    end
+
+    test "perceive/4 gets the result of bodies/2, and perceive/3 gets it from the key bodies" do
+      near = [
+        bodied({0, 0}, {4, 0}, %{radius: 1, opacity: 1}, id: :ox),
+        neighbor({0, 0}, {8, 0}, nil, %{id: :behind})
+      ]
+
+      assert :boids_boid.bodies(boid(), near)
+      assert ids(:boids_boid.perceive(boid(), near, %{}, true)) == [:ox]
+      assert ids(:boids_boid.perceive(boid(), near, %{bodies: true})) == [:ox]
+      assert ids(:boids_boid.perceive(boid(), near, %{})) == [:ox]
+      # With false, the step does not look at the bodies.
+      assert ids(:boids_boid.perceive(boid(), near, %{}, false)) == [:ox, :behind]
+      assert ids(:boids_boid.perceive(boid(), near, %{bodies: false})) == [:ox, :behind]
+    end
+  end
+
+  describe "the sight: the body of a boid" do
+    test "a body with the opacity 1 hides the boids behind it, and not its own boid" do
+      near = [
+        bodied({0, 0}, {4, 0}, %{radius: 1, opacity: 1}, id: :ox),
+        neighbor({0, 0}, {8, 0}, nil, %{id: :behind}),
+        neighbor({0, 0}, {0, 8}, nil, %{id: :beside})
+      ]
+
+      seen = :boids_boid.perceive(boid(), near)
+      assert ids(seen) == [:ox, :beside]
+      refute Enum.any?(seen, &is_map_key(&1, :clarity))
+      # A body with no opacity, or with no radius, hides nothing.
+      for body <- [%{radius: 1}, %{opacity: 1}] do
+        clear = [bodied({0, 0}, {4, 0}, body, id: :ox) | tl(near)]
+        assert ids(:boids_boid.perceive(boid(), clear)) == [:ox, :behind, :beside]
+      end
+    end
+
+    test "a body with an opacity dims the sight, with the law of an obstacle" do
+      near = [
+        bodied({0, 0}, {4, 0}, %{radius: 1, opacity: 0.5}, id: :cloud),
+        neighbor({0, 0}, {4.5, 0}, nil, %{id: :in}),
+        neighbor({0, 0}, {8, 0}, nil, %{id: :behind})
+      ]
+
+      seen = :boids_boid.perceive(boid(perception: 20), near)
+      assert ids(seen) == [:cloud, :in, :behind]
+      [cloud, inside, behind] = seen
+      refute is_map_key(cloud, :clarity)
+      # 1.5 of the diameter 2, and all the diameter.
+      assert_in_delta inside.clarity, :math.pow(0.5, 0.75), 1.0e-9
+      assert_in_delta behind.clarity, 0.5, 1.0e-9
+      # With the perception 10, the boid sees to 5 behind the body.
+      assert ids(:boids_boid.perceive(boid(), near)) == [:cloud, :in]
+    end
+
+    test "two bodies hide each other" do
+      near = [
+        bodied({0, 0}, {3, 0}, %{radius: 1, opacity: 1}, id: :first),
+        bodied({0, 0}, {6, 0}, %{radius: 1, opacity: 1}, id: :second)
+      ]
+
+      assert ids(:boids_boid.perceive(boid(), near)) == [:first]
+      assert ids(:boids_boid.perceive(boid(pos: {9, 0}), seen_from(near, {9, 0}))) == [:second]
+    end
+
+    defp seen_from(neighbors, pos) do
+      neighbors
+      |> Enum.map(fn n ->
+        Map.merge(n, %{offset: :boids_vec.sub(n.pos, pos), dist: :boids_vec.dist(n.pos, pos)})
+      end)
+      |> Enum.sort_by(& &1.dist)
+    end
+
+    test "the body of the boid that looks hides nothing" do
+      me = neighbor({0, 0}, {0, 0}, nil, %{id: :me, body: :boids_body.body(%{radius: 2, opacity: 1})})
+      near = [me, neighbor({0, 0}, {1, 0}, nil, %{id: :in}), neighbor({0, 0}, {5, 0}, nil, %{id: :out})]
+      assert ids(:boids_boid.perceive(boid(body: %{radius: 2, opacity: 1}), near)) == [:in, :out]
+    end
+
+    test "the bodies, the obstacles and the cells dim the same line" do
+      glass = :boids_grid.from_rows(["..g......."], terrains: %{?g => %{blocked: true, opacity: 0.5}})
+      smoke = obstacle(:smoke, {4.5, 0.5}, 0.5, %{opacity: 0.5})
+
+      near = [
+        bodied({0.5, 0.5}, {6.5, 0.5}, %{radius: 0.5, opacity: 0.5}, id: :cloud),
+        neighbor({0.5, 0.5}, {9.5, 0.5}, nil, %{id: :behind})
+      ]
+
+      eye = boid(pos: {0.5, 0.5}, grid: :land, perception: 100)
+      [cloud, behind] = :boids_boid.perceive(eye, near, %{grids: %{land: glass}, obstacles: [smoke]})
+      assert_in_delta cloud.clarity, 0.25, 1.0e-9
+      assert_in_delta behind.clarity, 0.125, 1.0e-9
+      # With no grid and no obstacle: only the body.
+      [cloud, behind] = :boids_boid.perceive(boid(pos: {0.5, 0.5}, perception: 100), near)
+      refute is_map_key(cloud, :clarity)
+      assert_in_delta behind.clarity, 0.5, 1.0e-9
+    end
+
+    test "in three dimensions, a body is a sphere" do
+      near = [
+        bodied({0, 0, 0}, {0, 0, 4}, %{radius: 1, opacity: 1}, id: :ball),
+        neighbor({0, 0, 0}, {0, 0, -5}, nil, %{id: :back}),
+        bodied({0, 0, 0}, {0, 6, 0}, %{radius: 1, opacity: 0.5}, id: :mist),
+        neighbor({0, 0, 0}, {0, 0, 8}, nil, %{id: :behind}),
+        neighbor({0, 0, 0}, {0, 3, 8}, nil, %{id: :beside}),
+        neighbor({0, 0, 0}, {0, 9, 0}, nil, %{id: :far})
+      ]
+
+      seen = :boids_boid.perceive(boid(pos: {0, 0, 0}, perception: 20), near)
+      assert ids(seen) == [:ball, :back, :mist, :beside, :far]
+      assert_in_delta List.last(seen).clarity, 0.5, 1.0e-9
+      assert Enum.count(seen, &is_map_key(&1, :clarity)) == 1
+    end
+
+    test "with wrap, a body hides a boid across a side of the box" do
+      box = %{bounds: {{0, 0}, {100, 100}}, wrap: true}
+      # The ox and the hare are across the left side: at 4 and at 8 from the boid.
+      ox = bodied({2, 50}, {-2, 50}, %{radius: 1, opacity: 1}, id: :ox, pos: {98, 50})
+      hare = neighbor({2, 50}, {-6, 50}, nil, %{id: :hare, pos: {94, 50}})
+      assert ids(:boids_boid.perceive(boid(pos: {2, 50}), [ox, hare], box)) == [:ox]
+      assert ids(:boids_boid.perceive(boid(pos: {2, 50}), [hare], box)) == [:hare]
+    end
+
+    test "a boid in a body sees through the part of the body on its line" do
+      # The body of the cloud has its center at 1 and the radius 3: its edge is at -2.
+      near = [
+        bodied({0, 0}, {1, 0}, %{radius: 3, opacity: 0.5}, id: :cloud),
+        neighbor({0, 0}, {-1, 0}, nil, %{id: :in}),
+        neighbor({0, 0}, {-5, 0}, nil, %{id: :out})
+      ]
+
+      assert [%{id: :cloud}, inside, out] = :boids_boid.perceive(boid(), near)
+      # 1 of the diameter 6, and 2 of it.
+      assert_in_delta inside.clarity, :math.pow(0.5, 1 / 6), 1.0e-9
+      assert_in_delta out.clarity, :math.pow(0.5, 2 / 6), 1.0e-9
+    end
+
+    test "max_neighbors counts only the boids that the boid sees, and the boid makes no line after them" do
+      near = [
+        bodied({0, 0}, {4, 0}, %{radius: 1, opacity: 1}, id: :ox),
+        neighbor({0, 0}, {0, 5}, nil, %{id: :a}),
+        neighbor({0, 0}, {8, 0}, nil, %{id: :behind}),
+        neighbor({0, 0}, {0, 9}, nil, %{id: :b}),
+        neighbor({0, 0}, {-9.5, 0}, nil, %{id: :c})
+      ]
+
+      assert ids(:boids_boid.perceive(boid(), near)) == [:ox, :a, :b, :c]
+      assert ids(:boids_boid.perceive(boid(max_neighbors: 3), near)) == [:ox, :a, :b]
+      assert ids(:boids_boid.perceive(boid(max_neighbors: 1), near)) == [:ox]
+      assert ids(:boids_boid.perceive(boid(max_neighbors: 9), near)) == [:ox, :a, :b, :c]
+    end
+
+    test "a boid in a blocked cell looks through the bodies from the nearest walkable place" do
+      grid = :boids_grid.from_rows([".........", "......#..", "........."], %{})
+      # The eye is at the left edge of the wall: at 6.
+      eye = boid(pos: {6.2, 1.5}, grid: :land, perception: 100)
+      seen = %{grids: %{land: grid}}
+
+      near = fn opacity ->
+        near({6.2, 1.5}, beside: {3.5, 0.5}, hare: {1.5, 1.5}) ++
+          [bodied({6.2, 1.5}, {3.5, 1.5}, %{radius: 0.4, opacity: opacity}, id: :ox)]
+      end
+
+      assert Enum.sort(ids(:boids_boid.perceive(eye, near.(1), seen))) == [:beside, :ox]
+      dim = :boids_boid.perceive(eye, near.(0.5), seen)
+      assert Enum.sort(ids(dim)) == [:beside, :hare, :ox]
+      assert_in_delta Enum.find(dim, &(&1.id == :hare)).clarity, 0.5, 1.0e-6
+    end
+  end
+
+  describe "separation with bodies" do
+    test "uses the distance between the edges" do
+      pos = {0, 0}
+      # The radius of the boid is 0.5. The edges of the neighbor on the left are at 3 - 0.5 - 1.5 = 1,
+      # and the edges of the point above are at 2.5 - 0.5 = 2: {1/1, 0} and {0, -1/2}.
+      near = [bodied(pos, {-3, 0}, %{radius: 1.5}), neighbor(pos, {0, 2.5})]
+      assert_vec(:boids_steer.separation(body(pos, {0, 0}), near, 0.5), :boids_vec.set_norm({1, -0.5}, 10))
+      # In three dimensions.
+      pos = {0, 0, 0}
+      near = [bodied(pos, {-3, 0, 0}, %{radius: 1.5}), neighbor(pos, {0, 0, 2.5})]
+
+      assert_vec(
+        :boids_steer.separation(body(pos, {0, 0, 0}), near, 0.5),
+        :boids_vec.set_norm({1, 0, -0.5}, 10)
+      )
+    end
+
+    test "bodies that touch or overlap count as bodies at 1 % of the sum of their radii" do
+      pos = {0, 0}
+      # The edges touch at the distance 2: the edge is 0.02, so the weight is 1 / 0.02 = 50.
+      touch = bodied(pos, {2, 0}, %{radius: 1})
+      other = neighbor(pos, {0, 6})
+
+      assert_vec(
+        :boids_steer.separation(body(pos, {0, 0}), [touch, other], 1.0),
+        :boids_vec.set_norm({-50, -0.2}, 10)
+      )
+
+      # An overlap: the sum of the radii is 3 and the distance is 2, so the edge is 0.03.
+      over = bodied(pos, {2, 0}, %{radius: 2})
+
+      assert_vec(
+        :boids_steer.separation(body(pos, {0, 0}), [over, other], 1.0),
+        :boids_vec.set_norm({-1 / 0.03, -0.2}, 10),
+        1.0e-6
+      )
+    end
+
+    test "points count with their distance, and a neighbor at the same point gives a random direction" do
+      for {pos, left, up} <- [{{0, 0}, {-2, 0}, {0, 2}}, {{0, 0, 0}, {-2, 0, 0}, {0, 0, 2}}] do
+        me = body(pos, :boids_vec.zero(tuple_size(pos)))
+        near = [neighbor(pos, left), neighbor(pos, up)]
+        # With no body, separation/3 is separation/2.
+        assert_vec(:boids_steer.separation(me, near, 0.0), :boids_steer.separation(me, near))
+        same = [bodied(pos, pos, %{radius: 1})]
+        assert_in_delta :boids_vec.norm(:boids_steer.separation(me, same, 1.0)), 10.0, 1.0e-9
+      end
+    end
+
+    test "the radius of the rule is for the distance between the edges" do
+      rule = fn radius -> [{:separation, 1.0, %{radius: radius}}] end
+      zero = {0.0, 0.0}
+      # The centers are at 4, and the edges at 1.5.
+      near = [bodied({0, 0}, {4, 0}, %{radius: 2})]
+      force = fn boid, near -> elem(:boids_boid.force(boid, near, %{dt: 0.1}), 0) end
+      assert force.(boid(rules: rule.(1.0), body: %{radius: 0.5}), near) == zero
+      assert_vec(force.(boid(rules: rule.(2.0), body: %{radius: 0.5}), near), {-10.0, 0.0})
+      # Only the neighbor has a body: the edges are at 2.
+      assert force.(boid(rules: rule.(1.5)), near) == zero
+      assert_vec(force.(boid(rules: rule.(2.0)), near), {-10.0, 0.0})
+      # With no body, the neighbor is a point at 4.
+      plain = [neighbor({0, 0}, {4, 0})]
+      assert force.(boid(rules: rule.(2.0)), plain) == zero
+      # Only the boid has a body: the edges are at 3.5.
+      assert force.(boid(rules: rule.(3.0), body: %{radius: 0.5}), plain) == zero
+      assert_vec(force.(boid(rules: rule.(3.5), body: %{radius: 0.5}), plain), {-10.0, 0.0})
+      # The default radius is half of the perception, and infinity has no limit.
+      assert_vec(force.(boid(rules: [{:separation, 1.0}], body: %{radius: 0.5}), near), {-10.0, 0.0})
+      assert_vec(force.(boid(rules: rule.(:infinity), body: %{radius: 0.5}), near), {-10.0, 0.0})
+      # A point and a body together: the edges are at 1.5 and at 2.5.
+      mixed = near ++ [neighbor({0, 0}, {0, 3})]
+      both = force.(boid(rules: rule.(3.0), body: %{radius: 0.5}), mixed)
+      assert_vec(both, :boids_vec.set_norm({-1 / 1.5, -1 / 2.5}, 10))
+      # The key bodies of the step tells the rule that the step has no body.
+      seen = %{dt: 0.1, bodies: false}
+      assert elem(:boids_boid.force(boid(rules: rule.(2.0), body: %{radius: 0.5}), near, seen), 0) == zero
+    end
+  end
+
+  describe "dodge with bodies" do
+    test "the radius is for the distance between the edges" do
+      me = {0, 0}
+      # The two are the nearest after 5 seconds: the neighbor is then 3 units to the left.
+      plain = neighbor(me, {10, 3}, {-1, 0})
+      assert :boids_steer.dodge(body(me, {1, 0}), [plain], 2, 10) == {0.0, 0.0}
+      assert :boids_steer.dodge(body(me, {1, 0}), [plain], 2, 10, true, 0.0) == {0.0, 0.0}
+      # The sum of the two radii is 1.5: the edges are then at 1.5.
+      sized = Map.put(plain, :body, :boids_body.body(%{radius: 1}))
+      assert_vec(:boids_steer.dodge(body(me, {1, 0}), [sized], 2, 10, true, 0.5), {0.0, -5.0})
+      assert :boids_steer.dodge(body(me, {1, 0}), [sized], 1, 10, true, 0.5) == {0.0, 0.0}
+      # A neighbor with no body is a point: the edges are then at 2.5.
+      assert :boids_steer.dodge(body(me, {1, 0}), [plain], 2, 10, true, 0.5) == {0.0, 0.0}
+      assert_vec(:boids_steer.dodge(body(me, {1, 0}), [plain], 2.6, 10, true, 0.5), {0.0, -5.0})
+      # With no brake, the force has no part against the velocity.
+      {x, y} = :boids_steer.dodge(body(me, {1, 0}), [sized], 2, 10, false, 0.5)
+      assert x >= 0 and y < 0
+    end
+
+    test "a boid with the rule dodge moves away from a large boid sooner" do
+      rules = [{:dodge, 1.0, %{radius: 1.0, horizon: 10}}]
+      zero = {0.0, 0.0}
+      coming = fn body -> [neighbor({0, 0}, {10, 3}, {-1, 0}, body)] end
+      force = fn boid, near -> elem(:boids_boid.force(boid, near, %{dt: 0.1}), 0) end
+      me = boid(vel: {1, 0}, rules: rules)
+      assert force.(me, coming.(%{})) == zero
+      assert force.(me, coming.(%{body: :boids_body.body(%{radius: 1})})) == zero
+      assert force.(me, coming.(%{body: :boids_body.body(%{radius: 2.5})})) != zero
+      # The body of the boid counts too.
+      large = boid(vel: {1, 0}, rules: rules, body: %{radius: 2.5})
+      assert force.(large, coming.(%{})) != zero
+      assert elem(:boids_boid.force(large, coming.(%{}), %{dt: 0.1, bodies: false}), 0) == zero
+    end
+  end
+
+  describe "the body of a boid in a world" do
+    test "the other boids see it, and a change of the body is for all" do
+      world = world([])
+      {:ok, _} = :gen_boid.start(world, __MODULE__.Looker, {self(), id: :me, pos: {0, 0}})
+
+      {:ok, :ox} =
+        :boids.add(world, id: :ox, pos: {4, 0}, tick: :manual, rules: [], body: %{radius: 1, opacity: 1})
+
+      {:ok, :hare} = :boids.add(world, id: :hare, pos: {8, 0}, tick: :manual, rules: [])
+      assert {:ok, %{body: %{radius: 1.0, opacity: 1.0}}} = :boids.lookup(world, :ox)
+      assert [%{id: :ox, body: %{radius: 1.0}}] = Enum.filter(:boids.snapshot(world), &is_map_key(&1, :body))
+
+      :boids.step(world, 0.01)
+      assert_receive {:seen, :me, %{bodies: true, neighbors: [%{id: :ox, body: %{opacity: 1.0}}]}}
+      # The ox has no opacity now: the boid sees the hare behind it.
+      :ok = :boids.update(world, :ox, %{body: %{radius: 1}})
+      :boids.step(world, 0.01)
+      :boids.step(world, 0.01)
+
+      assert_receive {:seen, :me,
+                      %{bodies: true, neighbors: [%{id: :ox, body: %{radius: 1.0}}, %{id: :hare}]}}
+
+      # With no body in the world, the step has no body.
+      :ok = :boids.update(world, :ox, %{body: :none})
+      flush()
+      :boids.step(world, 0.01)
+      :boids.step(world, 0.01)
+      assert_receive {:seen, :me, %{bodies: false, neighbors: [ox = %{id: :ox}, %{id: :hare}]}}
+      refute is_map_key(ox, :body)
+      {:ok, plain} = :boids.lookup(world, :ox)
+      refute is_map_key(plain, :body)
+    end
+
+    defp flush do
+      receive do
+        {:seen, _, _} -> flush()
+      after
+        0 -> :ok
+      end
+    end
+
+    test "a bad body is a bad option of add/2, of update/3 and of the defaults of a world" do
+      world = world([])
+
+      assert :boids.add(world, pos: {0, 0}, body: %{radius: -1}) ==
+               {:error, {:bad_option, {:body, %{radius: -1}}}}
+
+      {:ok, id} = :boids.add(world, pos: {0, 0}, tick: :manual)
+      assert :boids.update(world, id, %{body: :round}) == {:error, {:bad_option, {:body, :round}}}
+      {:ok, sized} = :boids.start_world(defaults: %{body: %{radius: 0.5}, tick: :manual})
+      on_exit(fn -> :boids.stop_world(sized) end)
+      {:ok, other} = :boids.add(sized, pos: {0, 0})
+      assert {:ok, %{body: %{radius: 0.5, opacity: +0.0}}} = :boids.lookup(sized, other)
+    end
+
+    test "sense/2 and plan/3 of a process of yours use the bodies" do
+      world = world([])
+      rules = [{:separation, 1.0, %{radius: 1.0}}]
+      {:ok, space, me} = :boids.join(world, id: :me, pos: {0, 0}, rules: rules, body: %{radius: 0.5})
+
+      {:ok, _} =
+        :boids.add(world, id: :ox, pos: {3, 0}, tick: :manual, rules: [], body: %{radius: 2, opacity: 1})
+
+      {:ok, _} = :boids.add(world, id: :hare, pos: {8, 0}, tick: :manual, rules: [])
+      # The ox hides the hare.
+      assert [ox = %{id: :ox, body: %{radius: 2.0}}] = :boids.sense(space, me)
+      assert :boids_body.gap(me, ox) == 0.5
+      assert {:ok, %{body: %{radius: 0.5}}} = :boids.lookup(world, :me)
+      # The centers are at 3, and the edges at 0.5: the boid moves away.
+      %{vel: {x, _}} = :boids.plan(space, me, 0.1)
+      assert x < 0
+      :boids.leave(space, me)
+    end
+
+    test "two flocks with bodies stay farther apart than two flocks of points" do
+      least = fn body ->
+        :rand.seed(:exsss, {5, 5, 5})
+        {:ok, world} = :boids.start_world(bounds: {{0, 0}, {40, 40}}, wrap: true)
+        rules = [{:separation, 1.5, %{radius: 2.0}}, {:alignment, 1.0}, {:cohesion, 1.0}]
+        more = %{tick: :manual, rules: rules, perception: 8, max_speed: 4.0, body: body}
+        {:ok, _} = :boids.populate(world, 60, Map.put(more, :seed, 1))
+        for _ <- 1..150, do: :boids.step(world, 0.1)
+        space = :boids.space(world)
+
+        dists =
+          for %{pos: pos, id: id} <- :boids.snapshot(world),
+              %{id: other, dist: dist} <- :boids_space.near(space, pos, 8),
+              other != id,
+              do: dist
+
+        :boids.stop_world(world)
+        Enum.sum(Enum.take(Enum.sort(dists), 20)) / 20
+      end
+
+      assert least.(%{radius: 0.6}) > least.(:none) + 0.5
+    end
+  end
 end

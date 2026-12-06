@@ -27,6 +27,7 @@ for a process with another behavior.
 | `rules` | see below | The list of the rules. |
 | `combine` | `sum` | How the forces of the rules become one force. |
 | `grid` | `none` | The name of the grid of the world where the boid lives (`boids:set_grid/3`), or `none`. The cells of that grid stop the walk of the boid, stop or dim its sight, and change its speed. See "The grid of a boid". |
+| `body` | `none` | The body of the boid: `none` for a point, or a map with a `radius` and an `opacity`. The rules `separation` and `dodge` then use the distance between the edges of the bodies, and a body with an opacity hides or dims the boids behind it. See "The body of a boid". |
 | `state` | `undefined` | A term of yours. Only the boid sees it: the callbacks of a `gen_boid` keep their state here. |
 
 The options are a map, or a list of `{Key, Value}`.
@@ -276,6 +277,9 @@ and the other rules do not act through a wall.
 - **With `wrap`,** the line goes to the nearest position of the
   neighbor, and continues at the opposite side of the box.
 - **`max_neighbors`** counts only the boids that the boid sees.
+- **The bodies of the boids.** A boid with the option `body` and an
+  opacity hides or dims the boids behind it, as an obstacle does (see
+  "The body of a boid").
 - **The cost** is one read of a byte for the boid (the distance around
   it in which no cell dims its sight, `boids_grid:clearance/3`), and
   one line through the grid for each neighbor in the angle of the boid
@@ -321,11 +325,74 @@ The terrain of the cell of a boid also changes its movement
   (`boids:set_obstacle/5`) is ground too: a puddle, a sheet of ice. For
   a boid in its circle, its numbers multiply those of the cell. Give
   the key `grid` to its terrain, and a bird flies over it.
+
+## The body of a boid
+
+A boid is a point. With the option `body`, it is a circle around its
+position (a sphere in three dimensions), as an obstacle is:
+
+| Key | Default | Description |
+|---|---|---|
+| `radius` | `0.0` | The radius of the body. |
+| `opacity` | `0.0` | The part of the sight that a line through the center of the body removes: from 0 (the body hides nothing) to 1 (an ox: it hides the boids behind it). |
+
+```erlang
+{ok, World} = boids:start_world(),
+{ok, Space, Me} = boids:join(World, #{id => me, pos => {0.0, 0.0}}),
+Ox = #{radius => 1.0, opacity => 1.0},
+{ok, ox} = boids:add(World, #{id => ox, pos => {4.0, 0.0}, tick => manual, body => Ox}),
+{ok, hare} = boids:add(World, #{id => hare, pos => {8.0, 0.0}, tick => manual}),
+%% The ox hides the hare. The edge of the ox is at 3 units.
+[Seen = #{id := ox, dist := 4.0, body := #{radius := 1.0}}] = boids:sense(Space, Me),
+3.0 = boids_body:gap(Me, Seen),
+%% An ox with no opacity hides nothing.
+ok = boids:update(World, ox, #{body => #{radius => 1.0}}),
+[#{id := ox}, #{id := hare}] = boids:sense(Space, Me).
+```
+
+- **The rules `separation` and `dodge`** use the distance between the
+  edges of the two bodies (`boids_body:gap/2`): the distance between
+  the centers, less the two radii. The option `radius` of each of the
+  two rules is then for that distance. Thus an ox and a hare stay apart
+  by the same space between their edges, and a boid moves away from a
+  large boid sooner. Bodies that touch or overlap count as bodies with
+  their edges at 1 % of the sum of their radii: the force of
+  `separation` has a limit.
+- **The sight.** A body with an opacity hides or dims the boids behind
+  it, with the law of an obstacle (see "The sight through a body" in
+  `boids_body`). The clarity of a line is the product of the parts of
+  its cells, of its obstacles and of its bodies. The body of a boid
+  does not hide that boid, and a boid does not look through its own
+  body. Only a body with its center in the `perception` of the boid
+  dims its sight.
+- **A body is soft.** It does not stop another boid: the rules keep
+  two bodies apart, as they keep two points apart. In a dense crowd,
+  two bodies can overlap.
+- **The walls and the obstacles stop the center of a boid.** A body
+  does not make the boid wider for a wall or for a door. To keep the
+  edge of a body away from a wall, give the radius to the `margin` of
+  the rule `walls`, and to the `clearance` of the rule `avoid`.
+- **The other rules** use the centers: `cohesion`, `alignment`,
+  `arrive`, `pursue` and the others do not change with a body.
+- **A neighbor with a body** has the key `body` in its map
+  (`boids_space:near/3`), and a neighbor with no body has no such key.
+  A rule of yours can use `boids_body:radius/1` and `boids_body:gap/2`.
+- **The body is a part of the row of the boid** in its world: the
+  boids of all the nodes see it, `boids:update/3` changes it for all,
+  and a save of the world has it.
+- **The cost.** In a world with no body, the cost is one test for each
+  step (`bodies/2`). A step of one boid with 14 neighbors took 2.0
+  microseconds with no body, and 2.8 microseconds when each boid has a
+  radius. When each boid has an opacity too, it took 8.8 microseconds:
+  each line of sight then looks at each body that is nearer than its
+  end. With `max_neighbors`, the boid makes no line after the last
+  neighbor that it keeps. See the guide "Boid" for the measurements.
 """.
 
 -export([new/1, update/2, options/1, entry/1, to_map/1]).
 -export([add_rule/2, delete_rule/2, which_rules/1]).
--export([perceive/2, perceive/3, reach/1, named/1, forces/3, force/3, integrate/4, step/4, walkable/2]).
+-export([perceive/2, perceive/3, perceive/4, bodies/2]).
+-export([reach/1, named/1, forces/3, force/3, integrate/4, step/4, walkable/2]).
 
 -export_type([boid/0, rule/0, name/0, target/0, seen/0]).
 
@@ -346,6 +413,7 @@ The terrain of the cell of a boid also changes its movement
     rules := [{name(), number(), map()}],
     combine := sum | priority,
     grid := none | term(),
+    body := none | boids_body:body(),
     memory := map(),
     state := term()
 }.
@@ -381,6 +449,7 @@ The terrain of the cell of a boid also changes its movement
     obstacles => [boids_steer:obstacle()],
     grids => #{term() => boids_grid:grid()},
     fields => #{term() => boids_field:field()},
+    bodies => boolean(),
     lookup => fun((term()) -> {ok, #{pos := vec(), vel := vec(), _ => _}} | error),
     related => fun((term(), term()) -> [term()]),
     _ => _
@@ -417,6 +486,7 @@ new(Opts0) ->
         rules => [{separation, 1.5}, {alignment, 1.0}, {cohesion, 1.0}],
         combine => sum,
         grid => none,
+        body => none,
         memory => #{},
         state => undefined
     },
@@ -465,10 +535,13 @@ and not the values together. `boids:start_world/1` checks the
 options(Opts) ->
     maps:map(fun check/2, to_map(Opts)).
 
--doc "The part of a boid that the other boids see: the row of `boids_space`.".
--spec entry(boid()) -> #{id := term(), pos := vec(), vel := vec(), group := term(), data := term()}.
-entry(Boid) ->
-    maps:with([id, pos, vel, group, data], Boid).
+-doc """
+The part of a boid that the other boids see: the row of `boids_space`.
+Only a boid with a body has the key `body`.
+""".
+-spec entry(boid()) -> boids_space:entry().
+entry(Boid = #{body := none}) -> maps:with([id, pos, vel, group, data], Boid);
+entry(Boid) -> maps:with([id, pos, vel, group, data, body], Boid).
 
 -doc false.
 to_map(Opts) when is_map(Opts) -> Opts;
@@ -529,6 +602,13 @@ ok(max_neighbors, N) -> N =:= infinity orelse (is_integer(N) andalso N > 0);
 ok(combine, Combine) -> Combine =:= sum orelse Combine =:= priority;
 %% A grid or a function is not a name: the world has the grid.
 ok(grid, Name) -> not (boids_grid:is_grid(Name) orelse is_function(Name));
+ok(body, none) -> true;
+ok(body, Body) ->
+    try
+        {ok, boids_body:body(Body)}
+    catch
+        error:badarg -> false
+    end;
 ok(rules, Rules) when is_list(Rules) -> {ok, [rule(Rule) || Rule <- Rules]};
 ok(_, _) -> false.
 
@@ -629,36 +709,85 @@ With `max_neighbors`, the boid sees only the nearest of the boids that
 it sees.
 """.
 -spec perceive(boid(), [boids_space:neighbor()], seen()) -> [boids_space:neighbor()].
-perceive(Boid = #{id := Id, pos := Pos, vel := Vel, fov := Fov, max_neighbors := Max}, Near, Seen) ->
+perceive(Boid, Near, Seen = #{bodies := Bodies}) ->
+    perceive(Boid, Near, Seen, Bodies);
+perceive(Boid, Near, Seen) ->
+    perceive(Boid, Near, Seen, bodies(Boid, Near)).
+
+-doc """
+As `perceive/3`, with the result of `bodies/2` for these boids.
+`gen_boid` calls this function, so that one test of the bodies is for
+the sight and for the rules of a step.
+""".
+-spec perceive(boid(), [boids_space:neighbor()], seen(), boolean()) -> [boids_space:neighbor()].
+perceive(Boid = #{id := Id, pos := Pos, vel := Vel, fov := Fov, max_neighbors := Max}, Near, Seen, Bodies) ->
     Heading = boids_vec:normalize(Vel),
     All = Fov >= ?FULL_CIRCLE orelse boids_vec:norm2(Heading) == 0,
     Cos = math:cos(Fov / 2),
     InView = [N || N = #{id := Other} <- Near, Other =/= Id, All orelse in_view(N, Heading, Cos)],
-    Visible =
-        case sight(Boid, Seen, Pos) of
-            none -> InView;
-            Sight -> through(InView, Sight, Pos, maps:get(perception, Boid))
-        end,
-    case Max of
-        infinity -> Visible;
-        _ -> lists:sublist(Visible, Max)
+    case sight(Boid, Seen, Pos, Bodies, Near) of
+        none when Max =:= infinity -> InView;
+        none -> lists:sublist(InView, Max);
+        Sight -> through(InView, Sight, Pos, maps:get(perception, Boid), Max)
     end.
 
-%% What dims the sight of a boid: the cells of its grid (eye/3), and
-%% the obstacles with an opacity that act on it, as the circles of
-%% boids_body:clarity/3. Each of the two has a distance from the eye in
-%% which it dims nothing: Free for the cells, and Clear for the
-%% circles. With no grid, the eye is at the position of the boid.
-sight(Boid, Seen, Pos) ->
+-doc """
+True when a boid has a body, or when one of the boids of a list has
+one: the boids near the boid (`boids_space:near/3`), or its neighbors.
+The bodies can then dim the sight of the boid, and its rules
+`separation` and `dodge` use the distance between the edges of the
+bodies (see "The body of a boid").
+
+`gen_boid` calls this function one time at each step, and gives the
+result in the key `bodies` of `Seen`. In a world with no body, this
+test is the only cost of the bodies.
+""".
+-spec bodies(boid(), [boids_space:neighbor()]) -> boolean().
+bodies(#{body := none}, Near) -> bodied(Near);
+bodies(_Boid, _Near) -> true.
+
+bodied([#{body := _} | _]) -> true;
+bodied([_ | Rest]) -> bodied(Rest);
+bodied([]) -> false.
+
+%% What dims the sight of a boid: the cells of its grid (eye/3), the
+%% obstacles with an opacity that act on it (Veils, the circles of
+%% boids_body:clarity/3), and the bodies of the boids near it (Crowd,
+%% of boids_body:crowd/3). The cells and the circles each have a
+%% distance from the boid in which they dim nothing: Free for the
+%% cells, and Clear for the circles. With no grid, the eye is at the
+%% position of the boid.
+sight(Boid = #{id := Id}, Seen, Pos, Bodies, Near) ->
     Veils = [
         {Center, Radius, Opacity}
-     || #{pos := Center, radius := Radius, terrain := #{opacity := Opacity}} <- bodies(Boid, Seen), Opacity > 0, Radius > 0
+     || #{pos := Center, radius := Radius, terrain := #{opacity := Opacity}} <- acting(Boid, Seen), Opacity > 0, Radius > 0
     ],
-    case {eye(Boid, Seen, Pos), Veils} of
-        {none, []} -> none;
-        {none, _} -> {none, box(Seen), Pos, infinity, Veils, boids_body:free(Pos, Veils)};
-        {{Grid, Box, Eye, Free}, _} -> {Grid, Box, Eye, Free, Veils, boids_body:free(Eye, Veils)}
+    case eye(Boid, Seen, Pos) of
+        none ->
+            case {Veils, crowd(Bodies, Near, Id, none)} of
+                {[], []} -> none;
+                {_, Crowd} -> {none, box(Seen), Pos, infinity, Veils, clear(Crowd, boids_body:free(Pos, Veils)), Crowd}
+            end;
+        {Grid, Box, Pos, Free} ->
+            Crowd = crowd(Bodies, Near, Id, none),
+            {Grid, Box, Pos, Free, Veils, clear(Crowd, boids_body:free(Pos, Veils)), Crowd};
+        {Grid, Box, Eye, Free} ->
+            %% The eye is not at the position of the boid: the
+            %% distances of its neighbors are not from the eye.
+            {Grid, Box, Eye, Free, Veils, 0.0, crowd(Bodies, Near, Id, boids_vec:sub(Pos, Eye))}
     end.
+
+%% The bodies of the boids near a boid that dim its sight. With no body
+%% in the step (bodies/2), there is no read of the boids.
+crowd(false, _Near, _Id, _Shift) -> [];
+crowd(true, Near, Id, Shift) -> boids_body:crowd(Near, Id, Shift).
+
+%% The distance from a boid in which no circle dims its sight: the
+%% least distance to the edge of an obstacle (Free) or of a body. The
+%% first body of a crowd is the nearest. A number is less than
+%% infinity.
+clear([{Edge, _Id, _ToEye, _Outside, _Radius, _Opacity} | _], Free) -> min(Free, Edge);
+clear([], Free) -> Free.
 
 %% The cells that dim the sight of a boid: its grid, the box of wrap,
 %% the place of its eye, and the distance from the eye in which no cell
@@ -687,7 +816,7 @@ eye(Boid, Seen, Pos) ->
 %% The obstacles of Seen with a terrain that act on a boid, each at the
 %% nearest of its positions (with wrap). A boid does not see an obstacle
 %% with a center of another size.
-bodies(Boid = #{pos := Pos}, Seen) ->
+acting(Boid = #{pos := Pos}, Seen) ->
     [
         Obstacle#{pos := seen_at(Seen, Pos, At)}
      || Obstacle = #{pos := At, terrain := Terrain} <- maps:get(obstacles, Seen, []),
@@ -705,40 +834,72 @@ on_land(_Terrain, _Boid) -> true.
 acts(#{terrain := Terrain}, Boid) -> on_land(Terrain, Boid);
 acts(_Obstacle, _Boid) -> true.
 
-%% The neighbors that a boid sees through the cells of its grid and
-%% through the obstacles. A neighbor nearer than the two clear
-%% distances needs no line. For the others, the line goes from the eye
-%% to the neighbor: with wrap, to its nearest position (its offset),
-%% and the line continues at the opposite side of the box. The boid
-%% sees a neighbor to the distance perception * Clarity: a wall or a
-%% rock (0.0) hides it at each distance.
-through(Neighbors, {Grid, Box, Eye, Free, Veils, Clear}, Pos, Perception) ->
-    lists:filtermap(
-        fun
-            (#{dist := Dist}) when Dist =< Free, Dist =< Clear ->
-                true;
-            (N = #{dist := Dist, offset := Offset}) ->
-                To = boids_vec:add(Pos, Offset),
-                case clarity(Grid, Box, Eye, To, Dist =< Free, Veils, Dist =< Clear) of
-                    1.0 -> true;
-                    Clarity when Dist =< Perception * Clarity -> {true, N#{clarity => Clarity}};
-                    _Dim -> false
+%% The neighbors that a boid sees through the cells of its grid,
+%% through the obstacles and through the bodies of the other boids. A
+%% neighbor nearer than the two clear distances needs no line. For the
+%% others, the line goes from the eye to the neighbor: with wrap, to
+%% its nearest position (its offset), and the line continues at the
+%% opposite side of the box. The boid sees a neighbor to the distance
+%% perception * Clarity: a wall or a rock (0.0) hides it at each
+%% distance. The body of a neighbor does not hide that neighbor.
+%%
+%% The boid sees Max neighbors at most (max_neighbors): the lines to
+%% the neighbors after them are not necessary.
+through([], _Sight, _Pos, _Perception, _Max) ->
+    [];
+through(_Neighbors, _Sight, _Pos, _Perception, 0) ->
+    [];
+through([N | Rest], Sight, Pos, Perception, Max) ->
+    case visible(N, Sight, Pos, Perception) of
+        false -> through(Rest, Sight, Pos, Perception, Max);
+        Seen when Max =:= infinity -> [Seen | through(Rest, Sight, Pos, Perception, Max)];
+        Seen -> [Seen | through(Rest, Sight, Pos, Perception, Max - 1)]
+    end.
+
+%% A neighbor as the boid sees it, or false.
+visible(N = #{dist := Dist}, {_Grid, _Box, _Eye, Free, _Veils, Clear, _Crowd}, _Pos, _Perception) when
+    Dist =< Free, Dist =< Clear
+->
+    N;
+visible(N = #{dist := Dist, offset := Offset}, {Grid, Box, Eye, Free, Veils, Clear, Crowd}, Pos, Perception) ->
+    To = boids_vec:add(Pos, Offset),
+    %% A line shorter than the clear distance of the cells needs no
+    %% read of a cell (Free), and a line shorter than that of the
+    %% circles needs no circle (Clear).
+    Clarity =
+        case {Dist =< Free, Dist =< Clear} of
+            {true, false} ->
+                veiled(Eye, To, Veils, Crowd, Pos, N);
+            {false, true} ->
+                boids_grid:clarity(Grid, Eye, To, Box);
+            {false, false} ->
+                case boids_grid:clarity(Grid, Eye, To, Box) of
+                    Open when Open > 0 -> Open * veiled(Eye, To, Veils, Crowd, Pos, N);
+                    Hidden -> Hidden
                 end
         end,
-        Neighbors
-    ).
+    case Clarity of
+        1.0 -> N;
+        _ when Dist =< Perception * Clarity -> N#{clarity => Clarity};
+        _Dim -> false
+    end.
 
-%% The part of the sight that stays along a line: through the cells of
-%% a grid, and through the circles of the obstacles. A line shorter
-%% than the clear distance of the cells needs no read of a cell
-%% (Free), and a line shorter than that of the circles needs no
-%% circle (Clear).
-clarity(_Grid, _Box, Eye, To, true, Veils, false) ->
+%% The part of the sight that stays along the line from the eye to a
+%% neighbor at To, through the circles: the obstacles (Veils), and the
+%% bodies of the other boids (Crowd). From the position of the boid,
+%% the line is the offset of the neighbor.
+veiled(Eye, To, Veils, [], _Pos, _Neighbor) ->
     boids_body:clarity(Eye, To, Veils);
-clarity(Grid, Box, Eye, To, false, _Veils, true) ->
-    boids_grid:clarity(Grid, Eye, To, Box);
-clarity(Grid, Box, Eye, To, false, Veils, false) ->
-    case boids_grid:clarity(Grid, Eye, To, Box) of
+veiled(Eye, To, Veils, Crowd, Pos, #{id := Id, dist := Dist, offset := Offset}) ->
+    Through =
+        case Eye of
+            Pos ->
+                boids_body:dim(Offset, Crowd, Id, Dist);
+            _ ->
+                Move = boids_vec:sub(To, Eye),
+                boids_body:dim(Move, Crowd, Id, boids_vec:norm(Move))
+        end,
+    case Through of
         Clarity when Clarity > 0 -> Clarity * boids_body:clarity(Eye, To, Veils);
         Hidden -> Hidden
     end.
@@ -853,7 +1014,7 @@ speed: see "The ground".
 integrate(Boid, _Force, _Seen, Dt) when Dt =< 0 ->
     Boid;
 integrate(Boid = #{pos := Pos, vel := Vel, mass := Mass, min_speed := Min, max_speed := Max}, Force, Seen, Dt) ->
-    case {grid(Boid, Seen), bodies(Boid, Seen)} of
+    case {grid(Boid, Seen), acting(Boid, Seen)} of
         {none, []} ->
             Vel1 = speed(boids_vec:add(Vel, boids_vec:scale(Force, Dt / Mass)), Min, Max),
             Boid#{pos := place(Seen, boids_vec:add(Pos, boids_vec:scale(Vel1, Dt))), vel := Vel1};
@@ -970,7 +1131,7 @@ walkable(Boid = #{pos := Pos}, Seen) ->
             none -> true;
             Grid -> boids_grid:walkable(Grid, Pos)
         end,
-    Open andalso boids_body:hit(Pos, Pos, circles(bodies(Boid, Seen))) =:= none.
+    Open andalso boids_body:hit(Pos, Pos, circles(acting(Boid, Seen))) =:= none.
 
 -doc """
 One step of a boid: the force of its rules, then the movement for `Dt`
@@ -987,8 +1148,19 @@ step(Boid, Neighbors, Seen, Dt) ->
 
 %% The force of one rule, or {Force, Kept} for a rule that keeps a
 %% memory: the boid has it for the name of the rule at the next step.
-apply_rule(separation, Opts, B = #{perception := Perception}, Ns, _Seen, _Memory, _Name) ->
-    boids_steer:separation(B, select(Ns, B, Opts, Perception / 2, all));
+apply_rule(separation, Opts, B = #{perception := Perception}, Ns, Seen, _Memory, _Name) ->
+    case sized(Seen, B, Ns) of
+        false ->
+            boids_steer:separation(B, select(Ns, B, Opts, Perception / 2, all));
+        true ->
+            %% With bodies, the radius of the rule is for the distance
+            %% between the edges of the two bodies. A number is less
+            %% than infinity.
+            Own = boids_body:radius(B),
+            Radius = maps:get(radius, Opts, Perception / 2),
+            Near = [N || N = #{dist := Dist} <- Ns, Dist - Own - boids_body:radius(N) =< Radius],
+            boids_steer:separation(B, select(Near, B, maps:remove(radius, Opts), infinity, all), Own)
+    end;
 apply_rule(alignment, Opts, B, Ns, _Seen, _Memory, _Name) ->
     boids_steer:alignment(B, select(Ns, B, Opts, infinity, same));
 apply_rule(cohesion, Opts, B, Ns, _Seen, _Memory, _Name) ->
@@ -1042,10 +1214,15 @@ apply_rule(leader, Opts, B = #{perception := Perception}, Ns, Seen, _Memory, _Na
     Distance = maps:get(distance, Opts, Perception / 2),
     Slow = maps:get(slow_radius, Opts, Perception),
     to_target(Opts, B, Ns, Seen, fun(Pos, Vel) -> boids_steer:leader(B, Pos, Vel, Distance, Slow) end);
-apply_rule(dodge, Opts, B = #{perception := Perception}, Ns, _Seen, _Memory, _Name) ->
+apply_rule(dodge, Opts, B = #{perception := Perception}, Ns, Seen, _Memory, _Name) ->
     Near = select(Ns, B, maps:remove(radius, Opts), infinity, all),
     Radius = maps:get(radius, Opts, Perception / 4),
-    boids_steer:dodge(B, Near, Radius, maps:get(horizon, Opts, 2.0), maps:get(brake, Opts, true));
+    Horizon = maps:get(horizon, Opts, 2.0),
+    Brake = maps:get(brake, Opts, true),
+    case sized(Seen, B, Ns) of
+        false -> boids_steer:dodge(B, Near, Radius, Horizon, Brake);
+        true -> boids_steer:dodge(B, Near, Radius, Horizon, Brake, boids_body:radius(B))
+    end;
 apply_rule(flow, Opts = #{field := Field}, B = #{pos := Pos, vel := Vel}, _Ns, Seen, _Memory, _Name) ->
     Ahead = boids_vec:add(Pos, boids_vec:scale(Vel, maps:get(predict, Opts, 0.5))),
     Direction =
@@ -1087,6 +1264,11 @@ wander_point(Point, Step) ->
         true -> Point;
         false -> Moved
     end.
+
+%% True when the bodies are a part of this step: the key bodies of
+%% Seen (gen_boid gives it), or the test of bodies/2.
+sized(#{bodies := Bodies}, _Boid, _Neighbors) -> Bodies;
+sized(_Seen, Boid, Neighbors) -> bodies(Boid, Neighbors).
 
 %% The neighbors of a rule: in its radius, and of its groups. With
 %% oncoming => false, not the neighbors that come from the front.

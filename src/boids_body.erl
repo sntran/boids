@@ -7,7 +7,8 @@ A cell of a grid has a terrain: the properties that stop a boid, dim
 its sight and change its speed (see "The terrains" in `boids_grid`). A
 body gives the same properties to a thing that is not a cell: an
 obstacle of a world (`boids:set_obstacle/5`). Thus a rock, a door,
-smoke and a puddle are obstacles, with no new grid.
+smoke and a puddle are obstacles, with no new grid. A boid can have a
+body too (see "The body of a boid").
 
 ```erlang
 %% A rock: it stops a boid, and it hides the boids behind it.
@@ -51,14 +52,43 @@ parts of all the bodies and all the cells of a line are multiplied.
   neighbor only to the distance `perception * clarity`. A boid in the
   smoke sees a near neighbor, and not a far one.
 
+## The body of a boid
+
+A boid with the option `body` is a circle around its position
+(`body/1`). Its body has two keys:
+
+| Key | Default | Description |
+|---|---|---|
+| `radius` | `0.0` | The radius of the body. |
+| `opacity` | `0.0` | The part of the sight that a line through the center of the body removes, as for an obstacle. |
+
+```erlang
+#{radius := 1.5, opacity := +0.0} = boids_body:body(#{radius => 1.5}),
+%% A boid with the radius 0.5, and a neighbor with the radius 1.5 at
+%% 4 units: their edges are at 2 units.
+Boid = boids_boid:new(#{pos => {0.0, 0.0}, body => #{radius => 0.5}}),
+Neighbor = #{dist => 4.0, body => boids_body:body(#{radius => 1.5})},
+1.5 = boids_body:radius(Neighbor),
+2.0 = boids_body:gap(Boid, Neighbor).
+```
+
+The body of a boid does not stop another boid, and it has no speed and
+no traction: the rules `separation` and `dodge` keep two bodies apart
+(`gap/2`), and a body with an opacity dims the sight of the other boids
+(see "The body of a boid" in `boids_boid`).
+
 The functions of this module have no state. `boids_boid` calls them for
-the obstacles near a boid.
+the obstacles and the boids near a boid.
 """.
 
--export([terrain/1]).
+-export([terrain/1, body/1, radius/1, gap/2]).
 -export([hit/3, clarity/3, free/2, ground/2]).
+-export([crowd/3, dim/4]).
 
--export_type([terrain/0, circle/0, veil/0]).
+%% The test of one circle is in the loop of the lines of sight.
+-compile({inline, [part/5]}).
+
+-export_type([terrain/0, body/0, circle/0, veil/0, crowd/0]).
 
 -type vec() :: boids_vec:vec().
 -type terrain() :: #{
@@ -70,8 +100,14 @@ the obstacles near a boid.
     data := term(),
     grid => term()
 }.
+-type body() :: #{radius := float(), opacity := float()}.
 -type circle() :: {Center :: vec(), Radius :: number()}.
 -type veil() :: {Center :: vec(), Radius :: number(), Opacity :: number()}.
+%% The bodies of the boids near a boid, for the lines of sight from its
+%% eye (crowd/3).
+-type crowd() :: [
+    {Edge :: float(), Id :: term(), ToEye :: vec(), Outside :: float(), Radius :: float(), Opacity :: float()}
+].
 
 %% The part of a radius between a contact with a circle and the edge of
 %% that circle: the boid stays out of the circle.
@@ -98,6 +134,47 @@ terrain(Terrain0) ->
     catch
         error:_ -> error(badarg)
     end.
+
+-doc """
+Check the body of a boid, and give it with all its keys (see "The body
+of a boid"): a map, or a list of `{Key, Value}`. A bad body gives the
+error `badarg`.
+""".
+-spec body(map() | [{atom(), term()}]) -> body().
+body(Body0) ->
+    try
+        Body = boids_boid:to_map(Body0),
+        [] = maps:keys(Body) -- [radius, opacity],
+        Radius = maps:get(radius, Body, 0.0),
+        Opacity = maps:get(opacity, Body, 0.0),
+        true = boids_vec:is_size(Radius),
+        true = is_number(Opacity) andalso Opacity >= 0 andalso Opacity =< 1,
+        %% The sum with 0.0 makes 0.0 of the float -0.0.
+        #{radius => Radius + 0.0, opacity => Opacity + 0.0}
+    catch
+        error:_ -> error(badarg)
+    end.
+
+-doc """
+The radius of the body of a boid, or of a neighbor of a boid (a map of
+`boids_space:near/3`): 0.0 with no body.
+""".
+-spec radius(#{body => none | body(), _ => _}) -> float().
+radius(#{body := #{radius := Radius}}) -> Radius;
+radius(_Boid) -> 0.0.
+
+-doc """
+The distance between the edges of the bodies of a boid and of a
+neighbor of it (a map of `boids_space:near/3`): the distance of the
+neighbor, less the two radii. It is less than 0 when the two bodies
+overlap. With no body, it is the distance between the two points.
+
+The rules `separation` and `dodge` use this distance. Use it in a rule
+of yours.
+""".
+-spec gap(#{body => none | body(), _ => _}, boids_space:neighbor()) -> float().
+gap(Boid, Neighbor = #{dist := Dist}) ->
+    Dist - radius(Boid) - radius(Neighbor).
 
 -doc """
 The first contact of the line from `From` to `To` with a circle of the
@@ -187,19 +264,123 @@ clarity({Fx, Fy, Fz}, {Tx, Ty, Tz}, Veils) ->
 %% A boid looks along one line for each neighbor that it sees: the
 %% function for two dimensions makes no tuple, and its numbers are
 %% floats.
+%% The bodies of the boids near a boid that dim its sight, for
+%% boids_boid:perceive/4. Near has the boids of boids_space:near/3, and
+%% Id is the boid that looks: it does not look through its own body.
+%% Shift is none when the eye of the boid is at its position. If not,
+%% it is the vector from the eye to that position.
+%%
+%% The eye is the start of each line of sight of a step. Thus each body
+%% is prepared one time for all the lines: the vector from its center
+%% to the eye, and the square of the distance of the eye less the
+%% square of the radius (Outside). The list is in the sequence of the
+%% edges, the nearest first, so a line stops at the first body that is
+%% farther than its end (dim/4).
+-doc false.
+-spec crowd([boids_space:neighbor()], term(), vec() | none) -> crowd().
+crowd(Near, Id, Shift) ->
+    lists:sort([
+        seen(Other, from(Offset, Dist, Shift), float(Radius), float(Opacity))
+     || #{id := Other, offset := Offset, dist := Dist, body := #{radius := Radius, opacity := Opacity}} <- Near,
+        Other =/= Id,
+        Opacity > 0,
+        Radius > 0
+    ]).
+
+from(Offset, Dist, none) ->
+    {Offset, float(Dist)};
+from(Offset, _Dist, Shift) ->
+    Seen = boids_vec:add(Offset, Shift),
+    {Seen, boids_vec:norm(Seen)}.
+
+seen(Id, {Offset, Dist}, Radius, Opacity) ->
+    {Dist - Radius, Id, boids_vec:scale(Offset, -1.0), Dist * Dist - Radius * Radius, Radius, Opacity}.
+
+%% The part of the sight that stays through the bodies of a crowd,
+%% along the line from the eye with the vector Move: clarity/3 for the
+%% circles of crowd/3. The line goes to the boid Id, and its length is
+%% Limit: the body of a boid does not hide that boid, and a body with
+%% its edge farther than the end of the line is not on the line.
+-doc false.
+-spec dim(vec(), crowd(), term(), number()) -> float().
+dim({X, Y}, Crowd, Id, Limit) ->
+    Mx = float(X),
+    My = float(Y),
+    dim2(Crowd, Id, Limit, Mx, My, Mx * Mx + My * My, 1.0);
+dim({X, Y, Z}, Crowd, Id, Limit) ->
+    Mx = float(X),
+    My = float(Y),
+    Mz = float(Z),
+    dim3(Crowd, Id, Limit, Mx, My, Mz, Mx * Mx + My * My + Mz * Mz, 1.0).
+
+dim2([{Edge, _, _, _, _, _} | _], _Id, Limit, _Mx, _My, _Length2, Clarity) when Edge >= Limit ->
+    Clarity;
+dim2([{_, Id, _, _, _, _} | Crowd], Id, Limit, Mx, My, Length2, Clarity) ->
+    dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity);
+dim2([{_, _, {Ox, Oy}, Outside, Radius, Opacity} | Crowd], Id, Limit, Mx, My, Length2, Clarity) when
+    is_float(Ox), is_float(Oy), is_float(Mx), is_float(My), is_float(Clarity)
+->
+    Along = Ox * Mx + Oy * My,
+    case Along >= 0.0 andalso Outside >= 0.0 of
+        %% The eye is out of the body, and the line goes away from it.
+        true ->
+            dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity);
+        false ->
+            case part(Along, Outside, Length2, Radius, Opacity) of
+                1.0 -> dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity);
+                +0.0 -> 0.0;
+                Part -> dim2(Crowd, Id, Limit, Mx, My, Length2, Clarity * Part)
+            end
+    end;
+dim2([], _Id, _Limit, _Mx, _My, _Length2, Clarity) ->
+    Clarity.
+
+dim3([{Edge, _, _, _, _, _} | _], _Id, Limit, _Mx, _My, _Mz, _Length2, Clarity) when Edge >= Limit ->
+    Clarity;
+dim3([{_, Id, _, _, _, _} | Crowd], Id, Limit, Mx, My, Mz, Length2, Clarity) ->
+    dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity);
+dim3([{_, _, {Ox, Oy, Oz}, Outside, Radius, Opacity} | Crowd], Id, Limit, Mx, My, Mz, Length2, Clarity) when
+    is_float(Ox), is_float(Oy), is_float(Oz), is_float(Mx), is_float(My), is_float(Mz), is_float(Clarity)
+->
+    Along = Ox * Mx + Oy * My + Oz * Mz,
+    case Along >= 0.0 andalso Outside >= 0.0 of
+        true ->
+            dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity);
+        false ->
+            case part(Along, Outside, Length2, Radius, Opacity) of
+                1.0 -> dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity);
+                +0.0 -> 0.0;
+                Part -> dim3(Crowd, Id, Limit, Mx, My, Mz, Length2, Clarity * Part)
+            end
+    end;
+dim3([], _Id, _Limit, _Mx, _My, _Mz, _Length2, Clarity) ->
+    Clarity.
+
 clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity) when
-    Clarity > 0, is_float(Fx), is_float(Fy), is_float(Mx), is_float(My), is_float(Length2), is_float(Clarity)
+    Clarity > 0,
+    is_float(Cx),
+    is_float(Cy),
+    is_float(Radius),
+    is_float(Fx),
+    is_float(Fy),
+    is_float(Mx),
+    is_float(My),
+    is_float(Length2),
+    is_float(Clarity)
 ->
     Ox = Fx - Cx,
     Oy = Fy - Cy,
     Part = part(Ox * Mx + Oy * My, Ox * Ox + Oy * Oy - Radius * Radius, Length2, Radius, Opacity),
     clear2(Veils, Fx, Fy, Mx, My, Length2, Clarity * Part);
+clear2([{{Cx, Cy}, Radius, Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity) when Clarity > 0 ->
+    %% A circle with a number that is not a float.
+    clear2([{{float(Cx), float(Cy)}, float(Radius), Opacity} | Veils], Fx, Fy, Mx, My, Length2, Clarity);
 clear2(_Veils, _Fx, _Fy, _Mx, _My, _Length2, Clarity) ->
     Clarity.
 
 clear3([{Center, Radius, Opacity} | Veils], From, Move, Length2, Clarity) when Clarity > 0 ->
     Out = boids_vec:sub(From, Center),
-    Part = part(float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, Radius, Opacity),
+    Part = part(float(boids_vec:dot(Out, Move)), float(boids_vec:norm2(Out) - Radius * Radius), Length2, float(Radius), Opacity),
     clear3(Veils, From, Move, Length2, Clarity * Part);
 clear3(_Veils, _From, _Move, _Length2, Clarity) ->
     Clarity.
@@ -209,7 +390,9 @@ clear3(_Veils, _From, _Move, _Length2, Clarity) ->
 %% of the line, Outside is the square of the distance from the center
 %% to the start less the square of the radius, and Length2 is the
 %% square of the length of the line.
-part(Along, Outside, Length2, Radius, Opacity) when is_float(Along), is_float(Outside), is_float(Length2) ->
+part(Along, Outside, Length2, Radius, Opacity) when
+    is_float(Along), is_float(Outside), is_float(Length2), is_float(Radius)
+->
     Root = Along * Along - Length2 * Outside,
     case Root > 0 of
         true ->

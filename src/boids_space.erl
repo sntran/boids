@@ -100,6 +100,8 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     vel := vec(),
     group => term(),
     data => term(),
+    %% Only for a boid with a body.
+    body => boids_body:body(),
     pid => pid() | undefined,
     kind => kind(),
     %% The moves of the boid from node to node before this process, or
@@ -119,6 +121,8 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     data := term(),
     offset := vec(),
     dist := float(),
+    %% Only for a neighbor with a body.
+    body => boids_body:body(),
     %% Only from boids_boid:perceive/3, for a neighbor that the boid
     %% sees through cells with an opacity: less than 1.
     clarity => float()
@@ -131,9 +135,10 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     time_scale := number()
 }.
 
-%% A row: {Id, Pos, Vel, Group, Data, Cell, Pid, Kind, Order, Last}. Kind
-%% tells which process has the boid: a gen_boid (server), or another
-%% process (process).
+%% A row: {Id, Pos, Vel, Group, Data, Body, Cell, Pid, Kind, Order, Last}.
+%% Body is the body of the boid (boids_body:body/1), or none. Kind tells
+%% which process has the boid: a gen_boid (server), or another process
+%% (process).
 %%
 %% Order is the place of the row in all/1: {Number, Node}. The space
 %% gives the next number to a boid that comes, on the node where it
@@ -143,8 +148,8 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
 %% row of show/2 is none.
 %%
 %% The grid has a copy of the row in the cell of its position:
-%% {Cell, Id, Pos, Vel, Group, Data}. One read of a cell gives all its
-%% boids, with no read of their rows.
+%% {Cell, Id, Pos, Vel, Group, Data, Body}. One read of a cell gives all
+%% its boids, with no read of their rows.
 %%
 %% A write changes the row, adds the new copy, then removes the old copy
 %% (specs/Space.tla). Last is that old copy, or none: when the process
@@ -258,23 +263,24 @@ insert_new(Space = #{rows := Rows, grid := Grid}, Entry = #{pos := Pos}) ->
 
 -doc """
 Write the row of a boid that is in the space: its position, its
-velocity, its group and its data. The result is `false` when the id is
+velocity, its group, its data and its body. The result is `false` when the id is
 not in the space. Only the process of the boid calls this function.
 """.
 -spec put(space(), entry() | boids_boid:boid()) -> boolean().
-put(Space = #{rows := Rows, grid := Grid}, #{id := Id, pos := Pos, vel := Vel, group := Group, data := Data}) ->
+put(Space = #{rows := Rows, grid := Grid}, Entry = #{id := Id, pos := Pos, vel := Vel, group := Group, data := Data}) ->
     case ets:lookup(Rows, Id) of
-        [Row = {_, _, _, _, _, _, Pid, Kind, Order, _}] ->
+        [Row = {_, _, _, _, _, _, _, Pid, Kind, Order, _}] ->
             Old = spot(Row),
             Cell = cell(Space, Pos),
-            case {Cell, Id, Pos, Vel, Group, Data} of
+            Body = body(Entry),
+            case {Cell, Id, Pos, Vel, Group, Data, Body} of
                 Old ->
                     true;
                 New ->
                     %% The new copy comes before the removal of the old
                     %% copy, so a reader always finds the boid in its cell
                     %% (specs/Space.tla, InsertFirst).
-                    ets:insert(Rows, {Id, Pos, Vel, Group, Data, Cell, Pid, Kind, Order, Old}),
+                    ets:insert(Rows, {Id, Pos, Vel, Group, Data, Body, Cell, Pid, Kind, Order, Old}),
                     ets:insert(Grid, New),
                     ets:delete_object(Grid, Old)
             end;
@@ -316,14 +322,14 @@ The process that has a boid: `{server, Pid}` for a `gen_boid`, and
 -spec owner(space(), term()) -> {kind(), pid()} | error.
 owner(#{rows := Rows}, Id) ->
     case ets:lookup(Rows, Id) of
-        [{_, _, _, _, _, _, Pid, Kind, _, _}] -> {Kind, Pid};
+        [{_, _, _, _, _, _, _, Pid, Kind, _, _}] -> {Kind, Pid};
         [] -> error
     end.
 
 -doc "The processes of the boids whose process is a `gen_boid`.".
 -spec servers(space()) -> [pid()].
 servers(#{rows := Rows}) ->
-    ets:select(Rows, [{{'_', '_', '_', '_', '_', '_', '$1', server, '_', '_'}, [], ['$1']}]).
+    ets:select(Rows, [{{'_', '_', '_', '_', '_', '_', '_', '$1', server, '_', '_'}, [], ['$1']}]).
 
 -doc """
 All the rows of the boids of this node, in the order in which the boids
@@ -351,9 +357,11 @@ ordered(#{rows := Rows}) ->
     %% boid of another node, which shows itself near a border, has none.
     %% The table makes the maps, and the sort compares the number first:
     %% that is faster than a sort of the rows.
+    %% Only a boid with a body has the key body.
     Entry = #{id => '$1', pos => '$2', vel => '$3', group => '$4', data => '$5', pid => '$6'},
-    Head = {'$1', '$2', '$3', '$4', '$5', '_', '$6', '$7', {'$8', '$9'}, '_'},
-    lists:sort(ets:select(Rows, [{Head, [], [{{'$8', '$9', '$1', '$7', Entry}}]}])).
+    Head = fun(Body) -> {'$1', '$2', '$3', '$4', '$5', Body, '_', '$6', '$7', {'$8', '$9'}, '_'} end,
+    Row = fun(Map) -> [{{'$8', '$9', '$1', '$7', Map}}] end,
+    lists:sort(ets:select(Rows, [{Head(none), [], Row(Entry)}, {Head('$10'), [], Row(Entry#{body => '$10'})}])).
 
 -doc """
 The order of a boid of this node (`ordered/1`), or `new` for an id that
@@ -362,14 +370,14 @@ has no row of a boid of this node.
 -spec order(space(), term()) -> order() | new.
 order(#{rows := Rows}, Id) ->
     case ets:lookup(Rows, Id) of
-        [{_, _, _, _, _, _, _, Kind, Order, _}] when is_atom(Kind) -> Order;
+        [{_, _, _, _, _, _, _, _, Kind, Order, _}] when is_atom(Kind) -> Order;
         _ -> new
     end.
 
 -doc "The number of rows of the boids of this node.".
 -spec count(space()) -> non_neg_integer().
 count(#{rows := Rows}) ->
-    ets:select_count(Rows, [{{'_', '_', '_', '_', '_', '_', '_', '$1', '_', '_'}, [{is_atom, '$1'}], [true]}]).
+    ets:select_count(Rows, [{{'_', '_', '_', '_', '_', '_', '_', '_', '$1', '_', '_'}, [{is_atom, '$1'}], [true]}]).
 
 -doc """
 The size of the vectors of the space: that of its box, or that of its
@@ -452,7 +460,7 @@ query({X, Y, Z}, {Wx, Wy, Wz}, Radius) ->
     {float(X), float(Y), float(Z), float(Wx), float(Wy), float(Wz), float(Radius), Radius * Radius * 1.000001}.
 
 %% The boids of a list in the radius, as {Dist, Offset, Vel, Group,
-%% Data, Id, Pos}: the order of a sort of these tuples does not depend on
+%% Data, Id, Pos, Body}: the order of a sort of these tuples does not depend on
 %% the ids, except for boids that are the same in all else. The offset is
 %% that of offset/3.
 within(Spots, {X, Y, Radius, Limit}, Acc) -> within2(Spots, X, Y, Radius, Limit, Acc);
@@ -460,45 +468,45 @@ within(Spots, {X, Y, Z, Radius, Limit}, Acc) -> within3(Spots, X, Y, Z, Radius, 
 within(Spots, {X, Y, Wx, Wy, Radius, Limit}, Acc) -> wrap2(Spots, X, Y, Wx, Wy, Radius, Limit, Acc);
 within(Spots, {X, Y, Z, Wx, Wy, Wz, Radius, Limit}, Acc) -> wrap3(Spots, X, Y, Z, Wx, Wy, Wz, Radius, Limit, Acc).
 
-within2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data} | Rest], X, Y, Radius, Limit, Acc) when
+within2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data, Body} | Rest], X, Y, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Limit)
 ->
     Dx = Ox - X,
     Dy = Oy - Y,
     Near = in_radius(Dx * Dx + Dy * Dy, Radius, Limit),
-    within2(Rest, X, Y, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Acc));
+    within2(Rest, X, Y, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Body, Acc));
 within2([], _X, _Y, _Radius, _Limit, Acc) ->
     Acc.
 
-within3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data} | Rest], X, Y, Z, Radius, Limit, Acc) when
+within3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data, Body} | Rest], X, Y, Z, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Z), is_float(Limit)
 ->
     Dx = Ox - X,
     Dy = Oy - Y,
     Dz = Oz - Z,
     Near = in_radius(Dx * Dx + Dy * Dy + Dz * Dz, Radius, Limit),
-    within3(Rest, X, Y, Z, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Acc));
+    within3(Rest, X, Y, Z, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Body, Acc));
 within3([], _X, _Y, _Z, _Radius, _Limit, Acc) ->
     Acc.
 
-wrap2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data} | Rest], X, Y, Wx, Wy, Radius, Limit, Acc) when
+wrap2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data, Body} | Rest], X, Y, Wx, Wy, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Wx), is_float(Wy), is_float(Limit)
 ->
     Dx = short(Ox - X, Wx),
     Dy = short(Oy - Y, Wy),
     Near = in_radius(Dx * Dx + Dy * Dy, Radius, Limit),
-    wrap2(Rest, X, Y, Wx, Wy, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Acc));
+    wrap2(Rest, X, Y, Wx, Wy, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Body, Acc));
 wrap2([], _X, _Y, _Wx, _Wy, _Radius, _Limit, Acc) ->
     Acc.
 
-wrap3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data} | Rest], X, Y, Z, Wx, Wy, Wz, Radius, Limit, Acc) when
+wrap3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data, Body} | Rest], X, Y, Z, Wx, Wy, Wz, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Z), is_float(Wx), is_float(Wy), is_float(Wz), is_float(Limit)
 ->
     Dx = short(Ox - X, Wx),
     Dy = short(Oy - Y, Wy),
     Dz = short(Oz - Z, Wz),
     Near = in_radius(Dx * Dx + Dy * Dy + Dz * Dz, Radius, Limit),
-    wrap3(Rest, X, Y, Z, Wx, Wy, Wz, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Acc));
+    wrap3(Rest, X, Y, Z, Wx, Wy, Wz, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Body, Acc));
 wrap3([], _X, _Y, _Z, _Wx, _Wy, _Wz, _Radius, _Limit, Acc) ->
     Acc.
 
@@ -515,17 +523,22 @@ in_radius(Dist2, Radius, Limit) when Dist2 =< Limit ->
 in_radius(_Dist2, _Radius, _Limit) ->
     far.
 
-found(far, _Id, _Offset, _Other, _Vel, _Group, _Data, Acc) -> Acc;
-found(Dist, Id, Offset, Other, Vel, Group, Data, Acc) -> [{Dist, Offset, Vel, Group, Data, Id, Other} | Acc].
+found(far, _Id, _Offset, _Other, _Vel, _Group, _Data, _Body, Acc) -> Acc;
+found(Dist, Id, Offset, Other, Vel, Group, Data, Body, Acc) -> [{Dist, Offset, Vel, Group, Data, Id, Other, Body} | Acc].
 
-%% With wrap, a reader sees a boid at the nearest of its positions.
-neighbor(Widths, Pos, {Dist, Offset, Vel, Group, Data, Id, Other}) ->
+%% With wrap, a reader sees a boid at the nearest of its positions. Only
+%% a neighbor with a body has the key body.
+neighbor(Widths, Pos, {Dist, Offset, Vel, Group, Data, Id, Other, Body}) ->
     At =
         case Widths of
             none -> Other;
             _ -> boids_vec:add(Pos, Offset)
         end,
-    #{id => Id, pos => At, vel => Vel, group => Group, data => Data, offset => Offset, dist => Dist}.
+    Neighbor = #{id => Id, pos => At, vel => Vel, group => Group, data => Data, offset => Offset, dist => Dist},
+    case Body of
+        none -> Neighbor;
+        _ -> Neighbor#{body => Body}
+    end.
 
 -doc """
 The vector from the point `From` to the point `To`. With `wrap`, it is
@@ -959,13 +972,14 @@ show(Space = #{rows := Rows, grid := Grid}, Entry = #{id := Id, pos := Pos, vel 
             %% A row of another node has no place in the order of this
             %% node.
             insert_new(Space, Entry#{kind => Kind, order => none});
-        [Row = {_, _, _, _, _, _, _, {ghost, _}, _, _}] ->
+        [Row = {_, _, _, _, _, _, _, _, {ghost, _}, _, _}] ->
             Old = spot(Row),
             Cell = cell(Space, Pos),
             Group = maps:get(group, Entry, default),
             Data = maps:get(data, Entry, undefined),
-            New = {Cell, Id, Pos, Vel, Group, Data},
-            ets:insert(Rows, {Id, Pos, Vel, Group, Data, Cell, Pid, Kind, none, Old}),
+            Body = body(Entry),
+            New = {Cell, Id, Pos, Vel, Group, Data, Body},
+            ets:insert(Rows, {Id, Pos, Vel, Group, Data, Body, Cell, Pid, Kind, none, Old}),
             %% As a write of a boid: the new copy, then the removal of
             %% the old copy (specs/Space.tla, InsertFirst).
             New =:= Old orelse (ets:insert(Grid, New) andalso ets:delete_object(Grid, Old)),
@@ -1012,7 +1026,11 @@ row(Space, #{id := Id, pos := Pos, vel := Vel} = Entry) ->
     Data = maps:get(data, Entry, undefined),
     Pid = maps:get(pid, Entry, undefined),
     Order = next(Space, maps:get(order, Entry, new)),
-    {Id, Pos, Vel, Group, Data, cell(Space, Pos), Pid, maps:get(kind, Entry, process), Order, none}.
+    {Id, Pos, Vel, Group, Data, body(Entry), cell(Space, Pos), Pid, maps:get(kind, Entry, process), Order, none}.
+
+%% The body of an entry, or none.
+body(#{body := Body}) -> Body;
+body(_Entry) -> none.
 
 %% The order of a new row. A boid that comes to the world gets the next
 %% number of the space. A boid that comes from another node has an order
@@ -1028,11 +1046,14 @@ next(#{meta := Meta}, Order = {Number, _Node}) ->
 next(_Space, none) ->
     none.
 
-entry({Id, Pos, Vel, Group, Data, _Cell, Pid, _Kind, _Order, _Last}) ->
-    #{id => Id, pos => Pos, vel => Vel, group => Group, data => Data, pid => Pid}.
+%% Only a boid with a body has the key body.
+entry({Id, Pos, Vel, Group, Data, none, _Cell, Pid, _Kind, _Order, _Last}) ->
+    #{id => Id, pos => Pos, vel => Vel, group => Group, data => Data, pid => Pid};
+entry({Id, Pos, Vel, Group, Data, Body, _Cell, Pid, _Kind, _Order, _Last}) ->
+    #{id => Id, pos => Pos, vel => Vel, group => Group, data => Data, pid => Pid, body => Body}.
 
-spot({Id, Pos, Vel, Group, Data, Cell, _Pid, _Kind, _Order, _Last}) ->
-    {Cell, Id, Pos, Vel, Group, Data}.
+spot({Id, Pos, Vel, Group, Data, Body, Cell, _Pid, _Kind, _Order, _Last}) ->
+    {Cell, Id, Pos, Vel, Group, Data, Body}.
 
 %% The cell of a point. With wrap, the cells start at the minimum of the
 %% box, and a point out of the box is in the cell of its point in the box.

@@ -154,6 +154,40 @@ defmodule BoidsReadmeTest do
     assert Enum.map(:boids_boid.perceive(eye, near), & &1.id) == [:in, :behind]
   end
 
+  # The code of "The body of a boid" in the docs of boids_boid and of
+  # boids_body.
+  test "the body of a boid" do
+    {:ok, world} = :boids.start_world()
+    on_exit(fn -> :boids.stop_world(world) end)
+    {:ok, space, me} = :boids.join(world, %{id: :me, pos: {0.0, 0.0}})
+    ox = %{radius: 1.0, opacity: 1.0}
+    assert {:ok, :ox} = :boids.add(world, %{id: :ox, pos: {4.0, 0.0}, tick: :manual, body: ox})
+    assert {:ok, :hare} = :boids.add(world, %{id: :hare, pos: {8.0, 0.0}, tick: :manual})
+    # The ox hides the hare. The edge of the ox is at 3 units.
+    assert [seen = %{id: :ox, dist: 4.0, body: %{radius: 1.0}}] = :boids.sense(space, me)
+    assert :boids_body.gap(me, seen) == 3.0
+    # An ox with no opacity hides nothing.
+    assert :boids.update(world, :ox, %{body: %{radius: 1.0}}) == :ok
+    assert [%{id: :ox}, %{id: :hare}] = :boids.sense(space, me)
+
+    # The code of docs/boid.md, "The body of a boid".
+    {:ok, herd} = :boids.start_world(defaults: %{tick: :manual})
+    on_exit(fn -> :boids.stop_world(herd) end)
+    rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
+
+    assert {:ok, :ox} =
+             :boids.add(herd, id: :ox, pos: {4.0, 0.0}, rules: rules, body: %{radius: 1.0, opacity: 1.0})
+
+    assert {:ok, :hare} = :boids.add(herd, id: :hare, pos: {8.0, 0.0}, rules: rules, body: %{radius: 0.2})
+    assert {:ok, %{body: %{radius: 1.0, opacity: 1.0}}} = :boids.lookup(herd, :ox)
+
+    assert %{radius: 1.5, opacity: +0.0} = :boids_body.body(%{radius: 1.5})
+    boid = :boids_boid.new(%{pos: {0.0, 0.0}, body: %{radius: 0.5}})
+    neighbor = %{dist: 4.0, body: :boids_body.body(%{radius: 1.5})}
+    assert :boids_body.radius(neighbor) == 1.5
+    assert :boids_body.gap(boid, neighbor) == 2.0
+  end
+
   # The code of docs/boid.md, "A rule of your own".
   test "a rule of your own", %{world: world} do
     gravity = fn _boid, _neighbors, _seen -> {0, -9.81} end

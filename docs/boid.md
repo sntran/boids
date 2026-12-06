@@ -179,6 +179,80 @@ Neighbors = boids:sense(boids:space(World), Boid),
 [{separation, _}, {alignment, _}, {cohesion, _}] = Forces.
 ```
 
+## The body of a boid
+
+A boid is a point. The option `body` makes it a circle around its
+position, or a sphere in three dimensions:
+
+```erlang
+{ok, World} = boids:start_world(#{defaults => #{tick => manual}}),
+%% An ox has more room than a hare, with the same rules.
+Rules = [{separation, 1.5, #{radius => 1.0}}, {cohesion, 1.0}],
+{ok, ox} = boids:add(World, #{id => ox, pos => {4.0, 0.0}, rules => Rules, body => #{radius => 1.0, opacity => 1.0}}),
+{ok, hare} = boids:add(World, #{id => hare, pos => {8.0, 0.0}, rules => Rules, body => #{radius => 0.2}}),
+{ok, #{body := #{radius := 1.0, opacity := 1.0}}} = boids:lookup(World, ox).
+```
+
+The same in Elixir:
+
+```elixir
+{:ok, world} = :boids.start_world(defaults: %{tick: :manual})
+rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
+{:ok, :ox} = :boids.add(world, id: :ox, pos: {4.0, 0.0}, rules: rules, body: %{radius: 1.0, opacity: 1.0})
+{:ok, :hare} = :boids.add(world, id: :hare, pos: {8.0, 0.0}, rules: rules, body: %{radius: 0.2})
+{:ok, %{body: %{radius: 1.0, opacity: 1.0}}} = :boids.lookup(world, :ox)
+```
+
+- **The radius.** The rules `separation` and `dodge` use the distance
+  between the edges of two bodies, and not between their centers. The
+  option `radius` of each of the two rules is for that distance.
+- **The opacity.** A body with an opacity hides or dims the boids
+  behind it, as an obstacle with an opacity does: 1.0 for an ox, and a
+  number between 0 and 1 for a boid that only dims the sight.
+- **A body is soft.** It does not stop another boid, and it does not
+  make the boid wider for a wall: the rules keep two bodies apart.
+- **A rule of yours** gets the body of a neighbor in the key `body` of
+  its map. `boids_body:gap/2` gives the distance between the edges of
+  the boid and of a neighbor.
+
+See "The body of a boid" in `boids_boid` for all the properties.
+
+### The measurements of a body
+
+A crowd at a door shows what the radius does. 200 boids go to a point
+behind a wall that has a door of 2 units, with the rule `seek` and the
+rule `separation` (the weight 1.5, the radius 1.0). The numbers are for
+the boids before the door, while 80 % of the crowd goes through it:
+
+| The boids | The nearest boid: 1 % of the boids | The median | Nearer than 0.5 | The time for 80 % of the crowd |
+|---|---|---|---|---|
+| Points | 0.01 | 0.38 | 61 % of the boids | 18.5 s |
+| Points, `separation` with the weight 5.0 | 0.02 | 0.70 | 32 % | 33.1 s |
+| Bodies with the radius 0.3 | 0.30 | 1.14 | 3 % | 32.9 s |
+| Bodies, `separation` with the weight 5.0 | 0.57 | 1.35 | 1 % | more than 60 s |
+
+- With bodies, a boid has the space of its body: the crowd is less
+  dense, and fewer boids go through the door in the same time, as in a
+  real crowd.
+- The rules give no hard limit. With the radius 0.3, two bodies overlap
+  when their centers are nearer than 0.6: this was so for 4 % of the
+  boids before the door (1 % with the weight 5.0).
+
+The cost of a body is in the step of each boid. For one boid with 14
+neighbors, the sight and the rules took 2.0 microseconds with no body
+in the world, 2.8 microseconds when each boid has a radius, and 8.8
+microseconds when each boid has an opacity too. In a world of 1,000
+boids among rooms, a step of all the boids (`boids:step/2`) took 11.4 ms
+with no body, 12.7 ms with a radius and 14.6 ms with an opacity (the
+noise of the measurement is about 1.5 ms).
+
+- A world with no body has one test for each step of a boid.
+- A body with an opacity costs the most: each line of sight looks at
+  each body that is nearer than its end. Give an opacity only to the
+  boids that hide other boids.
+- With `max_neighbors`, a boid makes no line of sight after the last
+  neighbor that it keeps.
+
 ## A rule of your own
 
 A rule of your own is a function. It gets the boid, the neighbors that
@@ -205,7 +279,8 @@ gravity = fn _boid, _neighbors, _seen -> {0, -9.81} end
 - The boid and each neighbor are maps: `maps:get(pos, Boid)`,
   `maps:get(dist, Neighbor)`. `Seen` is what the boid perceives in this
   step: `dt` (the seconds of the step), `obstacles` (those that the
-  boid can reach), `grids`, `bounds` and `wrap`.
+  boid can reach), `grids`, `bounds`, `wrap`, and `bodies` (`true` when
+  the boid or a boid near it has a body).
 - The functions of `boids_steer` and `boids_vec` are the parts of a new
   rule: for example `boids_steer:seek/2` to a point that the rule
   calculates.

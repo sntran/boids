@@ -330,6 +330,39 @@ defmodule BoidsSaveTest do
       assert ids(new) == [:a]
     end
 
+    test "a boid with a body comes back with it, and the flock moves as before" do
+      rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
+
+      start = fn ->
+        world = world(bounds: @box)
+
+        for {id, pos} <- [a: {10, 10}, b: {11, 10}, c: {10.5, 11}] do
+          {:ok, ^id} =
+            :boids.add(world, still(id: id, pos: pos, rules: rules, body: %{radius: 0.4, opacity: 0.5}))
+        end
+
+        {:ok, :point} = :boids.add(world, still(id: :point, pos: {12, 12}, rules: rules))
+        world
+      end
+
+      world = start.()
+      steps(world, 80)
+      straight = rows(world)
+      :ok = :boids.stop_world(world)
+
+      world = start.()
+      steps(world, 30)
+      save = :boids.export(world)
+      assert saved(save, :a).boid.body == %{radius: 0.4, opacity: 0.5}
+      assert saved(save, :point).boid.body == :none
+      {new, {:ok, %{started: started, facts: :ok}}} = load_again(world, [bounds: @box], save)
+      assert Enum.sort(started) == [:a, :b, :c, :point]
+      assert {:ok, %{body: %{radius: 0.4, opacity: 0.5}}} = :boids.lookup(new, :a)
+      refute is_map_key(elem(:boids.lookup(new, :point), 1), :body)
+      steps(new, 50)
+      assert rows(new) == straight
+    end
+
     test "an obstacle with a terrain comes back with it, and stops a boid as before" do
       start = fn ->
         world = world(bounds: @box)
