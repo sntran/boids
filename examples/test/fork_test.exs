@@ -467,7 +467,17 @@ defmodule BoidsExamples.ForkTest do
       # The fork starts: a reply with "wait" or "error" tells why not.
       reply = IO.iodata_to_binary(reply)
       assert %{"start" => _} = :json.decode(reply), reply
-      on_exit(fn -> :boids.stop_world(scene.space) end)
+
+      # The test process is the visitor: when it stops, the guard of the
+      # scene stops the world, maybe at the same time as this call.
+      on_exit(fn ->
+        try do
+          :boids.stop_world(scene.space)
+        catch
+          :exit, _ -> :ok
+        end
+      end)
+
       [{:sense, before}] = :ets.lookup(scene.session.table, :sense)
 
       for text <- [~s({"sense": {"tilt": [1e999, 0, "keys"]}}), ~s({"sense": {"tilt": [NaN, 0, "keys"]}})] do

@@ -795,7 +795,7 @@ defmodule BoidsFieldTest do
           pos: {1.0, 7.0},
           max_speed: 4.0,
           rules: [{:follow, 1.0, path: way, ahead: 1.5}],
-          walkable: {:named, :land}
+          grid: :land
         )
 
       arrived =
@@ -816,6 +816,9 @@ defmodule BoidsFieldTest do
     # The work of a function in reductions: they do not change with the
     # other work of the computer.
     defp reductions(fun) do
+      # The garbage of the work before (the build of a grid) is not a
+      # part of the count.
+      :erlang.garbage_collect()
       {:reductions, before} = Process.info(self(), :reductions)
       value = fun.()
       {:reductions, later} = Process.info(self(), :reductions)
@@ -1117,7 +1120,7 @@ defmodule BoidsFieldTest do
 
     test "has the name of a field as its option: a fact of the world that the boid uses" do
       assert :boids_boid.named(walker(%{})) == [field: :exit]
-      assert :boids_boid.named(walker(walkable: {:named, :land})) == [grid: :land, field: :exit]
+      assert :boids_boid.named(walker(grid: :land)) == [grid: :land, field: :exit]
 
       rules = [
         {{:flow, :out}, 1.0, field: {:named, :exit}},
@@ -1273,7 +1276,7 @@ defmodule BoidsFieldTest do
 
     test "a boid in a maze gets to the goal" do
       grid = :boids_grid.from_rows(@maze, cell_size: 2)
-      world = world(bounds: {{0, 0}, {24, 18}}, defaults: %{walkable: {:named, :maze}})
+      world = world(bounds: {{0, 0}, {24, 18}}, defaults: %{grid: :maze})
       :ok = :boids.set_grid(world, :maze, grid)
       :ok = :boids.set_field(world, :exit, :boids_field.new(grid, [{6, 6}]))
       # From the maze, from its two ends, and from two corners of the land.
@@ -1290,7 +1293,7 @@ defmodule BoidsFieldTest do
     test "boids with a field, a grid and neighbors go around a wall to a door" do
       # A wall with a door of two cells. The boids start at its left, and the goal is at its right.
       grid = :boids_grid.new(size: {40, 30}, blocked: for(j <- 0..29, j not in [14, 15], do: {20, j}))
-      world = world(bounds: {{0, 0}, {40, 30}}, defaults: %{walkable: {:named, :land}})
+      world = world(bounds: {{0, 0}, {40, 30}}, defaults: %{grid: :land})
       :ok = :boids.set_grid(world, :land, grid)
       :ok = :boids.set_field(world, :exit, :boids_field.new(grid, [{35, 5}]))
       rules = [{:flow, 1.0, field: {:named, :exit}}, {:separation, 1.5, radius: 0.7}]
@@ -1311,7 +1314,7 @@ defmodule BoidsFieldTest do
     end
 
     test "a boid with no limit that is in a wall comes out, and goes on to the goal" do
-      # A wall of 3 cells with a door. The boid has no option walkable.
+      # A wall of 3 cells with a door. The boid has no grid.
       grid =
         :boids_grid.new(size: {30, 20}, blocked: for(i <- 14..16, j <- 0..19, j not in [9, 10], do: {i, j}))
 
@@ -1391,7 +1394,7 @@ defmodule BoidsFieldTest do
       # A wall with a door, in a small land. The time of the world is 4
       # times as fast, so the test is short.
       grid = :boids_grid.new(size: {12, 8}, blocked: for(j <- 0..7, j not in [3, 4], do: {6, j}))
-      world = world(bounds: {{0, 0}, {12, 8}}, defaults: %{walkable: {:named, :land}})
+      world = world(bounds: {{0, 0}, {12, 8}}, defaults: %{grid: :land})
       :ok = :boids.set_grid(world, :land, grid)
       :ok = :boids.set_field(world, :exit, :boids_field.new(grid, [{10, 1}]))
       :ok = :boids.set_time_scale(world, 4.0)
@@ -1415,7 +1418,7 @@ defmodule BoidsFieldTest do
       # no direction.
       :ok = :boids.set_grid(world, :land, wall())
       rules = [{:flow, 1.0, field: {:named, :exit}}]
-      options = [pos: {1.5, 3.5}, max_speed: 4.0, mass: 0.2, rules: rules, walkable: {:named, :land}]
+      options = [pos: {1.5, 3.5}, max_speed: 4.0, mass: 0.2, rules: rules, grid: :land]
       {:ok, space, boid} = :boids.join(world, options)
       planned = :boids.plan(space, boid, 0.1)
       # The way is up, around the wall.

@@ -1,9 +1,9 @@
 -module(boids_grid).
 -moduledoc """
-A grid of cells: the places where a boid can walk, and what each place
-costs. Each cell is blocked, or open with a cost: a number more than 0,
-and 1 by default. The cells are squares, or hexagons (see "A grid of
-hexagons").
+A grid of cells: the places where a boid can walk, what each place
+costs, and how much a boid sees through it. Each cell has a terrain:
+the properties of its ground (see "The terrains"). The cells are
+squares, or hexagons (see "A grid of hexagons").
 
 ```erlang
 Grid = boids_grid:from_rows([
@@ -19,13 +19,20 @@ none = boids_grid:hit(Grid, {1.0, 1.0}, {19.0, 1.0}),
 
 The cell `{I, J}` is the square from `Origin + {I, J} * CellSize`, with
 the side `CellSize`. The first row of `from_rows/2` is the row `J = 0`.
-A place outside the grid is blocked.
+A place outside the grid is a wall: it is blocked, and it hides.
 
 The functions read the grid for the code of a boid:
 
-- `walkable/2`, `cost/2` and `blocked/2` tell what is at a place.
+- `walkable/2`, `blocked/2`, `cost/2` and `terrain/2` tell what is at a
+  place.
 - `hit/3` gives the first contact of a line with a blocked cell, and
   the direction of that edge: the limit of the movement of a boid.
+- `clarity/3` gives the part of the sight that stays along a line: the
+  sight of a boid.
+- `ground/2` gives the speed and the traction of the ground at a
+  position.
+- `clearance/3` gives a distance around a position in which nothing
+  stops the walk, or the sight: one read, before a slower function.
 - `nearest/2` gives the walkable place nearest to a position: for a
   boid in a cell that became blocked.
 - `walls/3` gives the walls near a position: for a force away from
@@ -33,11 +40,150 @@ The functions read the grid for the code of a boid:
 - `steps/2` gives the steps from a cell to the cells around it, with
   their costs: for a search of the shortest way.
 
-The cells are in a binary. A binary of more than 64 bytes is not copied
-from process to process: all the processes with the same grid share one
-copy of its cells. A change of a cell (`set_cost/3`) makes a new grid.
-
 **A grid has two dimensions.**
+
+## The terrains
+
+A cell is not only open or blocked. Water stops the walk, but a boid
+sees across it, and less far across deep water. Dark glass removes a
+part of the sight. Mud makes a boid slow, and a boid does not turn
+easily on ice. A terrain has these properties: a map (or a list of
+`{Key, Value}`), and each key has a default.
+
+| Key | Default | Description |
+|---|---|---|
+| `blocked` | `false` | `true`: a boid cannot be in the cell. |
+| `opacity` | `1.0` for a blocked terrain, `0.0` for an open one | The part of the sight that one cell of the terrain removes: from 0 (clear) to 1 (a wall). See "The sight through the cells". |
+| `speed` | `1.0` | In the cell, the limits of the speed of a boid (`max_speed` and `min_speed`) are multiplied by this number, which is more than 0. Mud: 0.5. A road: 1.5. |
+| `traction` | `1.0` | In the cell, the force of the rules of a boid is multiplied by this number, which is 0 or more. Ice: 0.1. The boid turns, starts and stops slowly. |
+| `cost` | `1 / speed` | The cost of the cell for a way (`steps/2`, `boids_field`): a number more than 0. With the default, the cost of a way is its time. |
+| `data` | `undefined` | A term of yours: a name, a color. The library does not read it. |
+
+`blocked => true` with no other key is a wall, and the empty map is an
+open cell with the cost 1. For a blocked terrain, `speed`, `traction`
+and `cost` have no effect: its cost is `infinity`.
+
+```erlang
+Land = boids_grid:from_rows([
+    "....#.....",
+    "....#..mm.",
+    "~~~~~~~mm.",
+    "....g....."
+], #{terrains => #{
+    $~ => #{blocked => true, opacity => 0.0, data => water},
+    $g => #{blocked => true, opacity => 0.4, data => glass},
+    $m => #{speed => 0.5, data => mud}
+}}),
+%% Water stops the walk, but not the sight.
+true = boids_grid:blocked(Land, {2, 2}),
+1.0 = boids_grid:clarity(Land, {1.5, 0.5}, {1.5, 3.5}),
+%% A wall stops the two.
+0.0 = boids_grid:clarity(Land, {3.5, 0.5}, {5.5, 0.5}),
+%% Mud: half the speed, and thus two times the cost.
+{0.5, 1.0} = boids_grid:ground(Land, {7.5, 1.5}),
+2.0 = boids_grid:cost(Land, {7, 1}),
+#{data := mud, speed := 0.5} = boids_grid:terrain(Land, {7, 1}).
+```
+
+- **In `from_rows/2`,** the option `terrains` gives the terrain of a
+  character. `#` is a wall, `.` and a space are open cells, and a digit
+  is an open cell with that cost, when the option does not give them.
+- **In `new/1`,** the option `terrains` is a list of `{Terrain, Cells}`.
+  The options `blocked` and `costs` are for the two most usual
+  terrains: a wall, and an open cell with a cost.
+- **A change:** `set_terrain/3` gives a terrain to cells, and
+  `set_cost/3` gives them a cost, or makes them walls. The result is a
+  new grid.
+- **A boid** with the option `grid` obeys the terrains of its grid:
+  it does not go into a blocked cell, it sees less through a cell with
+  an opacity, and the speed and the traction of its cell change its
+  movement (see `boids_boid`).
+
+## The sight through the cells
+
+`clarity/3` gives the part of the sight that stays along a line: 1.0
+when nothing dims the line, and 0.0 when a wall is on it. A line of the
+length `L` (in cells) in a terrain with the opacity `O` keeps `(1 - O)
+^ L` of the sight. The parts of all the cells of the line are
+multiplied.
+
+```erlang
+Lake = boids_grid:from_rows(["..~~~~.."], #{terrains => #{$~ => #{blocked => true, opacity => 0.2}}}),
+%% 4 cells of water, each of which removes 20 % of the sight.
+true = abs(boids_grid:clarity(Lake, {1.5, 0.5}, {6.5, 0.5}) - math:pow(0.8, 4)) < 1.0e-9.
+```
+
+- **Water has a depth:** across 1 cell of this water, 80 % of the sight
+  stays, across 4 cells 41 %, and across 10 cells 11 %. A boid sees a
+  neighbor only to the distance `perception * clarity` (see "The sight"
+  in `boids_boid`): the more water is on the line, the nearer the
+  neighbor must be.
+- **Glass:** a window of one cell with the opacity 0.4 keeps 60 % of
+  the sight on a line straight through it, and less on a line at an
+  angle, because that line is longer in the glass.
+- **A bush** (an open terrain with an opacity) hides a boid that is far
+  in it, and does not hide a boid at its side. Two boids in the same
+  bush see each other when they are near.
+- **A wall** has the opacity 1: a line that touches a wall has the
+  clarity 0.0, also when it starts or ends in the wall. The line does
+  not go between two walls that touch at a corner.
+- **A cell has no height:** a boid sees over a cell with the opacity 0,
+  and not over a wall, from all the places. See "A wall has no height"
+  in the guide "Walls".
+
+## How a grid keeps its cells
+
+A grid keeps a list of its terrains, and for each cell only the number
+of its terrain: 1 bit for 2 terrains, 2 bits for 4, 4 bits for 16, 8
+bits for 256, 16 bits for 65,536, and 32 bits for more. A grid with one
+terrain keeps no number. This is the palette of the maps of many games.
+
+The grid also keeps one byte for each cell, the clearances: the number
+of steps from the cell to the nearest blocked cell, and to the nearest
+cell with an opacity, to a limit of 15 steps. With these, most reads
+are one byte:
+
+- `walkable/2` and `blocked/2` read one byte.
+- `hit/4` and `walls/4` read one byte when no blocked cell is in their
+  distance: they do not look at the cells around.
+- `clarity/4` goes many cells in one step where no cell dims the sight,
+  and a boid does not call it for a neighbor nearer than
+  `clearance(Grid, Pos, sight)`.
+
+The cells and the clearances are in binaries. A binary of more than 64
+bytes is not copied from process to process: all the processes with the
+same grid share one copy. A grid of 1,024 x 1,024 cells with walls and
+open cells is 1,152 KB (9 bits for each cell), and a grid of 200 x 200
+cells 45 KB. With one float for each cell, they were 8,192 KB and
+313 KB.
+
+The clearances are a distance field with a limit, from a distance
+transform in two passes. A line that goes many cells in one step along
+such a field is "sphere tracing".
+
+- **Two grids with the same cells are equal terms:** the terrains are
+  in the order of the terms, and a terrain with no cell is not in the
+  list. A grid from `from_rows/2`, from `new/1`, or after changes
+  compares equal (`==`) to another with the same cells.
+- **A new grid** costs the work for its cells that are not open land,
+  and for the clearances near them. A grid of 1,024 x 1,024 cells with
+  200,000 cells of water in bands takes about 0.1 s, and an open grid
+  of that size less than 1 ms.
+- **A change** (`set_terrain/3`, `set_cost/3`) makes a new binary of
+  the numbers, and calculates the clearances only in the 14 cells
+  around the cells that changed: one rectangle for each group of cells
+  that are far from the others. One cell takes about 0.1 ms in a grid
+  of 200 x 200 cells and 0.2 ms in a grid of 1 million cells, and a
+  door of 80 cells 0.15 ms to 0.4 ms. In a larger grid, only the copy
+  of the two binaries takes more time.
+- **A change that brings a terrain that the grid did not have,** or
+  that removes the last cell of a terrain, gives new numbers to all the
+  cells: about 2 ms for 1 million cells. A door between a wall and an
+  open cell that are each in other places of the grid does not do that.
+- **Keep the number of terrains small.** A cost that is different for
+  each cell (a height, a noise) makes a terrain for each cell: the list
+  of the terrains is then larger than the cells, and each process has
+  a copy of it. Round such costs to some values.
 
 ## A grid of hexagons
 
@@ -113,34 +259,60 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 
 -export([new/1, from_rows/2, is_grid/1, shape/1]).
 -export([size/1, cell_size/1, origin/1, bounds/1]).
--export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2, set_cost/3]).
--export([steps/2, hit/3, hit/4, nearest/2, nearest/3, walls/3, walls/4]).
+-export([cell/2, center/2, cost/2, costs/1, blocked/2, walkable/2]).
+-export([terrain/2, terrains/1, set_terrain/3, set_cost/3, ground/2]).
+-export([steps/2, hit/3, hit/4, clarity/3, clarity/4, clearance/3]).
+-export([nearest/2, nearest/3, walls/3, walls/4]).
+-export([ways/3]).
 
--export_type([grid/0, cell/0, shape/0]).
+-export_type([grid/0, cell/0, shape/0, terrain/0]).
+
+%% The cells of a grid: the terrains, and the terrain of each cell.
+-record(land, {
+    %% The number of the bits of a cell in cells: 0, 1, 2, 4, 8, 16 or
+    %% 32, the smallest of these that can keep the number of each
+    %% terrain.
+    width :: 0 | 1 | 2 | 4 | 8 | 16 | 32,
+    %% The number of the terrain of each cell, row after row, with
+    %% zeros to the end of the last byte.
+    cells :: binary(),
+    %% One byte for each cell, row after row: the clearance of the walk
+    %% in the 4 high bits, and the clearance of the sight in the 4 low
+    %% bits (clearances/4).
+    near :: binary(),
+    %% The terrains, in the order of the terms. The terrain with the
+    %% number N is the element N + 1: {Blocked, Cost, Speed, Traction,
+    %% Opacity, Data}. Each terrain has a cell.
+    terrains :: tuple(),
+    %% The number of the cells of each terrain.
+    counts :: tuple(),
+    %% The number of the open cells.
+    open :: non_neg_integer(),
+    %% For each terrain, what one cell removes from the sight: stop for
+    %% the opacity 1, or the number -ln(1 - Opacity).
+    depths :: tuple(),
+    %% For each terrain, {Speed, Traction}, or none when each of them
+    %% is {1.0, 1.0}.
+    grounds :: tuple() | none
+}).
 
 -record(boids_grid, {
     cell_size :: float(),
     origin :: {float(), float()},
     cols :: pos_integer(),
     rows :: pos_integer(),
-    %% The cost of each cell, row after row, as a float of 64 bits. A
-    %% blocked cell has the cost -1.0.
-    cells :: binary(),
-    %% The number of the open cells.
-    open :: non_neg_integer()
+    land :: #land{} | undefined
 }).
 
-%% A grid of hexagons: a record of its own, so that a grid of squares
-%% and its saves do not change. The fields are those of a grid of
-%% squares, and the layout of the hexagons. cell_size is the width of a
-%% hexagon, and origin the corner of the rectangle around the hexagons.
+%% A grid of hexagons: the fields of a grid of squares, and the layout
+%% of the hexagons. cell_size is the width of a hexagon, and origin the
+%% corner of the rectangle around the hexagons.
 -record(boids_hex, {
     cell_size :: float(),
     origin :: {float(), float()},
     cols :: pos_integer(),
     rows :: pos_integer(),
-    cells :: binary(),
-    open :: non_neg_integer(),
+    land :: #land{} | undefined,
     shape :: {hex, pointy | flat, odd | even},
     %% The calculations of the hexagons (boids_hex).
     layout :: boids_hex:layout(),
@@ -152,13 +324,41 @@ false = boids_grid:walkable(Hexes, boids_grid:center(Hexes, {3, 1})),
 -type cell() :: {integer(), integer()}.
 -type vec() :: {number(), number()}.
 -type shape() :: square | {hex, pointy | flat, odd | even}.
+-type terrain() :: #{
+    blocked => boolean(),
+    opacity => number(),
+    speed => number(),
+    traction => number(),
+    cost => number() | infinity,
+    data => term()
+}.
 
--define(BLOCKED, -1.0).
--define(OPTIONS, [size, cell_size, origin, blocked, costs, shape]).
+%% The two records of a grid start with the same fields: these read
+%% them from the two.
+-define(COLS(Grid), element(#boids_grid.cols, Grid)).
+-define(ROWS(Grid), element(#boids_grid.rows, Grid)).
+-define(LAND(Grid), element(#boids_grid.land, Grid)).
+
+%% The terrain of an open cell with the cost 1, and of a wall.
+-define(OPEN, {false, 1.0, 1.0, 1.0, 0.0, undefined}).
+-define(WALL, {true, infinity, 1.0, 1.0, 1.0, undefined}).
+-define(KEYS, [blocked, opacity, speed, traction, cost, data]).
+
+-define(OPTIONS, [size, cell_size, origin, blocked, costs, terrains, shape]).
 
 %% The part of a cell between a contact with a blocked cell and the
 %% edge of that cell: the boid stays out of the blocked cell.
 -define(GAP, 1.0e-6).
+
+%% The largest clearance: a cell with no blocked cell (or no cell with
+%% an opacity) in 14 steps has this number.
+-define(FAR, 15).
+
+%% The least clearance of the sight from which a line goes many cells
+%% in one step (depth/5).
+-define(LEAP, 3).
+
+-define(HALF_SQRT3, 0.8660254037844386).
 
 -doc """
 Make a grid from its options (a map, or a list of `{Key, Value}`):
@@ -168,42 +368,63 @@ Make a grid from its options (a map, or a list of `{Key, Value}`):
 | `size` | (necessary) | `{Columns, Rows}`: the number of cells. |
 | `cell_size` | `1.0` | The side of a cell. For hexagons, the width of a hexagon: the distance between the centers of two neighbors. |
 | `origin` | `{0.0, 0.0}` | The corner of the cell `{0, 0}`. For hexagons, the corner of the rectangle around all the hexagons (`bounds/1`). |
-| `blocked` | `[]` | The cells that are blocked: a list of cells, or a function `fun(Center) -> boolean()`. The library calls the function one time for each cell, with the center of the cell. |
-| `costs` | `[]` | `[{Cell, Cost}]` or a map: the costs of the open cells. |
+| `blocked` | `[]` | The cells that are walls: a list of cells, or a function `fun(Center) -> boolean()`. The library calls the function one time for each cell, with the center of the cell. |
+| `costs` | `[]` | `[{Cell, Cost}]` or a map: open cells with a cost. |
+| `terrains` | `[]` | `[{Terrain, Cells}]`: the cells of each terrain (see "The terrains"). `Cells` is a list of cells, or a function as for `blocked`. |
 | `shape` | `square` | The form of the cells: `square`, or `{hex, Orientation, Offset}` for hexagons, with `pointy` or `flat` and `odd` or `even` (see "A grid of hexagons"). |
 
-A bad option gives the error `{bad_option, {Key, Value}}`.
+A cell in more than one option gets its terrain from the last of
+`blocked`, `costs` and `terrains`, and from the last terrain of
+`terrains` that has it. The other cells are open, with the cost 1. A
+bad option gives the error `{bad_option, {Key, Value}}`.
 """.
 -spec new(map() | [{atom(), term()}]) -> grid().
 new(Opts0) ->
     Opts = boids_boid:to_map(Opts0),
     [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, ?OPTIONS)],
     {Cols, Rows} = size_option(maps:get(size, Opts, undefined)),
-    Grid = make(Opts, Cols, Rows, binary:copy(<<1.0:64/float>>, Cols * Rows)),
-    Blocked = blocked_option(Grid, Cols, Rows, maps:get(blocked, Opts, [])),
-    [error({bad_option, {blocked, Cell}}) || Cell <- Blocked, not inside(Grid, Cell)],
+    Grid = make(Opts, Cols, Rows),
+    Blocked = cells_option(Grid, blocked, maps:get(blocked, Opts, [])),
     Costs = cost_list(maps:get(costs, Opts, [])),
     [
         error({bad_option, {costs, Cost}})
      || Cost = {Cell, Value} <- Costs, not (inside(Grid, Cell) andalso is_cost(Value))
     ],
-    write(Grid, [{Cell, ?BLOCKED} || Cell <- Blocked] ++ [{Cell, float(Value)} || {Cell, Value} <- Costs]).
+    Groups =
+        [{?WALL, Blocked}] ++
+            [{kind(#{cost => Cost}), [Cell]} || {Cell, Cost} <- Costs] ++
+            terrains_option(Grid, maps:get(terrains, Opts, [])),
+    %% The last group that has a cell gives its terrain. A list of
+    %% cells is often in the order of the rows, and such a list costs
+    %% little to sort.
+    Changes = lists:sort([
+        {J * Cols + I, Id}
+     || {Id, {_Kind, Cells}} <- lists:enumerate(Groups), {I, J} <- Cells
+    ]),
+    Kinds = list_to_tuple([?OPEN | [Kind || {Kind, _Cells} <- Groups]]),
+    assemble(Grid, Kinds, last(Changes)).
+
+%% The last of the entries of each place.
+last([{Ix, _}, Next = {Ix, _} | Rest]) -> last([Next | Rest]);
+last([Change | Rest]) -> [Change | last(Rest)];
+last([]) -> [].
 
 size_option({Cols, Rows}) when is_integer(Cols), Cols > 0, is_integer(Rows), Rows > 0 -> {Cols, Rows};
 size_option(Size) -> error({bad_option, {size, Size}}).
 
-%% The blocked cells: a list, or the cells whose center a function
-%% tells is blocked. Thus a shape that is not made of cells (a circle, a
+%% The cells of an option: a list, or the cells whose center a function
+%% tells is in. Thus a shape that is not made of cells (a circle, a
 %% picture) becomes a grid one time, and not at each step of a boid.
-blocked_option(_Grid, _Cols, _Rows, Blocked) when is_list(Blocked) ->
-    Blocked;
-blocked_option(Grid, Cols, Rows, Blocked) when is_function(Blocked, 1) ->
+cells_option(Grid, Key, Cells) when is_list(Cells) ->
+    [error({bad_option, {Key, Cell}}) || Cell <- Cells, not inside(Grid, Cell)],
+    Cells;
+cells_option(Grid, _Key, In) when is_function(In, 1) ->
     [
         {I, J}
-     || J <- lists:seq(0, Rows - 1), I <- lists:seq(0, Cols - 1), Blocked(center(Grid, {I, J})) =:= true
+     || J <- lists:seq(0, ?ROWS(Grid) - 1), I <- lists:seq(0, ?COLS(Grid) - 1), In(center(Grid, {I, J})) =:= true
     ];
-blocked_option(_Grid, _Cols, _Rows, Blocked) ->
-    error({bad_option, {blocked, Blocked}}).
+cells_option(_Grid, Key, Cells) ->
+    error({bad_option, {Key, Cells}}).
 
 cost_list(Costs) when is_map(Costs) -> maps:to_list(Costs);
 cost_list(Costs) when is_list(Costs) ->
@@ -212,52 +433,107 @@ cost_list(Costs) when is_list(Costs) ->
 cost_list(Costs) ->
     error({bad_option, {costs, Costs}}).
 
+%% The option terrains of new/1: the kind and the cells of each entry.
+terrains_option(Grid, Terrains) when is_list(Terrains) ->
+    [
+        case Entry of
+            {Terrain, Cells} -> {option_kind(Terrain, Entry), cells_option(Grid, terrains, Cells)};
+            _ -> error({bad_option, {terrains, Entry}})
+        end
+     || Entry <- Terrains
+    ];
+terrains_option(_Grid, Terrains) ->
+    error({bad_option, {terrains, Terrains}}).
+
+option_kind(Terrain, Entry) ->
+    try
+        kind(Terrain)
+    catch
+        error:_ -> error({bad_option, {terrains, Entry}})
+    end.
+
 -doc """
 Make a grid from rows of text: a string or a binary for each row, all
 of the same length. The first row is the row `J = 0`.
 
-- `#` is a blocked cell.
+- A character of the option `terrains` is a cell of that terrain.
+- `#` is a wall: a blocked cell that hides.
 - `.` and a space are an open cell with the cost 1.
 - A digit from `1` to `9` is an open cell with that cost.
 
-The options are `cell_size`, `origin` and `shape` (see `new/1`). For
-hexagons too, the character `I` of the row `J` is the cell `{I, J}`.
+The options are `cell_size`, `origin` and `shape` (see `new/1`), and
+`terrains`: a map from a character to its terrain (see "The terrains").
+For hexagons too, the character `I` of the row `J` is the cell `{I,
+J}`.
 """.
 -spec from_rows([string() | binary()], map() | [{atom(), term()}]) -> grid().
 from_rows(Rows0, Opts0) ->
     Opts = boids_boid:to_map(Opts0),
-    [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [cell_size, origin, shape])],
+    [
+        error({bad_option, {Key, Value}})
+     || Key := Value <- Opts, not lists:member(Key, [cell_size, origin, shape, terrains])
+    ],
     is_list(Rows0) andalso Rows0 =/= [] orelse error({bad_option, {rows, Rows0}}),
     Rows = [row(Row) || Row <- Rows0],
     Cols = length(hd(Rows)),
     [error({bad_option, {rows, Row}}) || Row <- Rows, length(Row) =/= Cols orelse Cols =:= 0],
-    count(make(Opts, Cols, length(Rows), <<<<(char(Char)):64/float>> || Row <- Rows, Char <- Row>>)).
+    Legend = legend(maps:get(terrains, Opts, #{})),
+    {Kinds, Changes} = number(lists:append(Rows), fun(Char) -> char(Char, Legend) end),
+    assemble(make(Opts, Cols, length(Rows)), Kinds, Changes).
 
 row(Row) when is_binary(Row) -> unicode:characters_to_list(Row);
 row(Row) when is_list(Row) -> Row;
 row(Row) -> error({bad_option, {rows, Row}}).
 
-char($#) -> ?BLOCKED;
-char($.) -> 1.0;
-char($\s) -> 1.0;
-char(Digit) when Digit >= $1, Digit =< $9 -> float(Digit - $0);
-char(Char) -> error({bad_option, {rows, [Char]}}).
+%% The option terrains of from_rows/2: the kind of each character.
+legend(Terrains) when is_map(Terrains); is_list(Terrains) ->
+    try
+        #{Char => kind(Terrain) || Char := Terrain <- boids_boid:to_map(Terrains), is_integer(Char) orelse error(badarg)}
+    catch
+        error:_ -> error({bad_option, {terrains, Terrains}})
+    end;
+legend(Terrains) ->
+    error({bad_option, {terrains, Terrains}}).
 
-make(Opts, Cols, Rows, Cells) ->
+char(Char, Legend) when is_map_key(Char, Legend) -> map_get(Char, Legend);
+char($#, _Legend) -> ?WALL;
+char($., _Legend) -> ?OPEN;
+char($\s, _Legend) -> ?OPEN;
+char(Digit, _Legend) when Digit >= $1, Digit =< $9 -> kind(#{cost => Digit - $0});
+char(Char, _Legend) -> error({bad_option, {rows, [Char]}}).
+
+%% The kinds of a list of keys, one key for each cell, for assemble/3:
+%% {Kinds, Changes}. Equal keys get one number (from 1), and Kind gives
+%% the kind of a key. The first kind is open land, with the number 0:
+%% its cells are not in Changes.
+number(Keys, Kind) ->
+    Land = ?OPEN,
+    {_, Kinds, _, Ids} = lists:foldl(
+        fun(Key, {Known, Kinds, Next, Ids}) ->
+            case Known of
+                #{Key := Id} ->
+                    {Known, Kinds, Next, [Id | Ids]};
+                _ ->
+                    case Kind(Key) of
+                        Open when Open =:= Land -> {Known#{Key => 0}, Kinds, Next, [0 | Ids]};
+                        Other -> {Known#{Key => Next}, [Other | Kinds], Next + 1, [Next | Ids]}
+                    end
+            end
+        end,
+        {#{}, [Land], 1, []},
+        Keys
+    ),
+    {list_to_tuple(lists:reverse(Kinds)), [Change || Change = {_Ix, Id} <- lists:enumerate(0, lists:reverse(Ids)), Id =/= 0]}.
+
+%% A grid with no cells yet.
+make(Opts, Cols, Rows) ->
     Side = maps:get(cell_size, Opts, 1.0),
     boids_vec:is_size(Side) andalso Side > 0 orelse error({bad_option, {cell_size, Side}}),
     {Ox, Oy} = origin_option(maps:get(origin, Opts, {0.0, 0.0})),
     Origin = {float(Ox), float(Oy)},
     case maps:get(shape, Opts, square) of
         square ->
-            #boids_grid{
-                cell_size = float(Side),
-                origin = Origin,
-                cols = Cols,
-                rows = Rows,
-                cells = Cells,
-                open = Cols * Rows
-            };
+            #boids_grid{cell_size = float(Side), origin = Origin, cols = Cols, rows = Rows};
         Shape = {hex, Orientation, Offset} when
             (Orientation =:= pointy orelse Orientation =:= flat), (Offset =:= odd orelse Offset =:= even)
         ->
@@ -267,8 +543,6 @@ make(Opts, Cols, Rows, Cells) ->
                 origin = Origin,
                 cols = Cols,
                 rows = Rows,
-                cells = Cells,
-                open = Cols * Rows,
                 shape = Shape,
                 layout = Layout,
                 period = boids_hex:period(Layout, Cols, Rows)
@@ -276,14 +550,6 @@ make(Opts, Cols, Rows, Cells) ->
         Shape ->
             error({bad_option, {shape, Shape}})
     end.
-
-%% Count the open cells.
-count(Grid = #boids_grid{cells = Cells}) ->
-    Grid#boids_grid{open = open(Cells)};
-count(Grid = #boids_hex{cells = Cells}) ->
-    Grid#boids_hex{open = open(Cells)}.
-
-open(Cells) -> length([open || <<Cost:64/float>> <= Cells, Cost > 0]).
 
 origin_option({Ox, Oy}) when is_number(Ox), is_number(Oy) -> {Ox, Oy};
 origin_option(Origin) -> error({bad_option, {origin, Origin}}).
@@ -302,8 +568,7 @@ shape(#boids_hex{shape = Shape}) -> Shape.
 
 -doc "The number of cells: `{Columns, Rows}`.".
 -spec size(grid()) -> {pos_integer(), pos_integer()}.
-size(#boids_grid{cols = Cols, rows = Rows}) -> {Cols, Rows};
-size(#boids_hex{cols = Cols, rows = Rows}) -> {Cols, Rows}.
+size(Grid) -> {?COLS(Grid), ?ROWS(Grid)}.
 
 -doc "The side of a cell. For hexagons, the width of a hexagon.".
 -spec cell_size(grid()) -> float().
@@ -339,111 +604,720 @@ center(#boids_grid{cell_size = Side, origin = {Ox, Oy}}, {I, J}) ->
 center(#boids_hex{layout = Layout}, Cell) ->
     boids_hex:center(Layout, Cell).
 
--doc "The cost of a cell: a number, or `infinity` for a blocked cell and a cell outside the grid.".
+-doc """
+The cost of a cell for a way: a number, or `infinity` for a blocked
+cell and a cell outside the grid. See the key `cost` of a terrain.
+""".
 -spec cost(grid(), cell()) -> float() | infinity.
-cost(Grid = #boids_grid{cols = Cols, cells = Cells}, Cell = {I, J}) ->
-    case inside(Grid, Cell) of
-        true ->
-            Offset = (J * Cols + I) * 8,
-            <<_:Offset/binary, Cost:64/float, _/binary>> = Cells,
-            case Cost < 0 of
-                true -> infinity;
-                false -> Cost
-            end;
-        false ->
-            infinity
-    end;
-cost(Grid = #boids_hex{cols = Cols, cells = Cells}, Cell = {I, J}) ->
-    case inside(Grid, Cell) of
-        true ->
-            Offset = (J * Cols + I) * 8,
-            <<_:Offset/binary, Cost:64/float, _/binary>> = Cells,
-            case Cost < 0 of
-                true -> infinity;
-                false -> Cost
-            end;
-        false ->
-            infinity
+cost(Grid, Cell) ->
+    case at(Grid, Cell) of
+        outside -> infinity;
+        Ix -> element(2, kind_at(?LAND(Grid), Ix))
     end.
 
 -doc """
 The costs of all the cells, row after row: a binary with a float of 64
-bits for each cell. A blocked cell has the value -1.0. A function that
-reads all the grid (`boids_field:new/2`) uses it.
+bits for each cell. A blocked cell has the value -1.0. The function
+makes the binary at each call: the grid does not keep it.
 """.
 -spec costs(grid()) -> binary().
-costs(#boids_grid{cells = Cells}) -> Cells;
-costs(#boids_hex{cells = Cells}) -> Cells.
+costs(Grid) ->
+    Land = ?LAND(Grid),
+    Costs = list_to_tuple([
+        case Kind of
+            {true, _, _, _, _, _} -> -1.0;
+            {false, Cost, _, _, _, _} -> Cost
+        end
+     || Kind <- tuple_to_list(Land#land.terrains)
+    ]),
+    <<<<(element(Index + 1, Costs)):64/float>> || Index <- indexes(Land, 0, ?COLS(Grid) * ?ROWS(Grid))>>.
 
 -doc "True for a blocked cell, and for a cell outside the grid.".
 -spec blocked(grid(), cell()) -> boolean().
-blocked(Grid, Cell) -> cost(Grid, Cell) =:= infinity.
+blocked(Grid, Cell) -> room(Grid, Cell, none) =:= 0.
 
 -doc "True when a boid with this grid can be at the position `Pos`.".
 -spec walkable(grid(), vec()) -> boolean().
-walkable(Grid, Pos) -> not blocked(Grid, cell(Grid, Pos)).
+walkable(Grid, Pos) -> room(Grid, cell(Grid, Pos), none) =/= 0.
 
 -doc """
-Change cells: each one gets the cost `Cost` (a number more than 0), or
-is blocked (`blocked`). The result is a new grid. A cell outside the
-grid, or a bad cost, gives the error `badarg`.
+The terrain of a cell: a map with all the keys of a terrain (see "The
+terrains"). A cell outside the grid is a wall.
+""".
+-spec terrain(grid(), cell()) -> terrain().
+terrain(Grid, Cell) ->
+    case at(Grid, Cell) of
+        outside -> terrain(?WALL);
+        Ix -> terrain(kind_at(?LAND(Grid), Ix))
+    end.
 
-The time is that of a copy of the binary of the cells (8 bytes for
-each cell) and of the cells that change: a door of 80 cells in a grid
-of 250 x 3,300 cells takes about 1 millisecond.
+-doc """
+The terrains of a grid, each with the number of its cells: `[{Terrain,
+Count}]`, in the order of the grid. Each terrain has a cell.
+""".
+-spec terrains(grid()) -> [{terrain(), pos_integer()}].
+terrains(Grid) ->
+    #land{terrains = Terrains, counts = Counts} = ?LAND(Grid),
+    lists:zip([terrain(Kind) || Kind <- tuple_to_list(Terrains)], tuple_to_list(Counts)).
+
+terrain({Blocked, Cost, Speed, Traction, Opacity, Data}) ->
+    #{blocked => Blocked, opacity => Opacity, speed => Speed, traction => Traction, cost => Cost, data => Data}.
+
+-doc """
+The speed and the traction of the ground at a position: `{Speed,
+Traction}`, the keys `speed` and `traction` of the terrain of its cell.
+A blocked cell and a place outside the grid give `{1.0, 1.0}`.
+
+A grid in which no terrain has a speed or a traction other than 1
+answers with no read of a cell.
+""".
+-spec ground(grid(), vec()) -> {float(), float()}.
+ground(Grid, Pos) ->
+    case ?LAND(Grid) of
+        #land{grounds = none} ->
+            {1.0, 1.0};
+        Land = #land{grounds = Grounds} ->
+            case at(Grid, cell(Grid, Pos)) of
+                outside -> {1.0, 1.0};
+                Ix -> element(index(Land, Ix) + 1, Grounds)
+            end
+    end.
+
+-doc """
+Give a terrain to cells (see "The terrains"). The result is a new
+grid. The cells get all the properties of the terrain: nothing stays
+of the terrain that they had. A cell outside the grid, or a bad
+terrain, gives the error `badarg`.
+
+The time is that of a copy of the numbers of the cells, and of the
+clearances in the 14 cells around the cells that change: see "How a
+grid keeps its cells". Cells that have the terrain already cost only
+their read, and a call that changes no cell gives the same grid.
+""".
+-spec set_terrain(grid(), [cell()], terrain() | [{atom(), term()}]) -> grid().
+set_terrain(Grid, Cells, Terrain) ->
+    Kind =
+        try
+            kind(Terrain)
+        catch
+            error:_ -> error(badarg)
+        end,
+    is_list(Cells) andalso lists:all(fun(Cell) -> inside(Grid, Cell) end, Cells) orelse error(badarg),
+    Cols = ?COLS(Grid),
+    write(Grid, Kind, lists:usort([J * Cols + I || {I, J} <- Cells])).
+
+-doc """
+Change cells: each one becomes an open cell with the cost `Cost` (a
+number more than 0), or a wall (`blocked`). The result is a new grid.
+A cell outside the grid, or a bad cost, gives the error `badarg`.
+
+This is `set_terrain/3` with the terrain `#{cost => Cost}`, or
+`#{blocked => true}`: a door that closes, and opens. For a door of
+another terrain (glass, mud), use `set_terrain/3`.
 """.
 -spec set_cost(grid(), [cell()], number() | blocked) -> grid().
-set_cost(Grid, Cells, Cost) ->
-    Good = (Cost =:= blocked orelse is_cost(Cost)) andalso is_list(Cells),
-    case Good andalso lists:all(fun(Cell) -> inside(Grid, Cell) end, Cells) of
-        true when Cost =:= blocked -> write(Grid, [{Cell, ?BLOCKED} || Cell <- Cells]);
-        true -> write(Grid, [{Cell, float(Cost)} || Cell <- Cells]);
-        false -> error(badarg)
-    end.
+set_cost(Grid, Cells, blocked) -> set_terrain(Grid, Cells, #{blocked => true});
+set_cost(Grid, Cells, Cost) -> set_terrain(Grid, Cells, #{cost => Cost}).
 
 is_cost(Cost) -> boids_vec:is_size(Cost) andalso Cost > 0.
 
-inside(#boids_grid{cols = Cols, rows = Rows}, {I, J}) when is_integer(I), is_integer(J) ->
-    I >= 0 andalso I < Cols andalso J >= 0 andalso J < Rows;
-inside(#boids_hex{cols = Cols, rows = Rows}, {I, J}) when is_integer(I), is_integer(J) ->
-    I >= 0 andalso I < Cols andalso J >= 0 andalso J < Rows;
-inside(_Grid, _Cell) ->
-    false.
+inside(Grid, Cell) -> at(Grid, Cell) =/= outside.
 
-%% Write the values of cells: one new binary, from the parts of the old
-%% binary between the cells. The last value of a cell stays. The number
-%% of the open cells changes only for the cells that change, so the time
-%% is that of a copy of the binary, and not of a read of each cell.
-write(Grid, []) ->
-    Grid;
-write(Grid = #boids_grid{cols = Cols, cells = Cells0, open = Open0}, Changes) ->
-    {Cells, Open} = write(Cols, Cells0, Open0, Changes),
-    Grid#boids_grid{cells = Cells, open = Open};
-write(Grid = #boids_hex{cols = Cols, cells = Cells0, open = Open0}, Changes) ->
-    {Cells, Open} = write(Cols, Cells0, Open0, Changes),
-    Grid#boids_hex{cells = Cells, open = Open}.
+%% The place of a cell in the binaries of a grid, or outside.
+at(Grid, {I, J}) when is_integer(I), is_integer(J), I >= 0, J >= 0 ->
+    Cols = ?COLS(Grid),
+    case I < Cols andalso J < ?ROWS(Grid) of
+        true -> J * Cols + I;
+        false -> outside
+    end;
+at(_Grid, _Cell) ->
+    outside.
 
-write(Cols, Cells, Open0, Changes) ->
-    Values = maps:from_list([{(J * Cols + I) * 8, Value} || {{I, J}, Value} <- Changes]),
-    {Parts, From, Open} =
-        lists:foldl(
-            fun(Offset, {Acc, Start, Count}) ->
-                <<Old:64/float>> = binary_part(Cells, Offset, 8),
-                New = maps:get(Offset, Values),
-                {
-                    [<<New:64/float>>, binary_part(Cells, Start, Offset - Start) | Acc],
-                    Offset + 8,
-                    Count + is_open(New) - is_open(Old)
-                }
-            end,
-            {[], 0, Open0},
-            lists:sort(maps:keys(Values))
-        ),
-    Rest = binary_part(Cells, From, byte_size(Cells) - From),
-    {iolist_to_binary(lists:reverse([Rest | Parts])), Open}.
+%% --- The terrains ----------------------------------------------------
 
-is_open(Cost) when Cost > 0 -> 1;
-is_open(_Blocked) -> 0.
+%% The kind of a terrain: {Blocked, Cost, Speed, Traction, Opacity,
+%% Data}, with floats. Two terrains with the same effect have the same
+%% kind: a blocked terrain has no cost, no speed and no traction. A bad
+%% terrain is an error.
+kind(Terrain0) ->
+    Terrain = boids_boid:to_map(Terrain0),
+    [] = maps:keys(Terrain) -- ?KEYS,
+    Blocked = maps:get(blocked, Terrain, false),
+    true = is_boolean(Blocked),
+    Speed = maps:get(speed, Terrain, 1.0),
+    Cost = maps:get(cost, Terrain, 1 / Speed),
+    Traction = maps:get(traction, Terrain, 1.0),
+    Opacity = maps:get(opacity, Terrain, opacity(Blocked)),
+    true = is_cost(Speed) andalso is_cost(Cost) andalso boids_vec:is_size(Traction),
+    true = is_number(Opacity) andalso Opacity >= 0 andalso Opacity =< 1,
+    Data = maps:get(data, Terrain, undefined),
+    case Blocked of
+        %% The sum with 0.0 makes 0.0 of the float -0.0.
+        true -> {true, infinity, 1.0, 1.0, Opacity + 0.0, Data};
+        false -> {false, float(Cost), float(Speed), Traction + 0.0, Opacity + 0.0, Data}
+    end.
+
+opacity(true) -> 1.0;
+opacity(false) -> 0.0.
+
+%% The values of a land that come from its terrains.
+derive(Land = #land{terrains = Terrains}) ->
+    Kinds = tuple_to_list(Terrains),
+    Grounds = [{Speed, Traction} || {_, _, Speed, Traction, _, _} <- Kinds],
+    Land#land{
+        depths = list_to_tuple([depth(Opacity) || {_, _, _, _, Opacity, _} <- Kinds]),
+        grounds =
+            case lists:all(fun(Ground) -> Ground =:= {1.0, 1.0} end, Grounds) of
+                true -> none;
+                false -> list_to_tuple(Grounds)
+            end
+    }.
+
+%% What one cell with an opacity removes from the sight: a line of the
+%% length L in the cell keeps exp(-Depth * L) = (1 - Opacity) ^ L.
+depth(1.0) -> stop;
+depth(+0.0) -> 0.0;
+depth(Opacity) -> -math:log(1 - Opacity).
+
+%% The number of the bits for the number of a terrain.
+width(1) -> 0;
+width(2) -> 1;
+width(Count) when Count =< 4 -> 2;
+width(Count) when Count =< 16 -> 4;
+width(Count) when Count =< 256 -> 8;
+width(Count) when Count =< 65536 -> 16;
+width(_Count) -> 32.
+
+%% The number of the terrain of the cell at the place Ix.
+index(#land{width = 0}, _Ix) ->
+    0;
+index(#land{width = 1, cells = Cells}, Ix) ->
+    (binary:at(Cells, Ix bsr 3) bsr (7 - (Ix band 7))) band 1;
+index(#land{width = 2, cells = Cells}, Ix) ->
+    (binary:at(Cells, Ix bsr 2) bsr (6 - ((Ix band 3) bsl 1))) band 3;
+index(#land{width = 4, cells = Cells}, Ix) ->
+    (binary:at(Cells, Ix bsr 1) bsr (4 - ((Ix band 1) bsl 2))) band 15;
+index(#land{width = 8, cells = Cells}, Ix) ->
+    binary:at(Cells, Ix);
+index(#land{width = Width, cells = Cells}, Ix) ->
+    Skip = Ix * Width,
+    <<_:Skip/bits, Index:Width, _/bits>> = Cells,
+    Index.
+
+%% The numbers of the terrains of Count cells from the place Start.
+indexes(#land{width = 0}, _Start, Count) ->
+    lists:duplicate(Count, 0);
+indexes(#land{width = 8, cells = Cells}, Start, Count) ->
+    binary_to_list(Cells, Start + 1, Start + Count);
+indexes(#land{width = Width, cells = Cells}, Start, Count) ->
+    Skip = Start * Width,
+    Size = Count * Width,
+    <<_:Skip/bits, Part:Size/bits, _/bits>> = Cells,
+    [Index || <<Index:Width>> <= Part].
+
+kind_at(Land = #land{terrains = Terrains}, Ix) ->
+    element(index(Land, Ix) + 1, Terrains).
+
+%% The numbers of cells as a binary, with zeros to the end of the last
+%% byte: binary:at/2 reads only a binary of bytes.
+pack(Ids, Width) ->
+    padded(<<<<Id:Width>> || Id <- Ids>>).
+
+padded(Bits) ->
+    Pad = (8 - bit_size(Bits) rem 8) rem 8,
+    <<Bits/bits, 0:Pad>>.
+
+%% Make the cells of a grid. Kinds is a tuple of kinds: the first kind
+%% is open land, for all the cells that are not in Changes. Changes has
+%% {Ix, Id} for the other cells, in the order of the places Ix: Id is
+%% the place in Kinds of the kind of the cell (from 0). Kinds that are
+%% equal become one terrain, and a kind with no cell is not a terrain.
+%% The terrains are in the order of the terms: thus two grids with the
+%% same cells are equal. The work is for the cells of Changes, not for
+%% all the cells: a large grid with few walls costs little.
+assemble(Grid, Kinds, Changes) ->
+    Cols = ?COLS(Grid),
+    Count = Cols * ?ROWS(Grid),
+    Counter = counters:new(tuple_size(Kinds), []),
+    lists:foreach(fun({_Ix, Id}) -> counters:add(Counter, Id + 1, 1) end, Changes),
+    counters:add(Counter, 1, Count - length(Changes)),
+    Totals = lists:foldl(
+        fun(Place, Acc) ->
+            case counters:get(Counter, Place) of
+                0 -> Acc;
+                Cells -> maps:update_with(element(Place, Kinds), fun(Sum) -> Sum + Cells end, Cells, Acc)
+            end
+        end,
+        #{},
+        lists:seq(1, tuple_size(Kinds))
+    ),
+    {Land, Places} = land(Totals),
+    Numbers = list_to_tuple([maps:get(Kind, Places, 0) || Kind <- tuple_to_list(Kinds)]),
+    Full = Land#land{cells = fill(Changes, Numbers, Land#land.width, Count)},
+    Flags = list_to_tuple([seeds(Kind) =/= {false, false} || Kind <- tuple_to_list(Kinds)]),
+    Runs = runs([Ix || {Ix, Id} <- Changes, element(Id + 1, Flags)], Cols),
+    setelement(#boids_grid.land, Grid, Full#land{near = clearances(Grid, Full, clear(Grid), Runs)}).
+
+%% The binary of the cells: the number of the first kind for all the
+%% cells, and the number of its kind for each cell of Changes. The
+%% cells that follow each other with the same kind make one part of
+%% the binary.
+fill(_Changes, _Numbers, 0, _Count) ->
+    <<>>;
+fill(Changes, Numbers, Width, Count) ->
+    Ground = element(1, Numbers),
+    {Parts, End} = lists:foldl(
+        fun({Ix, Length, Id}, {Acc, From}) ->
+            {[same(element(Id + 1, Numbers), Length, Width), same(Ground, Ix - From, Width) | Acc], Ix + Length}
+        end,
+        {[], 0},
+        spans(Changes)
+    ),
+    padded(list_to_bitstring(lists:reverse([same(Ground, Count - End, Width) | Parts]))).
+
+%% The cells of Changes that follow each other with the same kind:
+%% {Ix, Length, Id}.
+spans([]) -> [];
+spans([{Ix, Id} | Changes]) -> spans(Changes, Ix, 1, Id).
+
+spans([{Ix, Id} | Changes], First, Length, Id) when Ix =:= First + Length ->
+    spans(Changes, First, Length + 1, Id);
+spans(Changes, First, Length, Id) ->
+    [{First, Length, Id} | spans(Changes)].
+
+%% The bits of Length cells with the same number: the number again and
+%% again, as one integer.
+same(0, Length, Width) ->
+    <<0:(Length * Width)>>;
+same(Number, Length, Width) ->
+    Size = Length * Width,
+    <<(Number * (((1 bsl Size) - 1) div ((1 bsl Width) - 1))):Size>>.
+
+%% The cells at the places Ixs (in their order) as the runs of such
+%% cells in each row: {J, I0, I1}.
+runs([], _Cols) -> [];
+runs([Ix | Ixs], Cols) -> runs(Ixs, Cols, Ix, Ix).
+
+runs([Next | Ixs], Cols, First, Last) when Next =:= Last + 1, Next rem Cols =/= 0 ->
+    runs(Ixs, Cols, First, Next);
+runs(Ixs, Cols, First, Last) ->
+    [{First div Cols, First rem Cols, Last rem Cols} | runs(Ixs, Cols)].
+
+%% A land with no cells yet from the number of the cells of each kind,
+%% and the number of each kind in it.
+land(Totals) ->
+    Terrains = lists:sort(maps:keys(Totals)),
+    Land = derive(#land{
+        width = width(length(Terrains)),
+        cells = <<>>,
+        near = <<>>,
+        terrains = list_to_tuple(Terrains),
+        counts = list_to_tuple([map_get(Kind, Totals) || Kind <- Terrains]),
+        open = open(Totals),
+        depths = {},
+        grounds = none
+    }),
+    {Land, maps:from_list(lists:zip(Terrains, lists:seq(0, length(Terrains) - 1)))}.
+
+%% Give the kind Kind to the cells at the places Ixs (in their order,
+%% each one time).
+write(Grid, Kind, Ixs) ->
+    Land = #land{terrains = Terrains, counts = Counts, near = Near} = ?LAND(Grid),
+    Own = number_of(Kind, Terrains, 1),
+    case [{Ix, Index} || Ix <- Ixs, Index <- [index(Land, Ix)], Index =/= Own] of
+        [] ->
+            Grid;
+        Moved ->
+            %% The number of the cells that go out of each terrain.
+            Out = lists:foldl(fun({_Ix, Index}, Acc) -> Acc#{Index => maps:get(Index, Acc, 0) + 1} end, #{}, Moved),
+            Totals0 = #{
+                Old => Count - maps:get(Index, Out, 0)
+             || {Index, Old, Count} <- lists:zip3(
+                    lists:seq(0, tuple_size(Terrains) - 1), tuple_to_list(Terrains), tuple_to_list(Counts)
+                ),
+                Count > maps:get(Index, Out, 0)
+            },
+            Totals = Totals0#{Kind => maps:get(Kind, Totals0, 0) + length(Moved)},
+            Changed =
+                case maps:size(Totals) =:= tuple_size(Terrains) andalso Own =/= none of
+                    %% The grid keeps its terrains: only the cells that
+                    %% change get a new number.
+                    true ->
+                        Land#land{
+                            cells = splice(Land, [Ix || {Ix, _Index} <- Moved], Own),
+                            counts = list_to_tuple([map_get(Old, Totals) || Old <- tuple_to_list(Terrains)]),
+                            open = open(Totals)
+                        };
+                    %% A terrain comes or goes: all the cells get new
+                    %% numbers.
+                    false ->
+                        {New, Places} = land(Totals),
+                        Numbers = list_to_tuple([maps:get(Old, Places, 0) || Old <- tuple_to_list(Terrains)]),
+                        Count = ?COLS(Grid) * ?ROWS(Grid),
+                        Others = New#land{cells = renumber(Land, Numbers, New#land.width, Count)},
+                        Others#land{cells = splice(Others, [Ix || {Ix, _Index} <- Moved], map_get(Kind, Places))}
+                end,
+            %% The clearances change only around the cells that stop or
+            %% dim in another way than before.
+            Dirty = [Ix || {Ix, Index} <- Moved, seeds(element(Index + 1, Terrains)) =/= seeds(Kind)],
+            Runs = runs(Dirty, ?COLS(Grid)),
+            setelement(#boids_grid.land, Grid, Changed#land{near = clearances(Grid, Changed, Near, Runs)})
+    end.
+
+%% The number of the open cells.
+open(Totals) ->
+    lists:sum([Count || {false, _, _, _, _, _} := Count <- Totals]).
+
+%% The number of a kind in the terrains of a grid, or none.
+number_of(_Kind, Terrains, Place) when Place > tuple_size(Terrains) -> none;
+number_of(Kind, Terrains, Place) when element(Place, Terrains) =:= Kind -> Place - 1;
+number_of(Kind, Terrains, Place) -> number_of(Kind, Terrains, Place + 1).
+
+%% The binary of the cells with the number Id at the places Ixs: one
+%% new binary, from the parts of the old binary between these cells.
+splice(#land{width = Width, cells = Cells}, Ixs, Id) ->
+    New = <<Id:Width>>,
+    {Parts, End} = lists:foldl(
+        fun(Ix, {Acc, From}) ->
+            Start = Ix * Width,
+            Size = Start - From,
+            <<_:From/bits, Part:Size/bits, _/bits>> = Cells,
+            {[New, Part | Acc], Start + Width}
+        end,
+        {[], 0},
+        Ixs
+    ),
+    <<_:End/bits, Rest/bits>> = Cells,
+    list_to_bitstring(lists:reverse([Rest | Parts])).
+
+%% The cells with the new numbers Numbers of the terrains, in the width
+%% New. For the widths of a byte or less, a table gives the new bits of
+%% each byte of the old cells: a byte has 8 cells of 1 bit.
+renumber(#land{width = Width, cells = Cells}, Numbers, New, Count) when Width >= 1, Width =< 8, New >= 1, New =< 8 ->
+    Bits = (8 div Width) * New,
+    Table = list_to_tuple([
+        begin
+            <<Value:Bits>> = <<<<(renumbered(Index, Numbers)):New>> || <<Index:Width>> <= <<Byte>>>>,
+            Value
+        end
+     || Byte <- lists:seq(0, 255)
+    ]),
+    Size = Count * New,
+    <<Used:Size/bits, _/bits>> = <<<<(element(Byte + 1, Table)):Bits>> || <<Byte>> <= Cells>>,
+    padded(Used);
+renumber(Land, Numbers, New, Count) ->
+    pack([element(Index + 1, Numbers) || Index <- indexes(Land, 0, Count)], New).
+
+%% The bits of a byte that are the number of no terrain are after the
+%% last cell.
+renumbered(Index, Numbers) when Index < tuple_size(Numbers) -> element(Index + 1, Numbers);
+renumbered(_Index, _Numbers) -> 0.
+
+%% --- The clearances --------------------------------------------------
+
+%% The clearance of a cell is the number of steps from it to the
+%% nearest seed, to the limit ?FAR. For the walk, a seed is a blocked
+%% cell. For the sight, a seed is a cell with an opacity. A cell outside
+%% the grid is a seed for the two. A seed has the clearance 0. A step
+%% goes to one of the 8 cells around a square, or of the 6 cells around
+%% a hexagon. Thus, from a cell with the clearance N, each cell in N - 1
+%% steps is in the grid and is not a seed.
+
+%% True when the cells of a terrain stop the walk, and when they dim
+%% the sight.
+seeds({Blocked, _Cost, _Speed, _Traction, Opacity, _Data}) -> {Blocked, Opacity > 0}.
+
+seed(true) -> 0;
+seed(false) -> ?FAR.
+
+%% The clearances of a grid with no seed: the binary near. Only the
+%% cells outside the grid are seeds. A step changes the column by 1 or
+%% less, and the row by 1 or less, and some steps go directly to each
+%% side: the clearance is the number of columns or rows to the nearest
+%% side, for squares and for hexagons.
+clear(Grid) ->
+    Cols = ?COLS(Grid),
+    Rows = ?ROWS(Grid),
+    Sides = [min(?FAR, min(I + 1, Cols - I)) || I <- lists:seq(0, Cols - 1)],
+    Lines = #{Edge => <<<<(min(Edge, Side) * 17)>> || Side <- Sides>> || Edge <- lists:seq(1, ?FAR)},
+    iolist_to_binary([map_get(min(?FAR, min(J + 1, Rows - J)), Lines) || J <- lists:seq(0, Rows - 1)]).
+
+%% The clearances of a grid after a change of the seeds in the runs
+%% Runs ({J, I0, I1}: the cells from I0 to I1 of the row J): the binary
+%% near. Old is the binary before the change.
+%%
+%% The clearance of a cell can change only when a run is in ?FAR - 1
+%% steps from it. The runs are in groups that are 2 * ?FAR lines or more
+%% from each other: then the cells around the rectangle of a group are
+%% at ?FAR steps or more from all the runs, and keep their clearances.
+%% Thus the calculation is in a rectangle around each group, from the
+%% clearances of the cells around it, and a door costs the same in a
+%% small grid and in a large grid.
+clearances(_Grid, _Land, Old, []) ->
+    Old;
+clearances(Grid, Land, Old, Runs) ->
+    Kinds = [seeds(Kind) || Kind <- tuple_to_list(Land#land.terrains)],
+    Tables = {list_to_tuple([seed(Blocked) || {Blocked, _Dim} <- Kinds]), list_to_tuple([seed(Dim) || {_Blocked, Dim} <- Kinds])},
+    Windows = [
+        window(Grid, Group)
+     || Band <- apart(lists:keysort(1, Runs), 1, 1), Group <- apart(lists:keysort(2, Band), 2, 3)
+    ],
+    join(Old, ?COLS(Grid), lists:sort(lists:append([patches(Grid, Land, Old, Tables, Window) || Window <- Windows]))).
+
+%% The runs in groups along the rows or along the columns. The runs are
+%% in the order of their first line (the element Low of a run), and
+%% High is the element of their last line.
+apart([Run | Runs], Low, High) ->
+    apart(Runs, Low, High, element(High, Run), [Run], []).
+
+apart([], _Low, _High, _End, Group, Groups) ->
+    [Group | Groups];
+apart([Run | Runs], Low, High, End, Group, Groups) ->
+    case element(Low, Run) - End < 2 * ?FAR of
+        true -> apart(Runs, Low, High, max(End, element(High, Run)), [Run | Group], Groups);
+        false -> apart(Runs, Low, High, element(High, Run), [Run], [Group | Groups])
+    end.
+
+%% The rectangle of the cells whose clearance can change with the cells
+%% of some runs: the cells in ?FAR - 1 steps from them.
+window(Grid, Runs) ->
+    {Js, Firsts, Lasts} = lists:unzip3(Runs),
+    {
+        max(0, lists:min(Firsts) - ?FAR + 1),
+        max(0, lists:min(Js) - ?FAR + 1),
+        min(?COLS(Grid) - 1, lists:max(Lasts) + ?FAR - 1),
+        min(?ROWS(Grid) - 1, lists:max(Js) + ?FAR - 1)
+    }.
+
+%% The new bytes of the rows of a rectangle: {J, I0, Bytes} for each
+%% row. The cells of the rectangle start from 0 (a seed) or ?FAR, and
+%% the cells around it have their clearance.
+patches(Grid, Land, Old, {Walks, Sights}, Window = {I0, J0, I1, J1}) ->
+    Cols = ?COLS(Grid),
+    Rows = ?ROWS(Grid),
+    Count = I1 - I0 + 1,
+    Top = around(Old, Cols, Rows, J0 - 1, I0 - 1, Count + 2),
+    Bottom = around(Old, Cols, Rows, J1 + 1, I0 - 1, Count + 2),
+    Lines = [
+        {around(Old, Cols, Rows, J, I0 - 1, 1), indexes(Land, J * Cols + I0, Count), around(Old, Cols, Rows, J, I1 + 1, 1)}
+     || J <- lists:seq(J0, J1)
+    ],
+    Walk =
+        [[Byte bsr 4 || Byte <- Top]] ++
+            [[Left bsr 4 | [element(Index + 1, Walks) || Index <- Line]] ++ [Right bsr 4] || {[Left], Line, [Right]} <- Lines] ++
+            [[Byte bsr 4 || Byte <- Bottom]],
+    Walked = middle(chamfer(Grid, Walk, Window)),
+    Bytes =
+        case Walks =:= Sights of
+            %% In a grid of walls and open cells, the two clearances
+            %% are the same.
+            true ->
+                [binary_part(<<<<(Value * 17)>> || Value <- Line>>, 0, Count) || [_Left | Line] <- Walked];
+            false ->
+                Sight =
+                    [[Byte band 15 || Byte <- Top]] ++
+                        [
+                            [Left band 15 | [element(Index + 1, Sights) || Index <- Line]] ++ [Right band 15]
+                         || {[Left], Line, [Right]} <- Lines
+                        ] ++
+                        [[Byte band 15 || Byte <- Bottom]],
+                Seen = middle(chamfer(Grid, Sight, Window)),
+                [binary_part(list_to_binary(pairs(As, Bs)), 0, Count) || {[_ | As], [_ | Bs]} <- lists:zip(Walked, Seen)]
+        end,
+    [{J, I0, Row} || {J, Row} <- lists:zip(lists:seq(J0, J1), Bytes)].
+
+%% The rows with no row around the rectangle.
+middle(Lines) -> lists:droplast(tl(Lines)).
+
+%% The bytes of two rows of clearances: the walk and the sight.
+pairs([A | As], [B | Bs]) -> [(A bsl 4) bor B | pairs(As, Bs)];
+pairs([], []) -> [].
+
+%% The bytes of Count cells of the row J from the column I, and 0 for a
+%% cell outside the grid: the first cell and the last cell can be
+%% outside.
+around(_Old, _Cols, Rows, J, _I, Count) when J < 0; J >= Rows ->
+    lists:duplicate(Count, 0);
+around(Old, Cols, _Rows, J, I, Count) ->
+    From = max(I, 0),
+    To = min(I + Count, Cols),
+    lists:duplicate(From - I, 0) ++
+        binary_to_list(binary_part(Old, J * Cols + From, To - From)) ++
+        lists:duplicate(I + Count - To, 0).
+
+%% The binary near with new bytes at some places: Patches has {J, I,
+%% Bytes}, in their order.
+join(Old, Cols, Patches) ->
+    {Parts, End} = lists:foldl(
+        fun({J, I, Bytes}, {Acc, From}) ->
+            Start = J * Cols + I,
+            {[Bytes, binary_part(Old, From, Start - From) | Acc], Start + byte_size(Bytes)}
+        end,
+        {[], 0},
+        Patches
+    ),
+    iolist_to_binary(lists:reverse([binary_part(Old, End, byte_size(Old) - End) | Parts])).
+
+%% The clearances of the rows of a rectangle. Lines has the rows of the
+%% rectangle with one more cell on each side: a cell of the rectangle
+%% has 0 (a seed) or ?FAR, and a cell around it has its clearance, which
+%% does not change. This is a distance transform in two passes (a
+%% chamfer): the first pass goes along the rows from the first row, and
+%% gives each cell the least of its value and of 1 more than the cells
+%% before it (the cell on its left, and the cells of the row before).
+%% The second pass goes back from the last row, each row from its end.
+%% A shortest way from a seed to a cell has steps in only two
+%% directions, in each order: the steps of the first pass, then the
+%% steps of the second pass. Thus two passes give the exact numbers.
+%%
+%% In a grid of hexagons, the same direction must be a step of the same
+%% pass in all the rows. This is true for pointy hexagons along the
+%% rows, and for flat hexagons along the columns: the calculation of a
+%% flat grid is on its columns.
+chamfer(Grid, Lines, {I0, J0, _I1, _J1}) ->
+    case shape(Grid) of
+        square -> passes(Lines, square, 0);
+        {hex, pointy, Offset} -> passes(Lines, hex, shifted(J0 - 1, Offset));
+        {hex, flat, Offset} -> transpose(passes(transpose(Lines), hex, shifted(I0 - 1, Offset)))
+    end.
+
+%% 1 for a row of hexagons in offset: half a hexagon farther along the
+%% row.
+shifted(Row, odd) -> Row band 1;
+shifted(Row, even) -> (Row + 1) band 1.
+
+%% The two passes. Shift is for the first row, which is around the
+%% rectangle as the last row is.
+passes(Lines, Shape, Shift) ->
+    [Bottom | There] = lists:reverse(sweep(Lines, Shape, Shift)),
+    back(Bottom, There, Shape, (Shift + length(Lines)) band 1, [Bottom]).
+
+transpose([[] | _]) -> [];
+transpose(Lines) -> [[Head || [Head | _] <- Lines] | transpose([Tail || [_ | Tail] <- Lines])].
+
+%% The first pass.
+sweep([Top | Lines], Shape, Shift) ->
+    [Top | sweep(Top, Lines, Shape, 1 - Shift)].
+
+sweep(_Before, [Bottom], _Shape, _Shift) ->
+    [Bottom];
+sweep(Before, [[Left | Line] | Lines], Shape, Shift) ->
+    New = [Left | line(Before, Left, Line, side(Shape, Shift))],
+    [New | sweep(New, Lines, Shape, 1 - Shift)].
+
+%% The second pass: the rows from the last row, After is the row after
+%% a row, and Acc has the rows that are complete.
+back(_After, [Top], _Shape, _Shift, Acc) ->
+    [Top | Acc];
+back(After, [[Left | Line] | Lines], Shape, Shift, Acc) ->
+    New = [Left | behind(After, Line, side(Shape, Shift))],
+    back(New, Lines, Shape, 1 - Shift, [New | Acc]).
+
+%% The cells of another row that are beside a cell: all the 3 for a
+%% square. A hexagon has 2: the one before it and the one at its place
+%% (low), or the one at its place and the one after it (high) for a row
+%% in offset.
+side(square, _Shift) -> all;
+side(hex, 0) -> low;
+side(hex, 1) -> high.
+
+%% One row of the first pass. Left is the new value of the cell before,
+%% and A, B and C are the cells of the row before: before the cell, at
+%% its place, and after it. The last cell is around the rectangle.
+line(_Before, _Left, Line = [_Right], _Side) ->
+    Line;
+line([A | Before = [B, C | _]], Left, [Value | Line], Side) ->
+    New = least(Value, Left, A, B, C, Side),
+    [New | line(Before, New, Line, Side)].
+
+%% One row of the second pass, from its end: the new value of a cell
+%% is from the new value of the cell after it, and from the cells A, B
+%% and C of the row after.
+behind(_After, Line = [_Right], _Side) ->
+    Line;
+behind([A | After = [B, C | _]], [Value | Line], Side) ->
+    Rest = [Next | _] = behind(After, Line, Side),
+    [least(Value, Next, A, B, C, Side) | Rest].
+
+least(0, _Beside, _A, _B, _C, _Side) -> 0;
+least(Value, Beside, A, B, C, all) -> min(Value, 1 + min(min(Beside, A), min(B, C)));
+least(Value, Beside, A, B, _C, low) -> min(Value, 1 + min(Beside, min(A, B)));
+least(Value, Beside, _A, B, C, high) -> min(Value, 1 + min(Beside, min(B, C))).
+
+%% The clearance of the walk of a cell: 0 for a blocked cell, and for a
+%% cell outside the grid. With a box, a cell outside the grid is the
+%% cell at its place in the box: it has 1 when it is open, because the
+%% cells around it in the box are not the cells around it in the grid.
+room(Grid, Cell, Box) ->
+    case at(Grid, Cell) of
+        outside when Box =:= none -> 0;
+        outside -> min(1, room(Grid, place(Grid, Cell, Box), none));
+        Ix -> binary:at((?LAND(Grid))#land.near, Ix) bsr 4
+    end.
+
+%% What the sight meets in a cell: stop for a wall and for a cell
+%% outside the grid, the depth of one cell (a float) for another cell
+%% with an opacity, and the clearance of the sight (an integer, 1 or
+%% more) for a clear cell. With a box, a clear cell outside the grid
+%% has 1, as for room/3.
+glance(Grid, Cell, Box) ->
+    case at(Grid, Cell) of
+        outside when Box =:= none ->
+            stop;
+        outside ->
+            case glance(Grid, place(Grid, Cell, Box), none) of
+                Clear when is_integer(Clear) -> 1;
+                Other -> Other
+            end;
+        Ix ->
+            Land = ?LAND(Grid),
+            case binary:at(Land#land.near, Ix) band 15 of
+                0 -> element(index(Land, Ix) + 1, Land#land.depths);
+                Clear -> Clear
+            end
+    end.
+
+%% The distance from each point of a cell with the clearance Room in
+%% which each cell is in Room - 1 steps from that cell. A number that
+%% is not more than 0 is no distance.
+%%
+%% A square: a point at less than Room - 1 sides from a point of the
+%% cell is in such a cell. The distance is a little less, for the
+%% errors of the floats.
+%%
+%% A hexagon of the width W: a point of a hexagon is at W / sqrt(3) or
+%% less from its center, and the centers of two hexagons at N steps are
+%% at N * W * sqrt(3) / 2 or more. Thus a point at less than
+%% W * (Room * sqrt(3) / 2 - 2 / sqrt(3)) from a point of the cell is
+%% in a hexagon at less than Room steps. 2 / sqrt(3) is 1.1547.
+free(#boids_grid{cell_size = Side}, Room) -> (Room - 1 - ?GAP) * Side;
+free(#boids_hex{cell_size = Width}, Room) -> (Room * ?HALF_SQRT3 - 1.155) * Width.
+
+-doc """
+A distance around the position `Pos` in which nothing stops the walk
+(`walk`), or nothing dims the sight (`sight`): each place nearer than
+this distance is in an open cell, or in a cell with the opacity 0. The
+function reads one byte. The distance is not the largest one: it is 0.0
+beside a wall, and its limit is about 14 cells.
+
+Use it before a slower function. When `Pos` is in a walkable cell: a
+line from `Pos` that is shorter than the distance for `walk` has no
+contact (`hit/3`), and no wall is that near (`walls/3`). A line from
+`Pos` that is shorter than the distance for `sight` has the clarity 1.0
+(`clarity/3`). These functions do this check: call `clearance/3` when
+one result is for many lines, as a boid does for its neighbors.
+
+A position in a blocked cell, or outside the grid, gives 0.0, and so
+does a position in a cell with an opacity for `sight`.
+""".
+-spec clearance(grid(), vec(), walk | sight) -> float().
+clearance(Grid, Pos, walk) ->
+    max(0.0, free(Grid, room(Grid, cell(Grid, Pos), none)));
+clearance(Grid, Pos, sight) ->
+    case glance(Grid, cell(Grid, Pos), none) of
+        Clear when is_integer(Clear) -> max(0.0, free(Grid, Clear));
+        _Dim -> 0.0
+    end.
 
 -doc """
 The steps from a cell to the open cells around it, in 8 directions:
@@ -488,6 +1362,34 @@ steps(Grid = #boids_hex{layout = Layout}, Cell) ->
 span(Di, Dj) when Di =:= 0; Dj =:= 0 -> 1.0;
 span(_Di, _Dj) -> math:sqrt(2).
 
+-doc false.
+%% For a field of directions: the costs of the cells of the rectangle
+%% {I0, J0, I1, J1} of the grid, as {Least, Rows}. Least is the least
+%% cost of an open cell of the rectangle. Rows has a list for each row,
+%% with an integer for each cell: 0 for a blocked cell, and the cost
+%% divided by Least and multiplied by One for an open cell.
+-spec ways(grid(), {integer(), integer(), integer(), integer()}, pos_integer()) ->
+    {float() | infinity, [[non_neg_integer()]]}.
+ways(Grid, {I0, J0, I1, J1}, One) ->
+    Land = ?LAND(Grid),
+    Cols = ?COLS(Grid),
+    Costs = list_to_tuple([Cost || {_, Cost, _, _, _, _} <- tuple_to_list(Land#land.terrains)]),
+    Lines = [indexes(Land, J * Cols + I0, I1 - I0 + 1) || J <- lists:seq(J0, J1)],
+    %% A number is less than the atom infinity, the cost of a blocked
+    %% cell.
+    Least = lists:foldl(
+        fun(Line, Acc) -> lists:foldl(fun(Index, Min) -> min(Min, element(Index + 1, Costs)) end, Acc, Line) end,
+        infinity,
+        Lines
+    ),
+    Fixed = list_to_tuple([fixed(Cost, Least, One) || Cost <- tuple_to_list(Costs)]),
+    {Least, [[element(Index + 1, Fixed) || Index <- Line] || Line <- Lines]}.
+
+%% Most grids have one cost: that cost needs no calculation.
+fixed(infinity, _Least, _One) -> 0;
+fixed(Least, Least, One) -> One;
+fixed(Cost, Least, One) -> round(Cost / Least * One).
+
 -doc #{equiv => hit(Grid, From, To, none)}.
 -spec hit(grid(), vec(), vec()) -> none | inside | {vec(), vec()}.
 hit(Grid, From, To) ->
@@ -511,9 +1413,11 @@ normal of that edge: at 0, 60 or 120 degrees, or the opposite, for
 pointy hexagons, and at 30, 90 or 150 degrees, or the opposite, for flat
 hexagons. Where the line goes through a corner of two blocked hexagons,
 `Normal` is between their two edges. When the
-floats put `At` in a blocked cell, `At` is `From`, which is open. A line
-in one hexagon (most steps of a boid) costs one `cell/2` and a few
-operations.
+floats put `At` in a blocked cell, `At` is `From`, which is open.
+
+A line in one cell (most steps of a boid), and a line that is shorter
+than the clearance of its first cell (`clearance/3`), cost one read of
+a byte and a few operations.
 """.
 -spec hit(grid(), vec(), vec(), none | {vec(), vec()}) -> none | inside | {vec(), vec()}.
 hit(Grid, From, To, Box) ->
@@ -528,15 +1432,16 @@ trace(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, 
     Gx = (X0 - Ox) / Side,
     Gy = (Y0 - Oy) / Side,
     Cell = {floor(Gx), floor(Gy)},
-    case look(Grid, Cell, Box) of
-        true ->
+    case room(Grid, Cell, Box) of
+        0 ->
             inside;
-        false ->
-            case cell(Grid, To) of
-                %% The line stays in its cell: most steps of a boid.
-                Cell ->
+        Room ->
+            %% The line stays in its cell (most steps of a boid), or in
+            %% the open cells around it.
+            case cell(Grid, To) =:= Cell orelse reaches(From, To, free(Grid, Room)) of
+                true ->
                     none;
-                _ ->
+                false ->
                     {Sx, Tx, Ex} = axis(Gx, (X1 - X0) / Side),
                     {Sy, Ty, Ey} = axis(Gy, (Y1 - Y0) / Side),
                     walk(Grid, Box, Cell, {Sx, Sy}, {Tx, Ty}, {Ex, Ey}, {From, To})
@@ -544,16 +1449,22 @@ trace(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, 
     end;
 trace(Grid = #boids_hex{layout = Layout}, From, To, Box) ->
     Cell = boids_hex:cell(Layout, From),
-    case look(Grid, Cell, Box) of
-        true ->
+    case room(Grid, Cell, Box) of
+        0 ->
             inside;
-        false ->
-            case boids_hex:inside(Layout, Cell, To) of
-                %% The line stays in its hexagon: most steps of a boid.
+        Room ->
+            %% The line stays in its hexagon (most steps of a boid), or
+            %% in the open hexagons around it.
+            case reaches(From, To, free(Grid, Room)) orelse boids_hex:inside(Layout, Cell, To) of
                 true -> none;
                 false -> cross(Grid, Box, boids_hex:line(Layout, From, To), boids_hex:axial(Layout, Cell))
             end
     end.
+
+%% True when a line is not longer than a distance. A distance that is
+%% not more than 0 is no distance.
+reaches({X0, Y0}, {X1, Y1}, Free) ->
+    Free > 0 andalso (X1 - X0) * (X1 - X0) + (Y1 - Y0) * (Y1 - Y0) =< Free * Free.
 
 %% For one axis: the direction of the steps from cell to cell (-1, 0 or
 %% 1), the part of the line to the first edge, and the part of the line
@@ -633,22 +1544,20 @@ touch(Grid = #boids_hex{layout = Layout}, Box, Line, Hex, T, Blocked) ->
         [Cell || {_Edge, Cell} <- Blocked]
     }.
 
-%% True for a blocked cell. With a box, a cell outside the grid is the
-%% cell at its place in the box. A grid of hexagons repeats only in a
-%% box of its period: there, a cell outside the grid is the cell at its
-%% place in the grid, and in another box it is blocked.
-look(Grid, Cell, none) ->
-    blocked(Grid, Cell);
-look(Grid = #boids_grid{}, Cell, {Min, Max}) ->
-    case inside(Grid, Cell) of
-        true -> blocked(Grid, Cell);
-        false -> blocked(Grid, cell(Grid, boids_vec:wrap(center(Grid, Cell), Min, Max)))
-    end;
-look(Grid = #boids_hex{cols = Cols, rows = Rows, period = Period}, Cell = {I, J}, Box) ->
-    case inside(Grid, Cell) of
-        true -> blocked(Grid, Cell);
-        false when Period =/= none -> not repeats(Period, Box) orelse blocked(Grid, {mod(I, Cols), mod(J, Rows)});
-        false -> true
+%% True for a blocked cell.
+look(Grid, Cell, Box) ->
+    room(Grid, Cell, Box) =:= 0.
+
+%% The cell of the grid at the place of a cell outside the grid, in a
+%% box. A grid of hexagons repeats only in a box of its period: there,
+%% a cell outside the grid is the cell at its place in the grid, and in
+%% another box it stays outside the grid, where all is blocked.
+place(Grid = #boids_grid{}, Cell, {Min, Max}) ->
+    cell(Grid, boids_vec:wrap(center(Grid, Cell), Min, Max));
+place(#boids_hex{cols = Cols, rows = Rows, period = Period}, Cell = {I, J}, Box) ->
+    case Period =:= none orelse not repeats(Period, Box) of
+        true -> Cell;
+        false -> {mod(I, Cols), mod(J, Rows)}
     end.
 
 %% True when a box has the size of the period, to the precision of
@@ -657,6 +1566,193 @@ repeats({Width, Height}, {{X0, Y0}, {X1, Y1}}) ->
     abs(X1 - X0 - Width) =< 1.0e-9 * Width andalso abs(Y1 - Y0 - Height) =< 1.0e-9 * Height.
 
 mod(N, Size) -> ((N rem Size) + Size) rem Size.
+
+-doc #{equiv => clarity(Grid, From, To, none)}.
+-spec clarity(grid(), vec(), vec()) -> float().
+clarity(Grid, From, To) ->
+    clarity(Grid, From, To, none).
+
+-doc """
+The part of the sight that stays along the line from `From` to `To`:
+from 1.0 (nothing dims the line) to 0.0 (a wall is on the line). See
+"The sight through the cells".
+
+- A cell with the opacity 0 changes nothing.
+- A length `L` of the line (in cells) in a cell with the opacity `O`
+  multiplies the result by `(1 - O) ^ L`.
+- A cell with the opacity 1 (a wall), and a cell outside the grid, give
+  0.0, also when the line starts or ends in it, and when the line only
+  touches its corner. The line does not go between two walls that touch
+  at a corner.
+
+With `Box`, the sides of the box continue at the opposite sides, as
+with `wrap`.
+
+This is the sight of a boid with the option `grid`. Where no cell
+near the line has an opacity, the line goes many cells in one step
+(the clearances: see "How a grid keeps its cells"). A line that is
+shorter than `clearance(Grid, From, sight)` costs one read of a byte.
+""".
+-spec clarity(grid(), vec(), vec(), none | {vec(), vec()}) -> float().
+clarity(Grid, From, To, Box) ->
+    case depth(Grid, From, To, Box, 0.0) of
+        stop -> 0.0;
+        Depth when Depth > 0 -> math:exp(-Depth);
+        _Clear -> 1.0
+    end.
+
+%% What the cells of a line remove from the sight: stop, or the sum of
+%% the depth of each cell multiplied by the length of the line in that
+%% cell (in cells), added to Acc. From a clear cell with the clearance
+%% N, the next N - 1 cells are clear in each direction: the line starts
+%% again at the end of these cells.
+depth(Grid = #boids_grid{cell_size = Side, origin = {Ox, Oy}}, From = {X0, Y0}, To = {X1, Y1}, Box, Acc) ->
+    Gx = (X0 - Ox) / Side,
+    Gy = (Y0 - Oy) / Side,
+    Cell = {floor(Gx), floor(Gy)},
+    case glance(Grid, Cell, Box) of
+        stop ->
+            stop;
+        Seen ->
+            case cell(Grid, To) of
+                %% The line stays in a clear cell: a neighbor in the
+                %% cell of the boid.
+                Cell when is_integer(Seen) ->
+                    Acc;
+                Last ->
+                    Dx = (X1 - X0) / Side,
+                    Dy = (Y1 - Y0) / Side,
+                    Length = math:sqrt(Dx * Dx + Dy * Dy),
+                    case leap(Seen, Length, Seen - 1) of
+                        done ->
+                            Acc;
+                        {to, Part} ->
+                            depth(Grid, boids_vec:lerp(From, To, Part), To, Box, Acc);
+                        no ->
+                            {Sx, Tx, Ex} = axis(Gx, Dx),
+                            {Sy, Ty, Ey} = axis(Gy, Dy),
+                            Line = {From, To, Length, Last},
+                            see(Grid, Box, Cell, haze(Seen), 0.0, {Sx, Sy}, {Tx, Ty}, {Ex, Ey}, Line, Acc)
+                    end
+            end
+    end;
+depth(Grid = #boids_hex{layout = Layout, cell_size = Width}, From, To, Box, Acc) ->
+    Cell = boids_hex:cell(Layout, From),
+    case glance(Grid, Cell, Box) of
+        stop ->
+            stop;
+        Seen ->
+            Length = boids_vec:dist(From, To) / Width,
+            case leap(Seen, Length, Seen * ?HALF_SQRT3 - 1.155) of
+                done ->
+                    Acc;
+                {to, Part} ->
+                    depth(Grid, boids_vec:lerp(From, To, Part), To, Box, Acc);
+                no ->
+                    case boids_hex:inside(Layout, Cell, To) of
+                        true ->
+                            Acc + haze(Seen) * Length;
+                        false ->
+                            Line = boids_hex:line(Layout, From, To),
+                            End = {To, Length, boids_hex:axial(Layout, boids_hex:cell(Layout, To))},
+                            pass(Grid, Box, Line, End, boids_hex:axial(Layout, Cell), haze(Seen), 0.0, Acc)
+                    end
+            end
+    end.
+
+%% From a clear cell with the clearance Seen, a line of the length
+%% Length (in cells) can go the length Free with no look at a cell:
+%% done when the line ends before that, {to, Part} with the part of the
+%% line where it starts again, or no for a cell with a small clearance,
+%% or with an opacity.
+leap(Seen, Length, Free) when is_integer(Seen), Seen >= ?LEAP ->
+    case Length =< Free of
+        true -> done;
+        false -> {to, Free / Length}
+    end;
+leap(_Seen, _Length, _Free) ->
+    no.
+
+%% The depth of one cell: a clear cell has none.
+haze(Clear) when is_integer(Clear) -> 0.0;
+haze(Depth) -> Depth.
+
+%% The squares along a line, as walk/7. The line came into Cell at the
+%% part T0 of the line, and Depth is the depth of that cell. The line
+%% ends in the cell Last of its end: an end on an edge of a cell is in
+%% one cell only, as with cell/2, and the line does not touch the other.
+see(_Grid, _Box, Last, Depth, T0, _S, _Ts, _E, {_From, _To, Length, Last}, Acc) ->
+    Acc + Depth * (1 - T0) * Length;
+see(Grid, Box, {I, J}, Depth, T0, S = {Sx, Sy}, {Tx, Ty}, E = {Ex, Ey}, Line = {_From, _To, Length, Last}, Acc) ->
+    T = min(Tx, Ty),
+    if
+        T > 1 ->
+            %% The floats put the end of the line before the edge of
+            %% its cell.
+            last(Grid, Box, Last, Acc + Depth * (1 - T0) * Length);
+        Tx < Ty ->
+            enter(Grid, Box, {I + Sx, J}, T, S, {Tx + Ex, Ty}, E, Line, Acc + Depth * (T - T0) * Length);
+        Ty < Tx ->
+            enter(Grid, Box, {I, J + Sy}, T, S, {Tx, Ty + Ey}, E, Line, Acc + Depth * (T - T0) * Length);
+        true ->
+            %% The line goes through a corner: a wall beside the corner
+            %% stops it.
+            case glance(Grid, {I + Sx, J}, Box) =:= stop orelse glance(Grid, {I, J + Sy}, Box) =:= stop of
+                true ->
+                    stop;
+                false ->
+                    Next = {I + Sx, J + Sy},
+                    enter(Grid, Box, Next, T, S, {Tx + Ex, Ty + Ey}, E, Line, Acc + Depth * (T - T0) * Length)
+            end
+    end.
+
+%% The line has no length in the cell of its end: only a wall there
+%% changes the result.
+last(Grid, Box, Last, Acc) ->
+    case glance(Grid, Last, Box) of
+        stop -> stop;
+        _Seen -> Acc
+    end.
+
+%% The line comes into a cell at the part T of the line.
+enter(Grid, Box, Cell, T, S, Ts, E, Line = {From, To, Length, _Last}, Acc) ->
+    case glance(Grid, Cell, Box) of
+        stop ->
+            stop;
+        Seen ->
+            case leap(Seen, (1 - T) * Length, Seen - 1) of
+                done -> Acc;
+                {to, Part} -> depth(Grid, boids_vec:lerp(From, To, T + Part * (1 - T)), To, Box, Acc);
+                no -> see(Grid, Box, Cell, haze(Seen), T, S, Ts, E, Line, Acc)
+            end
+    end.
+
+%% The hexagons along a line, as cross/4. The line came into Hex at the
+%% part T0 of the line, and Depth is the depth of that hexagon. The
+%% line ends in the hexagon Last of its end, as with see/10.
+pass(_Grid, _Box, _Line, {_To, Length, Last}, Last, Depth, T0, Acc) ->
+    Acc + Depth * (1 - T0) * Length;
+pass(Grid = #boids_hex{layout = Layout}, Box, Line, End = {To, Length, Last}, Hex, Depth, T0, Acc) ->
+    case boids_hex:exits(Line, Hex) of
+        none ->
+            last(Grid, Box, boids_hex:offset(Layout, Last), Acc + Depth * (1 - T0) * Length);
+        {T, Edge, Other} ->
+            Next = boids_hex:step(Hex, Edge),
+            %% At a corner, the line touches the two hexagons across
+            %% it: a wall in one of them stops it.
+            Beside = Other =/= none andalso glance(Grid, boids_hex:offset(Layout, boids_hex:step(Hex, Other)), Box),
+            case Beside =:= stop orelse glance(Grid, boids_hex:offset(Layout, Next), Box) of
+                Stop when Stop =:= true; Stop =:= stop ->
+                    stop;
+                Seen ->
+                    Sum = Acc + Depth * (T - T0) * Length,
+                    case leap(Seen, (1 - T) * Length, Seen * ?HALF_SQRT3 - 1.155) of
+                        done -> Sum;
+                        {to, Part} -> depth(Grid, boids_hex:point(Line, T + Part * (1 - T)), To, Box, Sum);
+                        no -> pass(Grid, Box, Line, End, Next, haze(Seen), T, Sum)
+                    end
+            end
+    end.
 
 -doc #{equiv => nearest(Grid, Pos, none)}.
 -spec nearest(grid(), vec()) -> vec() | none.
@@ -676,9 +1772,13 @@ For hexagons, the search goes ring after ring of hexagons, and the
 point of a hexagon is the point of its 6 edges nearest to `Pos`.
 """.
 -spec nearest(grid(), vec(), none | {vec(), vec()}) -> vec() | none.
-nearest(#boids_grid{open = 0}, _Pos, _Box) ->
-    none;
-nearest(Grid = #boids_grid{cols = Cols, rows = Rows}, Pos, Box) ->
+nearest(Grid, Pos, Box) ->
+    case (?LAND(Grid))#land.open of
+        0 -> none;
+        _ -> near(Grid, Pos, Box)
+    end.
+
+near(Grid = #boids_grid{cols = Cols, rows = Rows}, Pos, Box) ->
     Cell = {I, J} = cell(Grid, Pos),
     case look(Grid, Cell, Box) of
         false ->
@@ -694,9 +1794,7 @@ nearest(Grid = #boids_grid{cols = Cols, rows = Rows}, Pos, Box) ->
             {Out, _} = spot(Grid, Pos, Start),
             rings(Grid, Box, Pos, Start, Out * Out, 0, max(Cols, Rows), {infinity, none})
     end;
-nearest(#boids_hex{open = 0}, _Pos, _Box) ->
-    none;
-nearest(Grid = #boids_hex{cols = Cols, rows = Rows}, Pos = {X, Y}, Box) ->
+near(Grid = #boids_hex{cols = Cols, rows = Rows}, Pos = {X, Y}, Box) ->
     case look(Grid, cell(Grid, Pos), Box) of
         false ->
             Pos;
@@ -786,16 +1884,30 @@ For hexagons, the cells beside a blocked hexagon are its 6 neighbors:
 only the neighbors across the edges that face `Pos` can be nearer, so
 the function reads these. A row of hexagons gives one point: its point
 nearest to `Pos`.
+
+When `Distance` is not more than the clearance of the cell of `Pos`
+(`clearance/3`), no wall is that near: the function reads one byte, and
+looks at no other cell.
 """.
 -spec walls(grid(), vec(), number(), none | {vec(), vec()}) -> [vec()].
-walls(Grid = #boids_grid{}, Pos = {X, Y}, Distance, Box) ->
-    Own = {Bi, Bj} = cell(Grid, Pos),
+walls(Grid, Pos, Distance, Box) ->
+    case room(Grid, cell(Grid, Pos), Box) of
+        0 ->
+            [];
+        Room ->
+            case Distance =< free(Grid, Room) of
+                true -> [];
+                false -> lists:usort(sides(Grid, Pos, Distance, Box))
+            end
+    end.
+
+sides(Grid = #boids_grid{}, Pos = {X, Y}, Distance, Box) ->
+    {Bi, Bj} = cell(Grid, Pos),
     {I0, J0} = cell(Grid, {X - Distance, Y - Distance}),
     {I1, J1} = cell(Grid, {X + Distance, Y + Distance}),
-    lists:usort([
+    [
         Point
-     || not look(Grid, Own, Box),
-        I <- lists:seq(I0, I1),
+     || I <- lists:seq(I0, I1),
         J <- lists:seq(J0, J1),
         look(Grid, {I, J}, Box),
         {Dist, Point} <- [side(Grid, Pos, {I, J})],
@@ -804,20 +1916,19 @@ walls(Grid = #boids_grid{}, Pos = {X, Y}, Distance, Box) ->
         not nearer(Grid, Box, Pos, {I + sign(Bi - I), J}, Dist),
         not nearer(Grid, Box, Pos, {I, J + sign(Bj - J)}, Dist),
         sees(Grid, Box, Pos, {I, J})
-    ]);
-walls(Grid = #boids_hex{layout = Layout}, Pos = {X, Y}, Distance, Box) ->
+    ];
+sides(Grid = #boids_hex{layout = Layout}, Pos = {X, Y}, Distance, Box) ->
     {I0, I1, J0, J1} = boids_hex:span(Layout, {X - Distance, Y - Distance}, {X + Distance, Y + Distance}),
-    lists:usort([
+    [
         Point
-     || not look(Grid, cell(Grid, Pos), Box),
-        I <- lists:seq(I0, I1),
+     || I <- lists:seq(I0, I1),
         J <- lists:seq(J0, J1),
         look(Grid, {I, J}, Box),
         {Dist, Point} <- [side(Grid, Pos, {I, J})],
         Dist =< Distance,
         not lists:any(fun(Beside) -> nearer(Grid, Box, Pos, Beside, Dist) end, boids_hex:facing(Layout, {I, J}, Pos)),
         sees(Grid, Box, Pos, {I, J})
-    ]).
+    ].
 
 %% The point of a cell that is the nearest to a position, after its
 %% distance.

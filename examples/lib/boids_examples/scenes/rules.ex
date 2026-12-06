@@ -473,7 +473,7 @@ defmodule BoidsExamples.Scenes.Rules do
             perception: 1.5,
             max_speed: 10.0,
             max_force: 30.0,
-            walkable: {:named, :demo},
+            grid: :demo,
             rules: [{:flow, 1.0, %{field: {:named, :demo}}}, {:separation, 1.0, %{radius: 1.5, groups: :same}}]
           }
         end)
@@ -495,7 +495,7 @@ defmodule BoidsExamples.Scenes.Rules do
             vel: polar(6.0, :rand.uniform() * 2 * :math.pi()),
             max_speed: 7.0,
             max_force: 60.0,
-            walkable: {:named, :demo},
+            grid: :demo,
             rules: [{:walls, 8.0, %{margin: 2.0}}, {:cruise, 2.0, %{speed: 6.0}}]
           }
         end)
@@ -1017,7 +1017,7 @@ defmodule BoidsExamples.Scenes.Rules do
           min_speed: 0.0,
           max_force: 80.0,
           perception: 0.0,
-          walkable: :all
+          grid: :none
         }
 
         {:ok, %{:boids_boid.update(boid, back) | data: :back, state: %{state | time: time, then: [], mode: :back}}}

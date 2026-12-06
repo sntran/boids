@@ -38,11 +38,12 @@ Grid = fun(Blocked) ->
     boids_grid:from_rows([[case lists:member(C, Blocked) of true -> $#; false -> $. end || C <- Row] || Row <- lists:reverse(Rows)],
                          #{cell_size => Cell, shape => {hex, pointy, odd}})
 end,
-%% The grids. land: tanks do not go into walls, rock, water or the keep.
-%% shots: a shell flies over water. costs: a way of the enemy goes through
+%% The grids. land: tanks do not go into walls, rock, water or the keep,
+%% and they see over the water (the opacity 0). shots: a shell flies over
+%% water. costs: a way of the enemy goes through
 %% a wall at a cost, about the time to break it (timber 4, stone 7).
 %% Flank(Costs): the middle costs 5 more, for the squads that go around.
-Land = Grid("ts#~K"),
+Land = boids_grid:set_terrain(Grid("ts#K"), Cells("~"), #{blocked => true, opacity => 0.0}),
 Costs = lists:foldl(fun({C, Cost}, G) -> boids_grid:set_cost(G, Cells([C]), Cost) end, Grid(""),
                     [{$t, 4}, {$s, 7}, {$#, blocked}, {$~, blocked}, {$K, blocked}]),
 Middle = [C || C = {I, J} <- Cells(".tsPE"), I >= 5, I =< 21, J >= 5, J =< 11],
@@ -148,7 +149,7 @@ end,
 Tank = fun(Id = {enemy, S, K}, Kind, Pos, Field) ->
     Role = case K of 0 -> lead; _ -> follow end,
     #{id => Id, group => enemies, pos => Pos, vel => {-1.0, 0.0}, perception => 24.0, search => 3, max_speed => Speed(Role),
-      max_force => 30, walkable => {named, land}, rules => Rules(Role, Field), decide => Enemy,
+      max_force => 30, grid => land, rules => Rules(Role, Field), decide => Enemy,
       data => #{kind => Kind, squad => S, role => Role, mode => Role, field => Field, aim => 3.14, n => 0, at => none}}
 end,
 
@@ -297,7 +298,7 @@ end,
   draw => #{land => none, shots => none, costs => rock, water => cool},
   fields => #{fort => boids_field:new(Costs, Goals), flank => boids_field:new(Flank(Costs), Goals)},
   boids => [#{id => player, kind => player, group => player, pos => Center(Start), perception => 1.0, max_speed => 11.0,
-              max_force => 400, walkable => {named, land}, rules => [{Tracks, 1.0}], decide => Driver, data => #{heading => 0.0}}],
+              max_force => 400, grid => land, rules => [{Tracks, 1.0}], decide => Driver, data => #{heading => 0.0}}],
   keys => #{a => <<"Shoot">>, up => <<"Forward">>, down => <<"Back">>},
   game => #{time => 0.0, phase => play, fort => 12, armor => 3, tanks => 3, safe => 2.0, back => never, reload => 0.0, reloads => #{},
             downs => 0, hurt => [], wave => 0, waves => Plan, queue => [], next => 0.0, number => 0, squads => #{}, hunted => {none, -9.0}},

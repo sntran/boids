@@ -334,7 +334,7 @@ defmodule BoidsSaveTest do
       # A wall with a door of two cells. The boids start at its left, and the goal is at its right.
       grid = :boids_grid.new(size: {40, 30}, blocked: for(j <- 0..29, j not in [14, 15], do: {20, j}))
       field = :boids_field.new(grid, [{35, 5}])
-      options = [bounds: {{0, 0}, {40, 30}}, defaults: %{walkable: {:named, :land}}]
+      options = [bounds: {{0, 0}, {40, 30}}, defaults: %{grid: :land}]
 
       start = fn ->
         :rand.seed(:exsss, 11)
@@ -613,6 +613,24 @@ defmodule BoidsSaveTest do
       assert {:ok, %{started: [:a]}} = :boids.import(new, %{save | facts: change.({:field, :exit}, :none)})
       assert :boids.field(new, :exit) == :error
       assert {:ok, _} = :boids.grid(new, :land)
+    end
+
+    test "a grid of an older form gives the error of its fact, and the world does not change" do
+      world = world()
+      grid = :boids_grid.from_rows(["..#", "3.."], %{})
+      :ok = :boids.set_grid(world, :land, grid)
+      {:ok, :a} = :boids.add(world, still(id: :a, pos: {0.5, 0.5}, grid: :land))
+      save = :boids.export(world)
+      # A record of a grid with a float for each cell: not the form of
+      # this version.
+      floats = for cost <- [1.0, 1.0, -1.0, 3.0, 1.0, 1.0], into: <<>>, do: <<cost::float-64>>
+      old = {:boids_grid, 1.0, {0.0, 0.0}, 3, 2, floats, 5}
+      refute :boids_grid.is_grid(old)
+      facts = for {k, v, version} <- save.facts, do: {k, if(k == {:grid, :land}, do: old, else: v), version}
+      new = world()
+      assert :boids.import(new, %{save | facts: facts}) == {:error, {:fact, {:grid, :land}}}
+      assert :boids.count(new) == 0
+      assert :boids.grid(new, :land) == :error
     end
 
     test "facts that are not facts give the error badarg in the result, and the boids start" do

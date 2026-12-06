@@ -22,7 +22,7 @@ Land = boids_grid:new(#{
     size => {40, 30},
     blocked => [{20, J} || J <- lists:seq(0, 29), J =/= 14, J =/= 15]
 }),
-{ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 30}}, defaults => #{walkable => {named, land}}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {40, 30}}, defaults => #{grid => land}}),
 ok = boids:set_grid(World, land, Land),
 %% The ways to the cell {35, 5}, at the other side of the wall. With the
 %% margin, a way keeps away from the wall where it has room.
@@ -89,7 +89,7 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
 - **A field does not limit a boid.** Another force can push a boid
   into a wall, or out of the grid. There, `boids_field:direction/2`
   goes to the nearest open cell with a way (at 3 cells or less), so the
-  boid comes back. For a hard limit, use the option `walkable` with the
+  boid comes back. For a hard limit, use the option `grid` with the
   same grid, as in the example.
 - **The option `limit` makes a field for the goals that are near.**
   With `#{limit => 40}`, a place with a cost of more than 40 to the
@@ -127,7 +127,7 @@ Map = boids_grid:from_rows([
     "............",
     "............"
 ], #{shape => {hex, pointy, odd}}),
-{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{walkable => {named, land}}}),
+{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{grid => land}}),
 ok = boids:set_grid(World, land, Map),
 ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
 {ok, _People} = boids:populate(World, 10, #{
@@ -163,7 +163,7 @@ ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
   takes about 1.3 times the time of a field of 200 x 200 squares.
 
 `examples/hexes.exs` has the scene of issue 19 with a field for each of
-12 goals: `mix run examples/hexes.exs`. 350 boids with `walkable` walk
+12 goals: `mix run examples/hexes.exs`. 350 boids with the option `grid` walk
 for 60 s, and 83 % of them come to a goal. On the grid of hexagons, no
 position is in a hexagon of water. On the squares of the workaround,
 with fields on the squares, 0.19 % of the positions are.
@@ -329,7 +329,7 @@ The decisions:
   places where the streams meet, so they need the margin most.
 - **The sides of the grid are walls.** A place outside the grid is
   blocked (`boids_grid:walkable/2`), and a boid with the option
-  `walkable` cannot go there. Thus a way keeps the same distance from a
+  `grid` cannot go there. Thus a way keeps the same distance from a
   side as from a wall.
 - **The number multiplies the cost of the grid.** A cell of a swamp near
   a wall costs more than a cell of a road near a wall.
@@ -601,8 +601,8 @@ smaller than the spread of one run tells nothing.
 | `blocked` | 2 cells | 134 (6) | 112 (7) | 130 (6) |
 | `ways` | 1 cell | 179 (3) | 178 (3) | 185 (1) |
 | `ways` | 2 cells | 187 (2) | 189 (2) | 188 (1) |
-| `walkable` | 1 cell | 79 (12) | 89 (6) | 103 (10) |
-| `walkable` | 2 cells | 146 (2) | 131 (6) | 143 (3) |
+| `grid` | 1 cell | 79 (12) | 89 (6) | 103 (10) |
+| `grid` | 2 cells | 146 (2) | 131 (6) | 143 (3) |
 | `walls` | 1 cell | 70 (10) | 87 (8) | 92 (8) |
 | `walls` | 2 cells | 136 (6) | 124 (3) | 137 (3) |
 
@@ -613,14 +613,14 @@ The shortest way between the two ends of the trip is one line, around
 one corner at each end of the bridge. With a field and no margin, the
 boids of the two directions go on that same line, and they are in the
 way of each other: on the bridge of 2 cells, the modes `blocked`,
-`walkable` and `walls` have 9 to 16 % fewer trips than with the search
+`grid` and `walls` have 9 to 16 % fewer trips than with the search
 of the script. A search of 8 directions has many ways with the same
 cost, so its boids use all the width of the bridge.
 
 The margin moves the ways away from the corners of the water. On the
 bridge of 2 cells, the trips are then the same as with the search of
 the script. On the bridge of 1 cell, the modes with a hard limit that
-lets a boid slide (`walkable`, `walls`) have 30 % more trips than with
+lets a boid slide (`grid`, `walls`) have 30 % more trips than with
 the search of the script. See "The limits".
 
 The mode `spacing` has no limit: `separation` pushes boids into the
@@ -695,7 +695,7 @@ nearest open cell is the cell that the boid came from in most cases.
   `dodge` for the boids of the other stream (see
   [Two streams in a narrow way](streams.md#two-streams-in-a-narrow-way)). The mode `streams` of the example has
   them: with 30 boids on the bridge of 1 cell, 154 (3) trips against
-  103 (10) for `walkable`, and on the bridge of 2 cells, 179 (2)
+  103 (10) for `grid`, and on the bridge of 2 cells, 179 (2)
   against 143 (3).
 - **The margin changes which way costs the least.** With `[3, 2]`, a
   cell of a way that is 1 or 2 cells wide costs 3 times the cost of a
@@ -705,7 +705,7 @@ nearest open cell is the cell that the boid came from in most cases.
 - **A field does not limit a boid.** The direction is a force as the
   other forces are. A boid that another force pushes into a wall is in
   the wall. From there, the direction leads it out, but only when an
-  open cell with a way is at 3 cells or less. Use the option `walkable`
+  open cell with a way is at 3 cells or less. Use the option `grid`
   with the same grid: it is the hard limit.
 - **A change of the grid needs a new field.** The library does not
   repair a field after a small change: `new/3` calculates all of its
@@ -735,7 +735,7 @@ nearest open cell is the cell that the boid came from in most cases.
 Many maps of games have hexagons. `boids_grid` has grids of hexagons:
 the option `shape => {hex, Orientation, Offset}` (see the documentation
 of `boids_grid`), and `boids_field` makes fields of directions on them.
-Issue 19 has two parts: the grid, with the limit `walkable` and the rule
+Issue 19 has two parts: the grid, with the option `grid` and the rule
 `walls` on it (from "The problem" to "The measurements on hexagons"),
 and the field of directions on hexagons (from "The field on
 hexagons").
@@ -831,7 +831,7 @@ water is 491 hexagons: a river of 5 rows across the map with three
 bridges of 1 to 3 hexagons, a river of 3 columns in the upper part and
 a river of 2 columns in the lower part, each with a bridge of 2 rows,
 and a lake (the hexagons at 5 cells or less from a center). 350 boids
-with `walkable` walk for 60 s, with 10 steps each second. Each boid has
+with the option `grid` walk for 60 s, with 10 steps each second. Each boid has
 the rules `wander`, `seek` to one of 12 points of the land (another
 point when it comes near, or after 15 s), `separation` and `walls`. The
 table has the part of the positions of all the boids, after each step,
@@ -844,7 +844,7 @@ that are in a hexagon of water (5 runs, 210,000 positions each):
 
 The time: a computer with 4 virtual processors (Intel Xeon, 2.3 GHz),
 Erlang/OTP 29 with the JIT, and a load of 2.0 to 3.7 (other work). The
-step is `boids:step/2` of 1,000 boids with `walkable` on the map above,
+step is `boids:step/2` of 1,000 boids with the option `grid` on the map above,
 with the rules `separation`, `alignment`, `cohesion` and `wander`, and
 then also with `walls`. The squares have the side 1, the width of a
 hexagon: a square is blocked when its center is in a hexagon of water.
@@ -854,16 +854,16 @@ a measurement of this version were one after the other.
 
 | Step of 1,000 boids | Squares, before | Squares |
 |---|---|---|
-| `walkable` | 9.94 ms | 9.28 ms |
-| `walkable` and `walls` | 9.57 ms | 9.91 ms |
+| `grid` | 9.94 ms | 9.28 ms |
+| `grid` and `walls` | 9.57 ms | 9.91 ms |
 
 The two shapes, with a world of each in the same node, and their runs
 one after the other:
 
 | Step of 1,000 boids | Squares | Hexagons |
 |---|---|---|
-| `walkable` | 9.21 ms | 9.57 ms (+4 %) |
-| `walkable` and `walls` | 9.60 ms | 10.13 ms (+6 %) |
+| `grid` | 9.21 ms | 9.57 ms (+4 %) |
+| `grid` and `walls` | 9.60 ms | 10.13 ms (+6 %) |
 
 `boids_grid:hit/4` in open cells (the least of 8 measurements, each of
 100,000 calls):
@@ -1249,7 +1249,8 @@ directions, in the spread of the measurements.
 ### The example of hexagons
 
 `examples/hexes.exs` has the scene of issue 19 with fields: 350 boids
-with `walkable` walk for 60 s (10 steps each second) on the map above.
+with the option `grid` walk for 60 s (10 steps each second) on the map
+above.
 Each boid goes to one of 12 goals on all the parts of the land, with a
 field for each goal, and to another goal when it comes to its goal (1.5
 or nearer). Its rules are `wander`, `flow`, `separation` and `walls`.

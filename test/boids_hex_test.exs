@@ -136,19 +136,11 @@ defmodule BoidsHexTest do
       end
     end
 
-    test "a grid of squares is as before: the shape square, and a record of 7 fields" do
+    test "a grid of squares has the shape square" do
       grid = :boids_grid.from_rows(["..", "#."], [])
       assert :boids_grid.shape(grid) == :square
       assert :boids_grid.new(size: {2, 2}, shape: :square) == :boids_grid.new(size: {2, 2})
-      # The form of a grid of an older commit, in a save: it is a grid,
-      # and the functions read it.
-      old =
-        {:boids_grid, 1.0, {0.0, 0.0}, 2, 2, <<1.0::float-64, 1.0::float-64, -1.0::float-64, 1.0::float-64>>,
-         3}
-
-      assert old == grid
-      assert :boids_grid.is_grid(old)
-      refute :boids_grid.walkable(old, {0.5, 1.5})
+      refute :boids_grid.walkable(grid, {0.5, 1.5})
     end
 
     test "refuse a bad shape" do
@@ -677,7 +669,7 @@ defmodule BoidsHexTest do
 
   describe "a boid on a grid of hexagons" do
     defp boid(opts),
-      do: :boids_boid.new(Map.merge(%{pos: {0, 0}, rules: [], walkable: {:named, :land}}, Map.new(opts)))
+      do: :boids_boid.new(Map.merge(%{pos: {0, 0}, rules: [], grid: :land}, Map.new(opts)))
 
     defp step(boid, grid, dt \\ 1.0, more \\ %{}),
       do: :boids_boid.step(boid, [], Map.merge(%{grids: %{land: grid}}, more), dt)
@@ -765,7 +757,7 @@ defmodule BoidsHexTest do
 
     test "populate/3 puts boids only in walkable places, and its boids stay there" do
       grid = hexes(["#####", "#...#", "#.#.#", "#...#", "#####"], {:hex, :flat, :odd}, cell_size: 2.0)
-      world = world(bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}})
+      world = world(bounds: :boids_grid.bounds(grid), defaults: %{grid: :land})
       :ok = :boids.set_grid(world, :land, grid)
       assert :boids.grid(world, :land) == {:ok, grid}
       {:ok, ids} = :boids.populate(world, 40, tick: :manual, rules: [{:wander, 1.0}, {:walls, 1.0}], seed: 1)
@@ -783,7 +775,7 @@ defmodule BoidsHexTest do
 
     test "a door that closes puts a boid in it at the nearest walkable place, at its next step" do
       grid = open(6, 6, {:hex, :pointy, :even})
-      world = world(bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual})
+      world = world(bounds: :boids_grid.bounds(grid), defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, grid)
       pos = :boids_vec.add(:boids_grid.center(grid, {2, 3}), {0.1, 0.05})
       {:ok, id} = :boids.add(world, pos: pos, rules: [])
@@ -800,7 +792,7 @@ defmodule BoidsHexTest do
       world = world(bounds: :boids_grid.bounds(grid))
       :ok = :boids.set_grid(world, :land, grid)
       c = :boids_grid.center(grid, {2, 2})
-      {:ok, space, boid} = :boids.join(world, pos: c, vel: {1.0, 0.0}, rules: [], walkable: {:named, :land})
+      {:ok, space, boid} = :boids.join(world, pos: c, vel: {1.0, 0.0}, rules: [], grid: :land)
       moved = :boids.advance(space, boid, 1.0)
       assert_vec(moved.pos, :boids_vec.add(c, {0.5 - @gap, 0.0}), 1.0e-6)
       assert_vec(moved.vel, {0.0, 0.0})
@@ -811,7 +803,7 @@ defmodule BoidsHexTest do
 
     test "a save of a world with a grid of hexagons loads again" do
       grid = hexes(["......", "..##..", "......", "......"], {:hex, :flat, :even}, cell_size: 2.0)
-      options = %{bounds: :boids_grid.bounds(grid), defaults: %{walkable: {:named, :land}, tick: :manual}}
+      options = %{bounds: :boids_grid.bounds(grid), defaults: %{grid: :land, tick: :manual}}
       world = world(options)
       :ok = :boids.set_grid(world, :land, grid)
 
@@ -966,7 +958,7 @@ defmodule BoidsHexTest do
       box = if wrap, do: bounds, else: :none
       {:ok, world} = :boids.start_world(bounds: bounds, wrap: wrap, cell_size: 2.0)
       :ok = :boids.set_grid(world, :land, grid)
-      options = [tick: :manual, seed: seed, rules: rules, max_speed: max_speed, walkable: {:named, :land}]
+      options = [tick: :manual, seed: seed, rules: rules, max_speed: max_speed, grid: :land]
 
       try do
         {:ok, _} = :boids.populate(world, 12, options)

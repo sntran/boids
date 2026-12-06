@@ -77,7 +77,7 @@ ok = boids:update(sky, Id, #{max_speed => 5}),
 - `obstacles/1`, `grid/2` and `field/2` read the tables of this node,
   with no message. Each node has all the obstacles, all the grids and
   all the fields, so there is no `obstacles(World, local)`.
-- A boid with the option `walkable` that moves to another node finds
+- A boid with the option `grid` that moves to another node finds
   the same walls there: the option goes with the boid, and the grid is
   on each node. `set_grid/3` sends the grid to each node (320 KB for
   200 x 200 cells, 6.6 MB for 250 x 3,300 cells), and a node that comes

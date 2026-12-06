@@ -11,7 +11,7 @@
 # Each boid goes to one of 12 goals on all the parts of the land, and to
 # another goal when it comes to its goal (1.5 or nearer).
 # A field of directions for each goal (boids_field) leads the boids around
-# the water. The boids have the option walkable, and the rules flow,
+# the water. The boids have the option grid, and the rules flow,
 # wander, separation and walls. 350 boids walk for 60 s, with 10 steps
 # each second.
 #
@@ -19,9 +19,10 @@
 #   hexagons - the grid of hexagons (boids_grid with the option shape), and
 #              the fields on it.
 #   squares  - the workaround of the issue: a grid of squares of 0.25 of
-#              the width of a hexagon (246 x 206), with
-#              blocked => fun(Center): a square is blocked when its center
-#              is in a hexagon of water. The fields are on the squares.
+#              the width of a hexagon (246 x 206), with a terrain for
+#              the water (blocked, with the opacity 0: it does not
+#              hide). A square is water when its center is in a hexagon
+#              of water. The fields are on the squares.
 #   both     - the two, one after the other (the default).
 #
 # The result, for each mode: the part of the positions (of all the boids,
@@ -60,14 +61,15 @@ end
 
 water = for j <- 0..(rows - 1), i <- 0..(cols - 1), water?.({i, j}), do: {i, j}
 wet = MapSet.new(water)
-hexes = :boids_grid.new(size: {cols, rows}, shape: {:hex, :pointy, :odd}, blocked: water)
+river = %{blocked: true, opacity: 0.0}
+hexes = :boids_grid.new(size: {cols, rows}, shape: {:hex, :pointy, :odd}, terrains: [{river, water}])
 bounds = {_, {width, height}} = :boids_grid.bounds(hexes)
 
 squares =
   :boids_grid.new(
     size: {ceil(width / 0.25), ceil(height / 0.25)},
     cell_size: 0.25,
-    blocked: fn center -> not :boids_grid.walkable(hexes, center) end
+    terrains: [{river, fn center -> not :boids_grid.walkable(hexes, center) end}]
   )
 
 # The goals: open hexagons on all the parts of the land.
@@ -124,7 +126,7 @@ run = fn mode ->
       max_speed: 2.0,
       max_force: 8.0,
       perception: 2.0,
-      walkable: {:named, :land},
+      grid: :land,
       rules: rules.(0)
     })
 

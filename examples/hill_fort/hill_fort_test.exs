@@ -114,6 +114,13 @@ defmodule BoidsExamples.Games.HillFortTest do
     assert :boids_grid.blocked(shots, {8, 7}) and :boids_grid.blocked(shots, {6, 2}) and
              :boids_grid.blocked(grid, {12, 5})
 
+    # The water does not hide a tank from a tank, and the rock does.
+    assert :boids_grid.terrain(grid, {12, 5}).opacity == 0.0
+    assert :boids_grid.terrain(grid, {8, 7}).opacity == 1.0
+    open? = fn cell -> :boids_grid.walkable(grid, :boids_grid.center(grid, cell)) end
+    j = Enum.find(0..(height - 1), fn j -> {12, j} in river and open?.({11, j}) and open?.({14, j}) end)
+    assert :boids_grid.clarity(grid, :boids_grid.center(grid, {11, j}), :boids_grid.center(grid, {14, j})) == 1.0
+
     # The centers of the page are the centers of the library.
     for cell <- [{0, 0}, {3, 1}, {25, 16}, {12, 7}] do
       {x, y} = HillFort.center(cell)

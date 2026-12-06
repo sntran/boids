@@ -50,11 +50,12 @@ grid = fn blocked ->
   })
 end
 
-# The grids. land: tanks do not go into walls, rock, water or the keep.
-# shots: a shell flies over water. costs: a way of the enemy goes through
+# The grids. land: tanks do not go into walls, rock, water or the keep,
+# and they see over the water (the opacity 0). shots: a shell flies over
+# water. costs: a way of the enemy goes through
 # a wall at a cost, about the time to break it (timber 4, stone 7).
 # flank.(costs): the middle costs 5 more, for the squads that go around.
-land = grid.(~c"ts#~K")
+land = :boids_grid.set_terrain(grid.(~c"ts#K"), cells.(~c"~"), %{blocked: true, opacity: 0.0})
 
 costs =
   Enum.reduce([{?t, 4}, {?s, 7}, {?#, :blocked}, {?~, :blocked}, {?K, :blocked}], grid.(~c""), fn {c, cost}, g ->
@@ -239,7 +240,7 @@ tank = fn {:enemy, s, k} = id, kind, pos, field ->
     search: 3,
     max_speed: speed.(role),
     max_force: 30,
-    walkable: {:named, :land},
+    grid: :land,
     rules: rules.(role, field),
     decide: enemy,
     data: %{kind: kind, squad: s, role: role, mode: role, field: field, aim: 3.14, n: 0, at: :none}
@@ -514,7 +515,7 @@ end
       perception: 1.0,
       max_speed: 11.0,
       max_force: 400,
-      walkable: {:named, :land},
+      grid: :land,
       rules: [{tracks, 1.0}],
       decide: driver,
       data: %{heading: 0.0}

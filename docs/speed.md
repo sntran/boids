@@ -33,6 +33,10 @@ obstacle.
   steps in a second.
 - One step of one boid takes about 20 µs of calculation. A real step
   also has the cost of a timer and of a process that starts to run.
+- A boid with a grid (the option `grid`) also looks for a wall
+  between it and each neighbor in its angle: about 0.2 µs for a neighbor
+  in its cell, and 0.5 µs for a neighbor 3 cells away (see
+  [The sight](walls.md#the-sight)).
 - A boid process holds about 3 KB between two steps, and its row in the
   tables is about 1 KB.
 - With too many boids for the processors, the boids make fewer steps in
@@ -58,6 +62,16 @@ obstacle.
   regular.
 - A grid has two dimensions: a world of three dimensions has no walls,
   and no fields of directions.
+- A wall has no height: the terrain of a cell stops or dims the sight
+  of a boid with that grid from the ground up (a wall stops all of it,
+  and water with the opacity 0 none). The sight over a low wall does
+  not change with the height of a boid or its distance to the wall, and
+  light does not go through a gap under a door (see
+  [A wall has no height](walls.md#a-wall-has-no-height)).
+- A terrain is the same for all the boids of a grid: a kind of boid
+  that moves on another ground (a boat, a bird) has another grid. The
+  speed and the traction of a terrain do not change with the direction
+  of a boid: there are no slopes.
 - A way of a field loses up to about a cell at a corner of a wall, on
   squares and on hexagons: a short way can be up to 22 % longer than the
   shortest way on hexagons, and up to 30 % on squares.

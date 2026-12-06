@@ -222,11 +222,11 @@ defmodule BoidsReadmeTest do
   # The code of docs/walls.md, "The walls of a world".
   test "the walls of a world" do
     land = :boids_grid.from_rows([~c"..........", ~c"....##....", ~c".........."], %{cell_size: 10.0})
-    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {100, 30}}, defaults: %{walkable: {:named, :land}}})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {100, 30}}, defaults: %{grid: :land}})
     on_exit(fn -> :boids.stop_world(world) end)
     :ok = :boids.set_grid(world, :land, land)
     {:ok, people} = :boids.populate(world, 20, %{rules: [{:wander, 1.0}, {:walls, 2.0}]})
-    {:ok, bird} = :boids.add(world, %{pos: {50, 15}, walkable: :all})
+    {:ok, bird} = :boids.add(world, %{pos: {50, 15}, grid: :none})
     assert {:ok, %{pos: {50, 15}}} = :boids.lookup(world, bird)
 
     in_open_cells = fn grid ->
@@ -253,6 +253,98 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  # The code of docs/walls.md, "The sight".
+  test "the sight" do
+    rows = [~c".....#....", ~c".....#....", ~c"..........", ~c".....#....", ~c".....#...."]
+    land = :boids_grid.from_rows(rows, %{cell_size: 10.0})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {100, 50}}, defaults: %{tick: :manual}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, land)
+    {:ok, :thief} = :boids.add(world, %{id: :thief, pos: {75, 45}})
+    {:ok, :cat} = :boids.add(world, %{id: :cat, pos: {75, 25}})
+    options = %{id: :guard, pos: {25, 25}, perception: 60, grid: :land}
+    {:ok, :guard} = :boids.add(world, options)
+
+    # What the guard sees: the cat through the door, and not the thief.
+    guard = :boids_boid.new(options)
+    seen = :boids_boid.perceive(guard, :boids.near(world, {25, 25}, 60), %{grids: %{land: land}})
+    assert Enum.map(seen, & &1.id) == [:cat]
+    # With no grid, it sees the two.
+    seen = :boids_boid.perceive(guard, :boids.near(world, {25, 25}, 60))
+    assert Enum.map(seen, & &1.id) == [:cat, :thief]
+  end
+
+  # The code of docs/walls.md, "The terrains": water, a rock and glass.
+  test "the terrains: water, a rock and glass" do
+    terrains = %{?~ => %{blocked: true, opacity: 0.0}, ?g => %{blocked: true, opacity: 0.5}}
+
+    land =
+      :boids_grid.from_rows([~c"....~....", ~c"....#....", ~c"....g...."], %{
+        cell_size: 10.0,
+        terrains: terrains
+      })
+
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {90, 30}}, defaults: %{tick: :manual}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, land)
+    {:ok, :deer} = :boids.add(world, %{id: :deer, pos: {75, 5}})
+    {:ok, :fox} = :boids.add(world, %{id: :fox, pos: {75, 15}})
+    options = %{id: :fisher, pos: {15, 5}, perception: 70, grid: :land}
+    {:ok, :fisher} = :boids.add(world, options)
+
+    # What the fisher sees: the deer across the water, and not the fox
+    # behind the rock.
+    fisher = :boids_boid.new(options)
+    seen = :boids_boid.perceive(fisher, :boids.near(world, {15, 5}, 70), %{grids: %{land: land}})
+    assert Enum.map(seen, & &1.id) == [:deer]
+    # The fisher cannot walk on the water: a step into it stops at the
+    # bank.
+    refute :boids_grid.walkable(land, {45, 5})
+    {at, normal} = :boids_grid.hit(land, {35, 5}, {45, 5})
+    assert normal == {1.0, 0.0}
+    assert_in_delta elem(at, 0), 40.0, 1.0e-3
+
+    # One cell of the glass keeps half of the sight.
+    clarity = :boids_grid.clarity(land, {35, 25}, {55, 25})
+    assert abs(clarity - 0.5) < 1.0e-9
+    # A boid sees through it to half of its perception: a cat at 20,
+    # and not an owl at 40.
+    {:ok, :cat} = :boids.add(world, %{id: :cat, pos: {55, 25}})
+    {:ok, :owl} = :boids.add(world, %{id: :owl, pos: {75, 25}})
+    guard = :boids_boid.new(%{id: :guard, pos: {35, 25}, perception: 70, fov: 1.0, grid: :land})
+
+    seen =
+      :boids_boid.perceive(%{guard | vel: {1.0, 0.0}}, :boids.near(world, {35, 25}, 70), %{
+        grids: %{land: land}
+      })
+
+    assert [%{id: :cat, clarity: half}] = seen
+    assert_in_delta half, 0.5, 1.0e-9
+  end
+
+  # The code of docs/walls.md, "The terrains": mud and ice.
+  test "the terrains: mud and ice" do
+    field =
+      :boids_grid.from_rows([~c"..mmm..iii.."], %{terrains: %{?m => %{speed: 0.5}, ?i => %{traction: 0.1}}})
+
+    assert :boids_grid.ground(field, {3.5, 0.5}) == {0.5, 1.0}
+    assert :boids_grid.cost(field, {3, 0}) == 2.0
+    assert :boids_grid.ground(field, {8.5, 0.5}) == {1.0, 0.1}
+
+    # A boid with a force along the row: half of its speed in the mud,
+    # and a tenth of the force on the ice.
+    seen = %{grids: %{land: field}}
+
+    boid = fn x ->
+      :boids_boid.new(%{pos: {x, 0.5}, vel: {4.0, 0.0}, max_speed: 4.0, grid: :land})
+    end
+
+    assert_vec(:boids_boid.integrate(boid.(0.5), {0.0, 0.0}, seen, 0.1).vel, {4.0, 0.0})
+    assert_vec(:boids_boid.integrate(boid.(3.5), {0.0, 0.0}, seen, 0.1).vel, {2.0, 0.0})
+    slow = :boids_boid.update(boid.(8.5), %{vel: {1.0, 0.0}})
+    assert_vec(:boids_boid.integrate(slow, {10.0, 0.0}, seen, 0.1).vel, {1.1, 0.0})
+  end
+
   # The code of docs/walls.md, "A grid of hexagons".
   test "a grid of hexagons" do
     map =
@@ -264,7 +356,7 @@ defmodule BoidsReadmeTest do
     assert :boids_grid.shape(map) == {:hex, :pointy, :odd}
 
     {:ok, world} =
-      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{walkable: {:named, :land}}})
+      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{grid: :land}})
 
     on_exit(fn -> :boids.stop_world(world) end)
     :ok = :boids.set_grid(world, :land, map)
@@ -298,7 +390,7 @@ defmodule BoidsReadmeTest do
   # The code of docs/fields.md, "The ways of a world".
   test "the ways of a world" do
     land = :boids_grid.new(%{size: {40, 30}, blocked: for(j <- 0..29, j != 14, j != 15, do: {20, j})})
-    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {40, 30}}, defaults: %{walkable: {:named, :land}}})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {40, 30}}, defaults: %{grid: :land}})
     on_exit(fn -> :boids.stop_world(world) end)
     :ok = :boids.set_grid(world, :land, land)
     :ok = :boids.set_field(world, :exit, :boids_field.new(land, [{35, 5}], %{margin: [3, 2]}))
@@ -342,7 +434,7 @@ defmodule BoidsReadmeTest do
       )
 
     {:ok, world} =
-      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{walkable: {:named, :land}}})
+      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{grid: :land}})
 
     on_exit(fn -> :boids.stop_world(world) end)
     :ok = :boids.set_grid(world, :land, map)
@@ -376,7 +468,7 @@ defmodule BoidsReadmeTest do
     # to a boid of the other stream.
     run = fn streams ->
       {:ok, world} =
-        :boids.start_world(%{bounds: {{0, 0}, {40, 6}}, wrap: true, defaults: %{walkable: {:named, :way}}})
+        :boids.start_world(%{bounds: {{0, 0}, {40, 6}}, wrap: true, defaults: %{grid: :way}})
 
       :ok = :boids.set_grid(world, :way, way)
       :rand.seed(:exsss, {1, 2, 3})

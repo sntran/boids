@@ -1,12 +1,13 @@
 # The walls of a world
 
 A grid tells where a boid can walk. This page tells how a world keeps
-its grids, how a grid limits a boid with no force, how a door opens,
-and how the cells of a grid are hexagons. The ways around the walls are
-on [The fields of directions](fields.md).
+its grids, how a grid limits a boid with no force, how a wall hides
+boids, how the terrain of a cell changes the sight and the movement of
+a boid, how a door opens, and how the cells of a grid are hexagons. The
+ways around the walls are on [The fields of directions](fields.md).
 
 The rules give forces, and the forces add: no rule can stop a boid at a
-wall. A grid tells where a boid can walk, and the option `walkable` of a
+wall. A grid tells where a boid can walk, and the option `grid` of a
 boid is a hard limit that no force can pass.
 
 ```erlang
@@ -16,10 +17,10 @@ Land = boids_grid:from_rows([
     "....##....",
     ".........."
 ], #{cell_size => 10.0}),
-{ok, World} = boids:start_world(#{bounds => {{0, 0}, {100, 30}}, defaults => #{walkable => {named, land}}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {100, 30}}, defaults => #{grid => land}}),
 ok = boids:set_grid(World, land, Land),
 {ok, _People} = boids:populate(World, 20, #{rules => [{wander, 1.0}, {walls, 2.0}]}),
-{ok, _Bird} = boids:add(World, #{pos => {50, 15}, walkable => all}),
+{ok, _Bird} = boids:add(World, #{pos => {50, 15}, grid => none}),
 %% A door opens in the wall.
 ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
 ```
@@ -28,12 +29,23 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
   world with a name, as an obstacle: `boids:set_grid/3`,
   `boids:remove_grid/2`, `boids:grid/2`. A grid comes from a list of
   blocked cells, from rows of text, or from a function that tells for
-  the center of each cell if it is blocked. A cell also has a cost, for
-  a search of ways.
-- **A boid tells which walls limit it:** `walkable => {named, Name}`, or
-  `all` (the default). The option `defaults` of the world gives it to
-  all the boids, and a boid of another kind can have another value:
-  walls for people, and not for birds. A name with no grid is no limit.
+  the center of each cell if it is blocked. A cell also has a terrain:
+  its cost for a search of ways, its opacity for the sight, and the
+  speed and the traction of its ground (see
+  [The terrains](#the-terrains)).
+- **A boid has the name of its grid:** `grid => Name`, or `none` (the
+  default). That grid is the land where the boid lives: its cells stop
+  the walk of the boid, stop or dim its sight, and change its speed.
+  The option `defaults` of the world gives the name to all the boids,
+  and a boid of another kind can have another value: walls for people,
+  and not for birds. A name with no grid is as `none`.
+- **A boid reads only the cells near it.** At each step, it reads one
+  byte for its own cell: the number of steps to the nearest wall. Only
+  when a wall is near, it reads the cells of its step, the cells in the
+  margin of the rule `walls`, and the cells on the line to a neighbor.
+  It does not look at the full grid, and it makes no plan with it. It
+  knows a far place only from a field of directions, which the world
+  calculates (see "The grid of a boid" in `boids_boid`).
 - **A boid slides along a wall.** When the movement of a step goes into
   a blocked cell, the library removes the part of the movement into the
   edge, and the same part of the velocity. A boid that goes into a wall
@@ -49,6 +61,8 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
   that comes later gets the grids, and after a split of the network the
   last change of a grid wins on all the nodes (see
   [A world on several nodes](nodes.md)).
+- **A wall hides the boids behind it** from a boid with that grid (see
+  [The sight](#the-sight)).
 - **The rule `walls`** moves a boid away from a wall before it touches
   it. With it, the movement is smooth, and the limit acts only a
   little. The force does not change with the thickness of a wall.
@@ -56,15 +70,209 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
   `boids:join/2` and `boids:advance/3`, obey the limit.
   `boids:populate/3` puts boids only in walkable places.
 - **A grid has two dimensions.** A boid with three dimensions cannot
-  have the option `walkable`.
-- A grid of 200 x 200 cells is 320 KB, in one binary that all the boids
-  share. A boid keeps the grid that it read, and reads it again only
+  have the option `grid`.
+- A grid of 200 x 200 cells with walls and open cells is 45 KB, in
+  binaries that all the boids share (see "How a grid keeps its cells"
+  in `boids_grid`). A boid keeps the grid that it read, and reads it again only
   after a change. With 1,000 boids, the limit makes a step 2 % longer.
 
 `examples/bridge.exs` measures boids that carry things across a river on
-a narrow bridge: `mix run examples/bridge.exs walkable 1`. With
+a narrow bridge: `mix run examples/bridge.exs grid 1`. With
 `separation` and no limit, 21 % of the steps of the boids end in the
-water (the mean of 10 runs). With the option `walkable`, none does.
+water (the mean of 10 runs). With the option `grid`, none does.
+
+## The sight
+
+A wall that stops a boid also stops its sight. A boid with `grid =>
+Name` does not see a boid behind a wall of that grid: the line between
+the two boids goes through no wall, or the boid does not see the
+other. A door that is open for the boid is open for its sight too.
+Water stops a boid, but not its sight, and dark glass removes a part of
+the sight (see [The terrains](#the-terrains)).
+
+```erlang
+%% Two rooms: the wall of the column 5, with a door in the cell {5, 2}.
+Land = boids_grid:from_rows([
+    ".....#....",
+    ".....#....",
+    "..........",
+    ".....#....",
+    ".....#...."
+], #{cell_size => 10.0}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {100, 50}}}),
+ok = boids:set_grid(World, land, Land),
+%% The guard does not see the thief through the wall. Through the door,
+%% it sees the cat.
+{ok, _Thief} = boids:add(World, #{id => thief, pos => {75, 45}}),
+{ok, _Cat} = boids:add(World, #{id => cat, pos => {75, 25}}),
+{ok, _Guard} = boids:add(World, #{id => guard, pos => {25, 25}, perception => 60, grid => land}).
+```
+
+- **What the boid does not see, its rules do not see.** The rules,
+  `handle_sense/2` and `handle_decide/2` get only the neighbors that the
+  boid sees. `separation`, `cohesion` and `alignment` do not act through
+  a wall, and `flee`, `seek` and `pursue` with the target `{group,
+  Group}` do not find a boid behind a wall. A target `{boid, Id}` comes
+  from the world, not from the sight: a boid finds its leader behind a
+  wall.
+- **Only the walls of the grid of the boid.** A boid with `grid =>
+  none` sees through all the walls: a bird over the town sees the
+  people in the houses. A wall of the grid of another kind does not hide a boid
+  either.
+- **Obstacles do not hide boids.** An obstacle does not stop a boid:
+  only the rule `avoid` steers around it.
+- A boid in a blocked cell (a door closed on it) looks from the nearest
+  walkable place, where it goes at the start of its movement. With
+  `wrap`, the line goes to the nearest position of the other boid, also
+  across a side of the box. `max_neighbors` counts only the boids that
+  the boid sees. The edges of hexagons hide boids as the walls of
+  squares.
+- `gen_boid`, `boids:step/2` and `boids:sense/2` (a process of
+  `boids:join/2`) obey the walls. `boids_boid:perceive/3` takes the
+  grid in its argument `Seen`, and `boids_boid:perceive/2` has no grid.
+- **The cost** is one read of a byte for the boid, and one line through
+  the grid (`boids_grid:clarity/4`) for each neighbor in the angle of
+  the boid that is not near. The grid keeps for each cell the number of
+  steps to the nearest cell that dims the sight
+  (`boids_grid:clearance/3`): a neighbor nearer than that needs no
+  line, and a line goes many cells in one step where the land is open.
+  A line costs about 0.2 µs for a neighbor in the cell of the boid,
+  0.35 µs for a neighbor up to 3 cells away, and 0.6 µs up to 10 cells
+  (the mean of 1,000 lines in a grid of rooms). In open land, a line of
+  up to 10 cells costs 0.3 µs. In a world of 1,000 boids among rooms,
+  each with the rules of a flock and about 14 neighbors, a step of all
+  the boids (`boids:step/2`) took 13.5 ms in place of 12.9 ms with no
+  sight (the median of 5 runs): about 5 % more.
+
+## The terrains
+
+A cell is not only open or blocked. Water stops the walk, but a boid
+sees across it, and less far across deep water. Dark glass removes a
+part of the sight. A bush hides a boid, but does not stop it. Mud makes
+a boid slow, and a boid does not turn easily on ice. Each cell of a
+grid has a terrain with these properties:
+
+| Key | Open land | A wall | What it does |
+|---|---|---|---|
+| `blocked` | `false` | `true` | A boid cannot be in the cell. |
+| `opacity` | 0.0 | 1.0 | The part of the sight that one cell removes. |
+| `speed` | 1.0 | | It multiplies the limits of the speed of a boid in the cell. |
+| `traction` | 1.0 | | It multiplies the force of the rules of a boid in the cell. |
+| `cost` | `1 / speed` | | The cost of the cell for a way. |
+| `data` | | | A term of yours: a name, a color. |
+
+```erlang
+%% A river (~) with a rock (#) in it, and a pane of dark glass (g).
+Land = boids_grid:from_rows([
+    "....~....",
+    "....#....",
+    "....g...."
+], #{cell_size => 10.0, terrains => #{
+    $~ => #{blocked => true, opacity => 0.0},
+    $g => #{blocked => true, opacity => 0.5}
+}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {90, 30}}}),
+ok = boids:set_grid(World, land, Land),
+%% The fisher sees the deer across the water, but not the fox behind
+%% the rock. The fisher cannot walk on the water.
+{ok, _Deer} = boids:add(World, #{id => deer, pos => {75, 5}}),
+{ok, _Fox} = boids:add(World, #{id => fox, pos => {75, 15}}),
+{ok, _Fisher} = boids:add(World, #{id => fisher, pos => {15, 5}, perception => 70, grid => land}),
+%% One cell of the glass keeps half of the sight: a boid sees through
+%% it to half of its perception.
+Clarity = boids_grid:clarity(Land, {35, 25}, {55, 25}),
+true = abs(Clarity - 0.5) < 1.0e-9.
+```
+
+- **Water** (blocked, with the opacity 0) stops the walk, and not the
+  sight. With an opacity, the water has a depth: across 1 cell of water
+  with the opacity 0.2, 80 % of the sight stays, and across 4 cells
+  41 %.
+- **Glass** (blocked, with an opacity) has a tint. A line at an angle
+  is longer in the glass, and keeps less of the sight.
+- **A bush, smoke, a curtain** (open, with an opacity): a boid walks
+  into it. It hides a boid that is far in it, and two boids in the
+  same bush see each other when they are near.
+- **The sight has a distance.** The parts of all the cells of the line
+  are multiplied: this is the clarity of the line
+  (`boids_grid:clarity/3`), from 1.0 to 0.0. A boid sees a neighbor
+  when its distance is not more than `perception * clarity`. Such a
+  neighbor has the key `clarity` in its map, for your rules and
+  callbacks.
+- **For the walk, a blocked terrain is a wall** with each opacity:
+  the option `grid`, the rule `walls`, the fields of directions
+  (`boids_field`) and the ways go around it.
+
+```erlang
+%% Mud (m) and ice (i).
+Field = boids_grid:from_rows(["..mmm..iii.."], #{terrains => #{
+    $m => #{speed => 0.5},
+    $i => #{traction => 0.1}
+}}),
+%% In the mud, a boid has half of its speed, and a way through the mud
+%% costs two times more.
+{0.5, 1.0} = boids_grid:ground(Field, {3.5, 0.5}),
+2.0 = boids_grid:cost(Field, {3, 0}),
+%% On the ice, the rules have a tenth of their force.
+{1.0, 0.1} = boids_grid:ground(Field, {8.5, 0.5}).
+```
+
+- **Mud, sand, a road** (`speed`): the limits of the speed of a boid
+  (`max_speed` and `min_speed`) are multiplied while it is in the cell.
+  The cost of the terrain is `1 / speed` when you give no cost: a field
+  of directions goes around the mud when the way around takes less
+  time.
+- **Ice** (`traction`): the force of the rules is multiplied. The boid
+  keeps its velocity, and it turns, starts and stops slowly.
+- **A change:** `boids_grid:set_terrain/3` gives a terrain to cells:
+  ice that melts, a bush that burns, a window that breaks. Give the new
+  grid to the world with `boids:set_grid/3`, as for a door.
+- **A terrain is for all the boids of the grid.** A boat and a bird
+  have another grid, or `grid => none`.
+- **A grid keeps a list of its terrains,** and for each cell only the
+  number of its terrain: 1 bit for a grid of walls and open cells. It
+  also keeps one byte for each cell: the number of steps to the nearest
+  blocked cell and to the nearest cell with an opacity. With it, the
+  limit of the walk, the rule `walls` and the sight read one byte when
+  nothing is near. A grid of 1,024 x 1,024 cells is 1,152 KB, and
+  8,192 KB with one float for each cell. See "How a grid keeps its
+  cells" in `boids_grid`.
+
+These are the usual ways of games. A map of libtcod has the flags
+`transparent` and `walkable` for each cell, and a tile of Godot has a
+layer for the physics, a layer for the ways and a layer for the light.
+The terrains of Cataclysm: Dark Days Ahead and of The Battle for
+Wesnoth have a cost of movement. The list of terrains with a small
+number for each cell is the palette of the chunks of Minecraft, where
+the number of bits for each block also grows with the number of the
+kinds of blocks in the chunk. The opacity for each length is the law of
+Beer and Lambert for light in water and in smoke. The number of steps
+to the nearest wall is a distance field, and a line that goes along it
+in large steps is the "sphere tracing" of the programs that draw
+pictures.
+
+### A wall has no height
+
+A terrain stops or dims the sight from the ground up, for all the
+boids and from all the places. A bird that flies over a wall is in a
+wall of the grid of the boid that looks, so it is behind the wall. Real
+walls are not all the same:
+
+- **A low wall.** A blocked terrain with the opacity 0 is a low wall
+  that all the boids see over, from all the places. In a real place, a
+  taller boid sees over more walls, a boid sees over a low wall from
+  near it but not from far, and a boid that hides behind a low wall is
+  out of the sight of a short boid.
+- **A gap at the floor.** A wall or a door with a gap under it stops the
+  sight of a boid, but light and shadow go through the gap: a boid in a
+  dark room sees the light of a lamp in the next room under the door.
+
+The library has none of these now. A later version can give a height to
+a terrain (one more key, as the opacity), a height to the eye of a
+boid, and a gap at the floor for light. Until then, a game can give a
+boid another sight with `handle_sense/2`: it can add a boid behind a
+low wall to the neighbors, for example with a second grid of the tall
+walls and `boids_grid:clarity/3`.
 
 ## A grid of hexagons
 
@@ -81,7 +289,7 @@ Map = boids_grid:from_rows([
     ".........."
 ], #{shape => {hex, pointy, odd}, cell_size => 10.0}),
 {hex, pointy, odd} = boids_grid:shape(Map),
-{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{walkable => {named, land}}}),
+{ok, World} = boids:start_world(#{bounds => boids_grid:bounds(Map), defaults => #{grid => land}}),
 ok = boids:set_grid(World, land, Map),
 {ok, _People} = boids:populate(World, 20, #{rules => [{wander, 1.0}, {walls, 2.0}]}),
 %% A bridge across the water.
@@ -123,9 +331,9 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Map, [{4, 1}, {4, 2}], 1)).
 
 On the map of hexagons of
 [`docs/fields.md`](fields.md#the-measurements-on-hexagons) (61 x 59
-hexagons, with water and bridges), 350 boids walk for 60 s with `walkable`. With squares of
+hexagons, with water and bridges), 350 boids walk for 60 s with `grid`. With squares of
 0.25 of the width of a hexagon and `blocked => fun(Center)`, 4.3 to 5.0 %
 of the positions are in a hexagon of water: the part of a square at the
 edge of a hexagon that is outside the hexagon. With the grid of
-hexagons, none is. A step of 1,000 boids with `walkable` takes 4 % more
+hexagons, none is. A step of 1,000 boids with the option `grid` takes 4 % more
 time on hexagons than on squares of the same size.

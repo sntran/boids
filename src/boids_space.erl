@@ -117,7 +117,10 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     group := term(),
     data := term(),
     offset := vec(),
-    dist := float()
+    dist := float(),
+    %% Only from boids_boid:perceive/3, for a neighbor that the boid
+    %% sees through cells with an opacity: less than 1.
+    clarity => float()
 }.
 -type obstacle() :: #{id := term(), pos := vec(), radius := number()}.
 -type env() :: #{

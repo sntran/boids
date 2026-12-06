@@ -83,7 +83,7 @@ Turn = fun(#{keys := Keys, dt := Dt}, Boid = #{pos := Pos, state := #{dir := Dir
                Boid#{state := #{dir => New, want => Want}, data := #{kind => mouse, dir => New, angle => Angle}}
        end,
 Mouse = #{kind => mouse, id => mouse, group => mouse, pos => Center(Nest), perception => 1.0, max_speed => 13.0,
-          max_force => 600, walkable => {named, hedges}, rules => [{Legs, 1.0}],
+          max_force => 600, grid => hedges, rules => [{Legs, 1.0}],
           state => #{dir => undefined, want => undefined}, decide => Turn},
 
 %% The cats. The mode of a cat gives its rules and its speed.
@@ -149,7 +149,7 @@ Cat = fun(K, Mode) ->
               {R, Speed} = Rules(Mode, K),
               #{kind => K, id => {cat, K}, group => cats, pos => Center(map_get(K, Dens)),
                 perception => case K of warden -> 42.0; _ -> 24.0 end, max_speed => Speed, max_force => 80,
-                walkable => {named, hedges}, rules => R, data => #{kind => K, cat => K, mode => Mode}, decide => Hunt}
+                grid => hedges, rules => R, data => #{kind => K, cat => K, mode => Mode}, decide => Hunt}
       end,
 
 %% The steps of the game, at each tick.

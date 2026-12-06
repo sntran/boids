@@ -496,13 +496,11 @@ least(Values, Ix, Step, Count, Least) ->
 rectangle(Grid, Window = {I0, J0, I1, J1}, Margin) ->
     {GridCols, GridRows} = boids_grid:size(Grid),
     M = length(Margin),
-    Large = {E0, F0, E1, F1} = {max(0, I0 - M), max(0, J0 - M), min(GridCols - 1, I1 + M), min(GridRows - 1, J1 + M)},
-    Cells = boids_grid:costs(Grid),
+    Large = {E0, _F0, E1, _F1} = {max(0, I0 - M), max(0, J0 - M), min(GridCols - 1, I1 + M), min(GridRows - 1, J1 + M)},
     Width = E1 - E0 + 1,
-    Parts = [binary_part(Cells, (J * GridCols + E0) * 8, Width * 8) || J <- lists:seq(F0, F1)],
-    Least = lists:min([Cost || Part <- Parts, <<Cost:64/float>> <= Part, Cost > 0]),
+    {Least, Lines} = boids_grid:ways(Grid, Large, ?ONE),
     Border = lists:duplicate(Width + 2, 0),
-    Rows = [[0 | [fixed(Cost, Least) || <<Cost:64/float>> <= Part]] ++ [0] || Part <- Parts],
+    Rows = [[0 | Line] ++ [0] || Line <- Lines],
     Costs = margin(list_to_tuple(lists:append([Border | Rows] ++ [Border])), Margin, Width + 2),
     {{I0, J0}, {I1 - I0 + 1, J1 - J0 + 1}, inner(Costs, Large, Window), Least}.
 
@@ -543,17 +541,11 @@ field(Goals, {I0, J0}, {Cols, Rows}, Costs, Least, Stop, Reach) ->
 %% the test of the sides. The index of the cell {I, J} is
 %% (J + 1) * (Cols + 2) + I + 2.
 costs(Grid, Cols) ->
-    Cells = boids_grid:costs(Grid),
-    Least = lists:min([Cost || <<Cost:64/float>> <= Cells, Cost > 0]),
+    {_, GridRows} = boids_grid:size(Grid),
+    {Least, Lines} = boids_grid:ways(Grid, {0, 0, Cols - 1, GridRows - 1}, ?ONE),
     Border = lists:duplicate(Cols + 2, 0),
-    Size = Cols * 8,
-    Rows = [[0 | [fixed(Cost, Least) || <<Cost:64/float>> <= Row]] ++ [0] || <<Row:Size/binary>> <= Cells],
+    Rows = [[0 | Line] ++ [0] || Line <- Lines],
     {list_to_tuple(lists:append([Border | Rows] ++ [Border])), Least}.
-
-%% Most grids have one cost: that cost needs no calculation.
-fixed(Least, Least) -> ?ONE;
-fixed(Cost, Least) when Cost > 0 -> round(Cost / Least * ?ONE);
-fixed(_Blocked, _Least) -> 0.
 
 %% The costs with the option margin: the cost of an open cell near a
 %% wall is multiplied by the number of its distance. The walls are the
@@ -875,7 +867,7 @@ In an open cell with a way:
   stays in the middle of a narrow way. A move in the direction, to that
   center, does not go into a blocked cell.
 
-A field does not stop a boid at a wall: only the option `walkable` of a
+A field does not stop a boid at a wall: only the option `grid` of a
 boid does that. A boid with no such limit that other forces push into a
 blocked cell, or out of the grid, gets the direction out of it, so it
 comes back to the way.

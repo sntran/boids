@@ -6,10 +6,12 @@ Each boid of a world is a process with this behavior. At each
 step, the boid does three things:
 
 1. **Sense.** It finds the neighbors that it sees, and the obstacles.
+   The walls of its grid hide the boids behind them: see the option
+   `grid` of `boids_boid`.
 2. **Decide.** It calculates the force of its rules.
 3. **Act.** It moves, and it writes its new position to the world.
    It does not go into a place where it cannot walk: see the option
-   `walkable` of `boids_boid`.
+   `grid` of `boids_boid`.
 
 The library does these three things. Your module tells what the boid is,
 and it can add to each of them with a callback:
@@ -685,8 +687,10 @@ exported(Module, Function, Arity) -> erlang:function_exported(Module, Function, 
 plan(State0 = #{space := Space, boid := Boid0 = #{id := Id, pos := Pos}, mod := Module, tools := Tools}, Dt0) ->
     Env = #{time_scale := Scale} = boids_space:env(Space, Pos, boids_boid:reach(Boid0)),
     Dt = Dt0 * Scale,
-    {Neighbors, State1} = look(State0),
-    {#{grids := Grids, fields := Fields}, State} = named(State1),
+    %% The grids before the neighbors: the walls of its grid hide boids
+    %% from the boid.
+    {#{grids := Grids, fields := Fields}, State1} = named(State0),
+    {Neighbors, State} = look(State1, Env#{grids => Grids}),
     Seen0 = maps:merge(Env, Tools#{neighbors => Neighbors, dt => Dt, grids => Grids, fields => Fields}),
     maybe
         {ok, Seen, Boid1 = #{id := Id}} ?= sense(Module, Seen0, Boid0),
@@ -774,22 +778,23 @@ settle({away, Home}, State = #{roams := true, space := Space = #{name := Name}, 
 settle(_Place, State) ->
     {ok, State}.
 
-%% The neighbors that the boid sees. At one step of `search`, the boid
-%% searches the grid. At the other steps, it reads the rows of the boids
-%% that it found.
-look(State = #{space := Space, boid := Boid, search := 1}) ->
+%% The neighbors that the boid sees, with the walls of its grid in
+%% Sight. At one step of `search`, the boid searches the grid of the
+%% space. At the other steps, it reads the rows of the boids that it
+%% found, also the boids behind a wall: they can come into its sight.
+look(State = #{space := Space, boid := Boid, search := 1}, Sight) ->
     #{pos := Pos, perception := Perception} = Boid,
-    {boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception)), State};
-look(State = #{space := Space, boid := Boid, search := Search, steps := Steps, known := Known}) ->
+    {boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception), Sight), State};
+look(State = #{space := Space, boid := Boid, search := Search, steps := Steps, known := Known}, Sight) ->
     #{pos := Pos, perception := Perception} = Boid,
     case Steps of
         0 ->
             Near = boids_space:near(Space, Pos, Perception),
             Ids = [Id || #{id := Id} <- Near],
-            {boids_boid:perceive(Boid, Near), State#{steps := 1 rem Search, known := Ids}};
+            {boids_boid:perceive(Boid, Near, Sight), State#{steps := 1 rem Search, known := Ids}};
         _ ->
             Near = boids_space:seen(Space, Pos, Perception, Known),
-            {boids_boid:perceive(Boid, Near), State#{steps := (Steps + 1) rem Search}}
+            {boids_boid:perceive(Boid, Near, Sight), State#{steps := (Steps + 1) rem Search}}
     end.
 
 %% The result of a callback of the module, as a result of gen_server.

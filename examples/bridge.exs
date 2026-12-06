@@ -16,12 +16,14 @@
 #              water goes back to its last position (a hard limit).
 #   ways     - as "blocked", but separation sees only the boids that go
 #              in the same direction (the group changes at each end).
-#   walkable - flow and separation, with the option walkable: the land is
+#   grid     - flow and separation, with the option grid: the land is
 #              a grid of the world (boids:set_grid/3), and the water is
-#              its blocked cells. A boid slides along the water.
-#   walls    - as "walkable", with the rule walls: a boid moves away from
+#              a terrain of the grid: blocked, with the opacity 0, thus
+#              it does not hide the boids on the other bank. A boid
+#              slides along the water.
+#   walls    - as "grid", with the rule walls: a boid moves away from
 #              the water before it touches it.
-#   streams  - as "walkable", with the two rules for two streams in a
+#   streams  - as "grid", with the two rules for two streams in a
 #              narrow way: separation does not see a boid that comes from
 #              the front (oncoming => false), and dodge moves each boid to
 #              a side of a boid of the other stream that comes to it.
@@ -45,7 +47,8 @@ water? = fn i, j -> j in 14..20 and not (i >= bridge and i < bridge + width) end
 
 # The land as a grid: the library asks one time for each cell if it is
 # water.
-land = :boids_grid.new(size: {cols, rows}, blocked: fn {x, y} -> water?.(floor(x), floor(y)) end)
+water = %{blocked: true, opacity: 0.0}
+land = :boids_grid.new(size: {cols, rows}, terrains: [{water, fn {x, y} -> water?.(floor(x), floor(y)) end}])
 
 :persistent_term.put(:bridge, %{mode: mode, water?: water?, ends: %{food: food, nest: nest}})
 
@@ -63,7 +66,7 @@ defmodule Carrier do
        max_speed: 4.0,
        max_force: 24.0,
        perception: 2.0,
-       walkable: if(mode in ["walkable", "walls", "streams", "pass"], do: {:named, :land}, else: :all),
+       grid: if(mode in ["grid", "walls", "streams", "pass"], do: :land, else: :none),
        group: :food,
        rules: rules(:food),
        data: %{trips: 0},
