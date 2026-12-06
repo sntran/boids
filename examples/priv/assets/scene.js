@@ -1116,6 +1116,8 @@
           note("No scene");
           if (options.onError) { options.onError(message.error); }
         }
+        // The other messages of the server: the cells of a notebook.
+        if (options.onMessage) { options.onMessage(message); }
       };
       ws.onclose = function (event) {
         if (ws !== socket) { return; }
@@ -1192,6 +1194,14 @@
         keysOn = !!on;
         thumbs.hidden = !keysOn || field === false;
         if (!keysOn) { Object.keys(down).forEach(function (id) { setKey(id, false); }); }
+      },
+      // No world: the field is empty, until the next start (a notebook
+      // after its button Reset).
+      clear: function () {
+        run = null;
+        last = null;
+        canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+        note("No world");
       },
       // A new label for the key of an action.
       label: function (id, text) { if (buttons[id]) { buttons[id].textContent = text; } },

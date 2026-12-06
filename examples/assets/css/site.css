@@ -42,6 +42,26 @@
    classes. No page uses them as classes. */
 @source not inline("absolute blur filter fixed grow hidden inline resize ring shadow table transform visible");
 
+/* The font of the code with colors: FIFO Code, of mkfifo.com (from IBM
+   Plex Mono, under the SIL Open Font License). Each glyph has a copy in
+   each color, and the rules of the font give the color of each word, in
+   a block of code and in a cell of a notebook, also while you type. Each
+   language is a stylistic set: ss01 Elixir, ss02 Erlang, ss08 the shell.
+   The font has two palettes, light and dark. A browser with no color
+   fonts shows the glyphs in the color of the text. */
+@font-face {
+  font-family: "FIFO Code";
+  font-weight: 400;
+  font-display: swap;
+  src: url("https://mkfifo.com/fonts?file=fifo-code-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "FIFO Code";
+  font-weight: 600;
+  font-display: swap;
+  src: url("https://mkfifo.com/fonts?file=fifo-code-latin-600-normal.woff2") format("woff2");
+}
+
 /* A phone in portrait, as in scene.js. */
 @custom-variant phone (@media (max-width: 700px) and (orientation: portrait));
 
@@ -93,6 +113,7 @@
     --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
     --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
     --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --font-code: "FIFO Code", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   }
 
   /* The scale of the text, of the spacing, the radius and the weights of
@@ -383,6 +404,15 @@
     width: 100%; min-height: 420px; padding: 12px 14px; resize: vertical; color: var(--color-ink);
     font-size: --step(-1); line-height: 1.5; font-family: var(--font-data); tab-size: 2; font-variant-ligatures: none;
   }
+  /* The code with colors (the font FIFO Code): a block of code of the
+     Markdown, and a cell of a notebook and its value. */
+  :is(code, textarea, pre):is(.elixir, .erlang, .sh) { font-family: var(--font-code); font-palette: light; }
+  :is(code, textarea, pre).elixir { font-feature-settings: "ss01"; }
+  :is(code, textarea, pre).erlang { font-feature-settings: "ss02"; }
+  :is(code, textarea, pre).sh { font-feature-settings: "ss08"; }
+  @media (prefers-color-scheme: dark) {
+    :is(code, textarea, pre):is(.elixir, .erlang, .sh) { font-palette: dark; }
+  }
 }
 
 /* --- 5. The components, and the other styles ---------------------------- */
@@ -490,6 +520,31 @@
   /* A key on the field shows what is below it. */
   .field.phone:not(.bar) .thumbs button:not(.down, .main) {
     background: --transparent(var(--color-panel), 30%); border-color: --transparent(var(--color-ink), 45%);
+  }
+
+  /* A notebook (BoidsExamples.Notebook): the text and the cells, and the
+     world beside them, which stays in view. On a small screen, the world
+     is above the text, and stays at the top of the screen. */
+  .notebook { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 0.9fr); align-items: start; gap: 22px 32px; }
+  .notebook .view { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .cell { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
+  .cell textarea { min-height: 0; resize: none; overflow: hidden; }
+  .cell-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .cell-note { color: var(--color-muted); font-size: --step(-1); }
+  .cell .output { margin: 0; max-height: 18em; overflow: auto; white-space: pre-wrap; }
+  .cell .output.failed { color: var(--color-warm); font-family: var(--font-data); }
+  /* Where the cells do not run, the page has no world: only the link to
+     GitHub Pages. */
+  .notebook.off .view :is(.field, .strip) { display: none; }
+  @media (max-width: 900px) {
+    /* On a small screen, the world stays small: the help text of the
+       world goes (the text of the page tells the same), but not the link
+       of a page where the cells do not run. */
+    .notebook { grid-template-columns: minmax(0, 1fr); }
+    .notebook .view { order: -1; top: 0; z-index: 2; padding: 8px 0; gap: 6px; background: var(--color-panel); }
+    .notebook .view .field { max-height: 28vh; }
+    .notebook .view canvas { width: auto; max-width: 100%; max-height: 28vh; margin: 0 auto; }
+    .notebook:not(.off) .view-note { display: none; }
   }
 
   /* Two columns that become one on a phone (the playground, Flock Lab). */

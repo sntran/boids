@@ -48,6 +48,13 @@ defmodule BoidsExamples.Fork.Allow do
     `Float`, `MapSet`, `Range`, a part of `String`, `Access.get`,
     `Kernel.inspect/1`, `String.Chars.to_string/1`, and the exceptions
     of `raise`.
+
+  A cell of a notebook (`BoidsExamples.Notebook`) has the same list, and
+  two more functions, only in a notebook: `boids:start_world/1` starts
+  the world of the notebook (one world: a second call replaces it), and
+  `Mix.install/1,2` with the library `boids` does nothing, because the
+  page has the library already. The world of a notebook is the process
+  of the world (as `boids:start_world/1` gives it) or its space.
   """
 
   alias BoidsExamples.Fork
@@ -228,6 +235,7 @@ defmodule BoidsExamples.Fork.Allow do
              {:field, 2},
              {:obstacles, 1},
              {:which_rules, 2},
+             {:boid, 2},
              {:set_field, 3},
              {:remove_field, 2},
              {:set_grid, 3},
@@ -249,7 +257,7 @@ defmodule BoidsExamples.Fork.Allow do
 
   # The modules that the code can name as a value, and not call:
   # `raise` of Elixir names Exception.
-  @names [Exception]
+  @names [Exception, Mix]
 
   # The structs that the code can write: a range (a..b in Elixir).
   @structs [Range]
@@ -323,6 +331,8 @@ defmodule BoidsExamples.Fork.Allow do
   end
 
   defp rule(:boids, function, arity) when is_map_key(@world, {function, arity}), do: {:check, :world}
+  defp rule(:boids, :start_world, 1), do: {:check, :start_world}
+  defp rule(Mix, :install, arity) when arity in [1, 2], do: {:check, :install}
 
   defp rule(:elixir_erl_pass, :no_parens_remote, 2), do: {:check, :field}
 
@@ -401,8 +411,15 @@ defmodule BoidsExamples.Fork.Allow do
 
   defp check_args(:world, :boids, function, [world | rest] = args) do
     case Process.get(key()) do
-      %{world: ^world} = session ->
+      %{world: ^world} = session when world != nil ->
         world_args(session, function, rest)
+
+      %{server: ^world} = session when world != nil ->
+        world_args(session, function, rest)
+
+      %{notebook: _, world: nil} ->
+        {:refused,
+         "boids:#{function}/#{length(args)} needs the world, and the notebook has no world yet: run the cell with boids:start_world/1 first."}
 
       nil ->
         {:refused,
@@ -410,6 +427,37 @@ defmodule BoidsExamples.Fork.Allow do
 
       _session ->
         {:refused, "boids:#{function}/#{length(args)} gets only the world of this fork."}
+    end
+  end
+
+  # The world of a notebook: the process of the notebook starts it
+  # (BoidsExamples.Notebook), and the session of the cell becomes the
+  # session of that world.
+  defp check_args(:start_world, :boids, :start_world, _args) do
+    case Process.get(key()) do
+      %{notebook: notebook} ->
+        {:instead,
+         fn options ->
+           case Fork.Eval.request({:start_world, options}) do
+             {:ok, server, session} ->
+               Process.put(key(), Map.put(session, :notebook, notebook))
+               {:ok, server}
+
+             {:error, text} ->
+               :erlang.error({:fork_refused, text})
+           end
+         end}
+
+      _session ->
+        {:refused, "boids:start_world/1 is not allowed in a fork: the box of the spec makes the world of the fork."}
+    end
+  end
+
+  # Mix.install in a notebook: the page has the library boids already.
+  defp check_args(:install, Mix, :install, args) do
+    case Process.get(key()) do
+      %{notebook: _} -> {:instead, if(length(args) == 1, do: &install/1, else: &install/2)}
+      _session -> {:refused, "Mix.install is only for a notebook."}
     end
   end
 
@@ -526,8 +574,7 @@ defmodule BoidsExamples.Fork.Allow do
   # small grid, and a limit of the names of the fields, the grids, the
   # obstacles and the labels of the relations. Their data is out of the
   # memory of the processes of the fork, so a limit keeps it small.
-  defp world_args(session, :add, _rest),
-    do: {:instead, fn world, options when world == session.world -> Fork.Boid.add(session, options) end}
+  defp world_args(session, :add, _rest), do: {:instead, fn _world, options -> Fork.Boid.add(session, options) end}
 
   defp world_args(session, :set_grid, [name, grid]) do
     if :boids_grid.is_grid(grid) and small_grid?(grid),
@@ -554,6 +601,15 @@ defmodule BoidsExamples.Fork.Allow do
       MapSet.size(names) >= @most_names[kind] -> {:refused, "A fork has #{@most_names[kind]} #{kind} at most (names)."}
       true -> :ets.insert(table, {{:names, kind}, MapSet.put(names, name)}) && :ok
     end
+  end
+
+  # Mix.install/1,2 in a notebook: the list must have the library boids.
+  defp install(deps), do: install(deps, [])
+
+  defp install(deps, _options) do
+    if is_list(deps) and Enum.any?(deps, &(&1 == :boids or (is_tuple(&1) and elem(&1, 0) == :boids))),
+      do: :ok,
+      else: :erlang.error({:fork_refused, "This page has the library boids only: Mix.install([{:boids, \"~> 0.1\"}])."})
   end
 
   # --- The call, with the line of the code ------------------------------

@@ -10,8 +10,8 @@ name: Pages
 #
 # The build is from the root: the workflow checks out all the repository,
 # and builds the app of examples/, which takes the README and the pages of
-# docs/ when it compiles. So a change of the README or of docs/ deploys
-# the site too.
+# docs/, and the notebooks of examples/notebooks/, when it compiles. So
+# a change of the README, of docs/ or of a notebook deploys the site too.
 #
 # Pages must be on one time: Settings, Pages, Source "GitHub Actions".
 # The GITHUB_TOKEN cannot do this step.
@@ -24,6 +24,7 @@ on:
       - "!LICENSE"
       - "README.md"
       - "docs/**"
+      - "examples/notebooks/**"
   workflow_dispatch:
 
 permissions:

@@ -21,6 +21,10 @@ defmodule BoidsExamples.Markdown do
     site of GitHub Pages).
   - A table is in `<div class="wide">`, which scrolls on a small screen.
   - The first paragraph has the class `lead`.
+  - With `cells: true` (a notebook, `BoidsExamples.Notebook`), a block
+    of code in Elixir or in Erlang at the top of the page is a cell: a
+    `<div class="cell">` with the code in a `<textarea>`, a button Run,
+    and a place for the value. The page gets the list of the cells.
   - With `flock: true` (the home page), each part of the text gets its
     kind for the scene of the words (`data-flock`, see `words.js`): a
     heading is a `title`, a paragraph is `prose`, and an item of a list
@@ -42,9 +46,16 @@ defmodule BoidsExamples.Markdown do
 
   @typedoc """
   A page: its title (the text of its first heading), its summary (the
-  text of its first paragraph), its HTML, and the ids of its headings.
+  text of its first paragraph), its HTML, the ids of its headings, and
+  its cells (with `cells: true`: the language and the code of each cell).
   """
-  @type page :: %{title: String.t(), summary: String.t(), html: String.t(), ids: [String.t()]}
+  @type page :: %{
+          title: String.t(),
+          summary: String.t(),
+          html: String.t(),
+          ids: [String.t()],
+          cells: [%{language: String.t(), code: String.t()}]
+        }
 
   @doc """
   The page of a Markdown file. The options:
@@ -54,7 +65,9 @@ defmodule BoidsExamples.Markdown do
   - `root`: the directory of the repository (a link to a directory goes
     to its tree on GitHub);
   - `flock`: `true` gives the kind of each part of the text (the home
-    page).
+    page);
+  - `cells`: `true` makes each block of Elixir or Erlang code at the top
+    of the page a cell (a notebook).
   """
   @spec render(String.t(), keyword()) :: page()
   def render(markdown, options) do
@@ -70,6 +83,7 @@ defmodule BoidsExamples.Markdown do
       path: path,
       root: Keyword.get(options, :root, "."),
       flock: Keyword.get(options, :flock, false),
+      cells: if(Keyword.get(options, :cells, false), do: [], else: nil),
       inside: false,
       ids: %{},
       order: []
@@ -81,7 +95,8 @@ defmodule BoidsExamples.Markdown do
       title: find(ast, "h1"),
       summary: find(ast, "p"),
       html: IO.iodata_to_binary(html),
-      ids: Enum.reverse(state.order)
+      ids: Enum.reverse(state.order),
+      cells: Enum.reverse(state.cells || [])
     }
   end
 
@@ -145,6 +160,29 @@ defmodule BoidsExamples.Markdown do
 
   defp node(text, state) when is_binary(text), do: {escape(text), state}
   defp node({:comment, _attrs, _lines, _meta}, state), do: {"", state}
+
+  # A cell of a notebook: a block of Elixir or Erlang code at the top of
+  # the page.
+  defp node(
+         {"pre", _attrs, [{"code", [{"class", language}], [code], _}], _meta},
+         %{cells: cells, inside: false} = state
+       )
+       when is_list(cells) and language in ["elixir", "erlang"] do
+    n = length(cells)
+    name = String.capitalize(language)
+    rows = length(String.split(code, "\n"))
+
+    html = [
+      ~s(<div class="cell" data-cell="#{n}" data-language="#{language}">),
+      ~s(<textarea class="code #{language}" rows="#{rows}" spellcheck="false" autocapitalize="off" aria-label="Cell #{n + 1}, in #{name}">),
+      escape(code),
+      ~s(</textarea><div class="cell-bar"><button class="main" type="button" data-run>Run</button>),
+      ~s(<span class="cell-note" role="status"></span></div>),
+      ~s(<pre class="output #{language}" hidden></pre></div>)
+    ]
+
+    {html, %{state | cells: [%{language: language, code: code} | cells]}}
+  end
 
   defp node({tag, attrs, children, _meta}, state) do
     attrs = for {name, value} <- attrs, name != "style", do: {name, value}

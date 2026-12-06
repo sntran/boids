@@ -26,6 +26,7 @@ defmodule BoidsExamples.Application do
            {"/examples/:game", BoidsExamples.Showcase, []},
            # The scripts of the fork of a game (BoidsExamples.Fork), as JSON.
            {"/examples/:game/fork", BoidsExamples.Showcase, :fork},
+           {"/notebooks/:notebook", BoidsExamples.Notebook, []},
            # The addresses of the versions of the site before.
            {"/showcases", BoidsExamples.Showcase, {:moved, "/examples"}},
            {"/showcases/:game", BoidsExamples.Showcase, {:moved, "/examples/:game"}},

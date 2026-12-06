@@ -148,7 +148,12 @@ defmodule BoidsExamples.Fork do
     end)
   end
 
-  defp world(spec) do
+  @doc """
+  Start the world of a spec that `spec/1` checked: the scene of a fork,
+  or of a notebook (`BoidsExamples.Notebook`). The session has the space
+  of the world (`world`) and its process (`server`).
+  """
+  def world(spec) do
     {width, height} = spec.box
 
     {:ok, world} =
@@ -160,7 +165,7 @@ defmodule BoidsExamples.Fork do
 
     space = :boids.space(world)
     {warden, table} = Warden.start(space)
-    session = %{world: space, table: table, warden: warden, budgets: budgets()}
+    session = %{world: space, server: world, table: table, warden: warden, budgets: budgets()}
     names = %{grids: Map.keys(spec.grids), fields: Map.keys(spec.fields), obstacles: [], labels: []}
     for {kind, list} <- names, do: :ets.insert(table, {{:names, kind}, MapSet.new(list)})
 

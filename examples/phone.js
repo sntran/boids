@@ -8,10 +8,11 @@
 // and DIRECTORY gets a picture of each page (phone/ next to this file by
 // default). The pages are the home page (the README), the list of the
 // documentation and each page in it, the list of the examples, the
-// playground, and each game in the list. The check fails when:
+// playground, each game in the list, and each notebook in the list. The
+// check fails when:
 //
 // - a page has an error, or a sideways scroll;
-// - a page of the documentation has no title;
+// - a page of the documentation, or a notebook, has no title;
 // - a field does not get the moments of its scene;
 // - a field, its bar of readings, its keys or the tools of its page are
 //   not on the screen at one time;
@@ -276,7 +277,8 @@ async function check(browser, route, name) {
   try {
     const response = await page.goto(base + route, { waitUntil: "domcontentloaded", timeout: 30000 });
     if (!response || response.status() !== 200) { loaded = false; fails.push(`status ${response && response.status()}`); }
-    if (loaded && await page.evaluate(() => !!document.querySelector(".field canvas"))) {
+    // A notebook has no world before its cells run.
+    if (loaded && !route.startsWith("/notebooks/") && await page.evaluate(() => !!document.querySelector(".field canvas"))) {
       try {
         await page.waitForFunction(() => (document.getElementById("source") || {}).textContent === "Live", null, { timeout: 30000 });
       } catch (e) {
@@ -289,7 +291,17 @@ async function check(browser, route, name) {
     fails.push(String(error.message || error).split("\n")[0]);
   }
 
-  if (loaded && await page.evaluate(() => !!document.querySelector(".field canvas"))) {
+  if (loaded && route.startsWith("/notebooks/")) {
+    // A notebook: a page of text, with its world at the top of the screen.
+    // Its cells do not run here (BOIDS_FORKS is not code), so its field
+    // stays empty.
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) { fails.push("sideways scroll"); }
+    note = await page.evaluate(() => (document.querySelector(".doc h1") || {}).textContent || "");
+    if (!note) { fails.push("no title"); }
+    const view = await page.evaluate(() => document.querySelector(".notebook .view").getBoundingClientRect().height / window.innerHeight);
+    if (view > 0.5) { fails.push(`the world takes ${Math.round(view * 100)} % of the screen`); }
+    await page.screenshot({ path: path.join(out, `${name}.png`) });
+  } else if (loaded && await page.evaluate(() => !!document.querySelector(".field canvas"))) {
     await page.evaluate(() => document.querySelector(".field").scrollIntoView({ block: "start" }));
     await wait(2000);
     const f = await page.evaluate(facts);
@@ -344,11 +356,13 @@ async function check(browser, route, name) {
   // The playground, and the link of a card to the fork of a game in the
   // playground, are not games.
   const games = (await links("/examples", "/examples/")).filter((route) => !route.startsWith("/examples/playground"));
+  const notebooks = await links("/examples", "/notebooks/");
 
   const routes = [["/", "home"], ["/docs", "docs"]]
     .concat(docs.map((route) => [route, "docs-" + route.replace("/docs/", "")]))
     .concat([["/examples", "examples"], ["/examples/playground", "playground"]])
-    .concat(games.map((route) => [route, route.replace("/examples/", "")]));
+    .concat(games.map((route) => [route, route.replace("/examples/", "")]))
+    .concat(notebooks.map((route) => [route, "notebook-" + route.replace("/notebooks/", "")]));
   const results = [];
   let next = 0;
   await Promise.all(Array.from({ length: together }, async () => {

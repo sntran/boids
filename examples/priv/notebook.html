@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><!-- title --> · boids</title>
+<meta name="description" content="<!-- summary -->">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<!-- A notebook: a file of examples/notebooks/, as HTML when the app
+     compiles (BoidsExamples.Notebook). Each block of code is a cell that
+     runs in the VM, and the cells change one world, which the field
+     shows. -->
+<div class="page">
+  <nav>
+    <a class="name" href="/">boids</a>
+    <a href="/docs">Docs</a>
+    <a href="/examples">Examples</a>
+    <a href="/examples/playground">Playground</a>
+    <a href="https://github.com/sntran/boids">GitHub</a>
+  </nav>
+
+  <div class="notebook" id="notebook" data-notebook="<!-- data -->" data-on="<!-- on -->">
+    <article class="doc">
+<!-- notebook -->
+    </article>
+    <div class="view">
+      <div class="field">
+        <canvas id="field" width="1600" height="900" role="img" aria-label="The world of the notebook"></canvas>
+        <span class="source" id="source">Connecting</span>
+      </div>
+      <div class="strip">
+        <div class="readings" id="readings"></div>
+        <div class="controls">
+          <button id="all" type="button">Run all</button>
+          <button id="reset" type="button">Reset</button>
+          <button id="pause" type="button" aria-pressed="false">Pause</button>
+        </div>
+      </div>
+      <p class="text-md" id="message" hidden></p>
+      <p class="text-md text-muted view-note" id="note">Run the cells from the top. Change a cell, and run it again: the world changes while it moves.</p>
+      <div class="flex flex-col items-start gap-1 text-md text-warm" id="stops" role="status"></div>
+      <div class="keys" id="keys">
+        <p>Click the field, then use the arrows (or W, A, S and D), Space for A and K for B.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <!-- source -->
+  </footer>
+</div>
+<script src="/assets/scene.js"></script>
+<script src="/assets/shapes.js"></script>
+<script>
+  var el = function (id) { return document.getElementById(id); };
+  var data = JSON.parse(el("notebook").getAttribute("data-notebook"));
+  var on = el("notebook").getAttribute("data-on") === "true";
+  var cells = Array.prototype.slice.call(document.querySelectorAll(".cell"));
+  var ran = [];        // the cells that ran in this session, by their number
+  var queue = [];      // the numbers of the cells to run, in order
+  var busy = null;     // the number of the cell that runs
+  var marks = [];      // the marks of the game
+
+  function say(id, text) { el(id).textContent = text || ""; el(id).hidden = !text; }
+
+  // A cell is as high as its code.
+  function fit(area) { area.style.height = "auto"; area.style.height = area.scrollHeight + 2 + "px"; }
+
+  function show(n, ok, text) {
+    var output = cells[n].querySelector(".output");
+    output.textContent = text;
+    output.hidden = text === "";
+    output.classList.toggle("failed", !ok);
+  }
+
+  function state(n, text) { cells[n].querySelector(".cell-note").textContent = text || ""; }
+
+  // Run a cell: first the cells above it that did not run yet.
+  function run(n) {
+    if (!on) { return; }
+    for (var k = 0; k < n; k++) { if (!ran[k] && queue.indexOf(k) < 0) { queue.push(k); } }
+    if (queue.indexOf(n) < 0) { queue.push(n); }
+    next();
+  }
+
+  function next() {
+    if (busy !== null || queue.length === 0) { return; }
+    var n = queue.shift();
+    var message = { cell: { notebook: data.slug, index: n, code: cells[n].querySelector("textarea").value } };
+    if (!scene.send(message)) {
+      queue = [];
+      show(n, false, "There is no connection to the server. Load the page again.");
+      return;
+    }
+    busy = n;
+    state(n, "Running");
+  }
+
+  function done(reply) {
+    var n = reply.index;
+    busy = null;
+    if (reply.ok) {
+      ran[n] = true;
+      state(n, "Done");
+      show(n, true, reply.value);
+      next();
+    } else {
+      // A cell with an error has no variables: the server forgets them.
+      ran[n] = false;
+      queue = [];
+      state(n, "Error");
+      show(n, false, reply.errors.map(function (e) { return (e.line ? "Line " + e.line + ": " : "") + e.text; }).join("\n"));
+    }
+  }
+
+  var options = {
+    name: "notebook", turn: false, message: el("message"),
+    // The keys only for a notebook with "keys": true in its header.
+    keys: data.keys ? { into: el("keys"), pad: true, actions: [{key: "a", label: "A", codes: ["Space", "KeyJ"]}, {key: "b", label: "B", codes: ["KeyK"]}] } : null,
+    canvas: el("field"), readings: el("readings"), source: el("source"), shapes: Boids.shapes,
+    beneath: function (ctx, scale, height, c) {
+      marks.forEach(function (m) {
+        ctx.fillStyle = c[m[2]] || c.ink;
+        ctx.beginPath();
+        ctx.arc(m[0] * scale, (height - m[1]) * scale, (m[3] || 1) * scale * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    },
+    onStart: function () { marks = []; if (data.keys) { scene.showKeys(true); } },
+    onMore: function (x) {
+      marks = x.marks || [];
+      say("message", x.message);
+      var stops = el("stops");
+      stops.textContent = "";
+      (x.error ? [x.error] : []).concat(x.stops || []).forEach(function (text) {
+        var line = document.createElement("span");
+        line.textContent = text;
+        stops.appendChild(line);
+      });
+    },
+    onMessage: function (message) {
+      if (message.cell) { done(message.cell); }
+      if (message.reset) { scene.clear(); }
+    },
+    onClose: function () {
+      // The world and the variables of the cells are gone with the socket.
+      ran = [];
+      if (busy !== null) { show(busy, false, "The connection to the server closed. Run the cell again."); state(busy, ""); busy = null; }
+      queue = [];
+    }
+  };
+  var scene = Boids.scene(options);
+  scene.clear();
+  el("keys").hidden = !data.keys;
+
+  cells.forEach(function (cell, n) {
+    var area = cell.querySelector("textarea");
+    fit(area);
+    area.addEventListener("input", function () { fit(area); ran = ran.slice(0, n); });
+    area.addEventListener("keydown", function (event) {
+      // Shift and Enter, or Control (Command) and Enter, run the cell.
+      if (event.key === "Enter" && (event.shiftKey || event.ctrlKey || event.metaKey)) { event.preventDefault(); run(n); }
+      // Tab puts two spaces.
+      if (event.key === "Tab" && !event.shiftKey) {
+        event.preventDefault();
+        var at = area.selectionStart;
+        area.value = area.value.slice(0, at) + "  " + area.value.slice(area.selectionEnd);
+        area.selectionStart = area.selectionEnd = at + 2;
+      }
+    });
+    var button = cell.querySelector("[data-run]");
+    button.addEventListener("click", function () { run(n); });
+    if (!on) { button.disabled = true; }
+  });
+
+  el("all").addEventListener("click", function () { run(cells.length - 1); });
+  el("reset").addEventListener("click", function () {
+    ran = [];
+    queue = [];
+    cells.forEach(function (cell, n) { show(n, true, ""); state(n, ""); });
+    scene.send({reset: true});
+  });
+  Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
+
+  if (!on) {
+    el("notebook").classList.add("off");
+    el("all").disabled = true;
+    el("reset").disabled = true;
+    el("note").textContent = "";
+    el("note").appendChild(document.createTextNode("The cells run only where the VM is your own. "));
+    var a = document.createElement("a");
+    a.href = data.away;
+    a.textContent = "Open this notebook on GitHub Pages.";
+    el("note").appendChild(a);
+  }
+</script>
+</body>
+</html>

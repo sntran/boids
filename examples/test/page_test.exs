@@ -25,9 +25,11 @@ defmodule BoidsExamples.PageTest do
     assert Page.html(~s(<form action="/go">), "/x") == ~s(<form action="/x/go">)
   end
 
-  test "each page of the documentation and of a game gets the base path" do
+  test "each page of the documentation, of a game and of a notebook gets the base path" do
     pages =
-      [Docs.html(:index) | Enum.map(Docs.names(), &Docs.html/1)] ++ Enum.map(BoidsExamples.Game.all(), & &1.page())
+      [Docs.html(:index) | Enum.map(Docs.names(), &Docs.html/1)] ++
+        Enum.map(BoidsExamples.Game.all(), & &1.page()) ++
+        Enum.map(Map.keys(BoidsExamples.Notebook.all()), &BoidsExamples.Notebook.html/1)
 
     for page <- pages do
       html = Page.html(page, "/boids/app")

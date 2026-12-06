@@ -66,6 +66,19 @@ defmodule BoidsExamples.StylesTest do
           into: MapSet.new(),
           do: word
 
+    # The pages from Markdown: a block of code gets the class of its
+    # language (`sh`), which no file of the site has as a string.
+    markdown =
+      [Docs.html(:home) | Enum.map(Docs.names(), &Docs.html/1)] ++
+        Enum.map(Map.keys(BoidsExamples.Notebook.all()), &BoidsExamples.Notebook.html/1)
+
+    words =
+      for page <- markdown,
+          [string] <- Regex.scan(~r/class="([^"]*)"/, page, capture: :all_but_first),
+          word <- String.split(string),
+          into: words,
+          do: word
+
     assert MapSet.size(classes) > 100
     assert MapSet.difference(classes, words) |> Enum.sort() == []
   end
@@ -74,7 +87,8 @@ defmodule BoidsExamples.StylesTest do
     pages =
       [Docs.html(:home), Docs.html(:index), Docs.html("world"), Showcase.index()] ++
         [File.read!(Path.join(:code.priv_dir(:boids_examples), "playground.html"))] ++
-        for(game <- Game.all(), do: game.page())
+        for(game <- Game.all(), do: game.page()) ++
+        for(slug <- Map.keys(BoidsExamples.Notebook.all()), do: BoidsExamples.Notebook.html(slug))
 
     for page <- pages do
       refute page =~ "<style", String.slice(page, 0, 300)
