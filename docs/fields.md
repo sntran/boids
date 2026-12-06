@@ -572,11 +572,12 @@ one binary. So a grid stays one binary.
 - In a world on several nodes, a field is a fact of the world, as a
   grid: `boids:set_field/3` sends it to each node, and a node that comes
   later gets it (`specs/Facts.tla`). A boid that moves to another node
-  finds the field there. A change sends all the value to each node: on
-  the map of 250 x 3,300 cells, `set_grid/3` sends 6.6 MB and
-  `set_field/3` 4.95 MB to each other node (7 to 21 ms for two nodes on
-  one computer; at least 50 ms on a network of 1 Gbit/s). A field with
-  `limit => 40` is 32.6 KB.
+  finds the field there. A change of a field sends all the value to
+  each node: on the map of 250 x 3,300 cells, `set_field/3` sends
+  4.95 MB to each other node (at least 40 ms on a network of 1 Gbit/s).
+  A field with `limit => 40` is 32.6 KB. The grid of that map is
+  0.9 MB with walls and open cells (`set_grid/3`), and a change of some
+  of its cells is about 200 bytes (`boids:set_terrain/4`).
 
 ### The example of the bridge
 

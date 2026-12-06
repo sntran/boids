@@ -472,7 +472,7 @@ then loses against them after a split.
 | Action | When it can occur | In the code |
 |---|---|---|
 | `Change(n, k, v, d)` | A user changes the fact of the key `k` on the node `n`. The counter of the version is the largest counter that `n` knows, plus the step `d`. The world of `n` sends the fact to its peers. | the call `{set, Key, Value, Ack}` in `boids_world` |
-| `Learn(x)` | A fact comes to its node. The node takes it only when its version is larger than the version that the node has: the counter first, then the node. | `learn/2`, for the messages `{fact, Fact, Ack}`, `{facts, Facts}` and `{facts, Facts, Ack}`, and for the call `{merge, Facts, Ack}` |
+| `Learn(x)` | A fact comes to its node. The node takes it only when its version is larger than the version that the node has: the counter first, then the node. | `learn/2`, for the messages `{fact, Fact, Ack}`, `{facts, Facts}`, `{facts, Facts, Ack}` and `{change, Key, Base, Change, Version, From, Ack}`, and for the call `{merge, Facts, Ack}` |
 | `Split(n, m)` | The connection between two nodes ends. The messages between them are lost, and each of the two has one peer less. | the event `leave` of `pg` |
 | `Heal(n, m)` | The two nodes have a connection again. | |
 | `Join(n, m)` | The node `n` sees the node `m`: it sends all its facts and its marks to `m`, and `m` is one of its peers. | the event `join` of `pg` |
@@ -526,6 +526,22 @@ for them as for each other fact. `NoReturn` has the limit of
 `MCFactsEarly.cfg`: a save that is older than the time of a mark can
 bring back a fact that the world removed, because the world dropped the
 mark of that removal.
+
+A node can change a part of a fact (`boids_world:change/3`, which
+`boids:set_terrain/4` uses for the cells of a grid). For the model,
+this is `Change` with the new value. The world of the node sends the
+change and not the new value: the message `change` has the version of
+the fact before the change. A node that has the fact with that version
+makes the same new value from it, and takes it with `Learn`: the two
+nodes have the same value for the same version, as with a message
+`fact`. A node that has a later version keeps it, as `Learn` does. A
+node that has another older version cannot make the new value: it
+asks the node of the change for the fact (the message `want`), and gets
+a message `fact`. So each node takes the same facts as with no message
+`change`, and the properties of the model hold. When the node of the
+change stops before it answers, the node that asked keeps its older
+fact until the next change of the fact, or until a node comes to the
+world again with the fact (`Join`).
 
 ### The save and the load of a world have no specification
 

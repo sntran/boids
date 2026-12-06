@@ -82,7 +82,7 @@ and a force is in units for each second for each second.
 -export([add_rule/3, delete_rule/3, which_rules/2]).
 -export([snapshot/1, snapshot/2, ordered/2, lookup/2, near/3, count/1, count/2]).
 -export([set_obstacle/4, set_obstacle/5, remove_obstacle/2, obstacles/1, set_time_scale/2]).
--export([set_grid/3, remove_grid/2, grid/2, set_field/3, remove_field/2, field/2]).
+-export([set_grid/3, set_terrain/4, remove_grid/2, grid/2, set_field/3, remove_field/2, field/2]).
 -export([step/2, step/3, part/2]).
 -export([export/1, export/2, import/2, saved/2]).
 -export([graph/2, graph/3, flocks/2, flocks/3, relate/4, unrelate/4, relations/1, related/3, related_to/3]).
@@ -632,8 +632,8 @@ good gives the error `badarg`.
 The obstacles, the scale of the time, the grids and the fields are the
 facts of a world. In a world on several nodes, a change of a fact is
 for all the nodes (`set_obstacle/4`, `set_obstacle/5`,
-`remove_obstacle/2`, `set_time_scale/2`, `set_grid/3`, `remove_grid/2`,
-`set_field/3`, `remove_field/2`):
+`remove_obstacle/2`, `set_time_scale/2`, `set_grid/3`, `set_terrain/4`,
+`remove_grid/2`, `set_field/3`, `remove_field/2`):
 
 - When the result is `ok`, each node that has a connection to this node
   has the change.
@@ -727,9 +727,9 @@ this grid: its cells stop the walk of the boid, stop or dim its sight,
 and change its speed (`boids_boid`, "The grid of a boid"). A world can
 have many grids, each with its name: walls for people, water for boats.
 
-Call the function again to change the grid: a door that opens or closes
-is a new grid for the same name (`boids_grid:set_cost/3`). All the
-boids with that name use the new grid at their next step. A boid that
+Call the function again to change the grid: all the boids with that
+name use the new grid at their next step. For a change of some cells (a
+door that opens or closes), `set_terrain/4` sends less to each node. A boid that
 is then in a blocked cell goes to the nearest walkable place at its
 next step.
 
@@ -741,13 +741,57 @@ A grid is a fact of the world: in a world on several nodes, the change
 is for all the nodes, and the result can be `{error, timeout}` (see
 `set_obstacle/4`). A boid that moves to another node finds the same
 walls there. The function sends the grid to each node: a grid of 200 x
-200 cells with walls and open cells is 45 KB.
+200 cells with walls and open cells is 45 KB. `set_terrain/4` sends
+only the cells that change.
 """.
 -spec set_grid(world(), term(), boids_grid:grid()) -> ok | {error, timeout}.
 set_grid(_World, none, _Grid) ->
     error(badarg);
 set_grid(World, Name, Grid) ->
     set(World, {grid, Name}, Grid).
+
+-doc """
+Give a terrain to cells of the grid with the name `Name` of a world:
+`boids_grid:set_terrain/3` for a grid of the world. A door closes or
+opens, a wall breaks, ice melts.
+
+```erlang
+Land = boids_grid:from_rows([
+    "....#....",
+    "....#....",
+    "....#...."
+]),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {9, 3}}}),
+ok = boids:set_grid(World, land, Land),
+%% A door opens in the wall, and closes again.
+ok = boids:set_terrain(World, land, [{4, 1}], #{}),
+{ok, Open} = boids:grid(World, land),
+true = boids_grid:walkable(Open, {4.5, 1.5}),
+ok = boids:set_terrain(World, land, [{4, 1}], #{blocked => true}),
+{ok, Land} = boids:grid(World, land).
+```
+
+The result is the same as with `set_grid/3` and the new grid, but the
+function sends only the cells and the terrain to each node, and not the
+grid: about 200 bytes for a door of two cells, in a grid of each size,
+where a grid of 1,024 x 1,024 cells is 1,180 KB. Each node makes the
+new grid from its own grid, in less than 1 millisecond. Use it for the
+small changes of a large grid. A field of directions (`set_field/3`) does not
+change: make it again when the ways changed.
+
+The change is a change of a fact of the world, as for `set_grid/3`: the
+last change of a grid wins on all the nodes, and the result can be
+`{error, timeout}` (see `set_obstacle/4`). With no grid of that name,
+the result is `{error, not_found}`. A cell outside the grid, or a bad
+terrain, gives the error `badarg`.
+""".
+-spec set_terrain(world(), term(), [boids_grid:cell()], boids_grid:terrain() | [{atom(), term()}]) ->
+    ok | {error, not_found | timeout}.
+set_terrain(World, Name, Cells, Terrain) ->
+    case boids_world:change(World, {grid, Name}, {set_terrain, Cells, Terrain}) of
+        {error, badarg} -> error(badarg);
+        Result -> Result
+    end.
 
 -doc """
 Remove the grid with the name `Name` from a world, on all its nodes: see

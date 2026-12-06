@@ -219,4 +219,109 @@ defmodule BoidsFactsTest do
     assert_receive {^ack, ^pid}
     assert rocks(world) == [{5, 5}]
   end
+
+  # A wall of the column 2, in a grid of 5 x 3 cells.
+  defp wall, do: :boids_grid.from_rows(["..#..", "..#..", "..#.."], %{})
+  defp door(grid, terrain \\ %{}), do: :boids_grid.set_terrain(grid, [{2, 1}], terrain)
+
+  test "set_terrain/4 gives a terrain to cells of a grid of the world, with a new version", %{world: world} do
+    grid = wall()
+    assert :boids.set_terrain(world, :land, [{2, 1}], %{}) == {:error, :not_found}
+    assert :boids.set_grid(world, :land, grid) == :ok
+    me = node()
+    assert [{{:grid, :land}, ^grid, {first, ^me}}] = facts(world)
+    assert :boids.set_terrain(world, :land, [{2, 1}], %{}) == :ok
+    open = door(grid)
+    assert :boids.grid(world, :land) == {:ok, open}
+    assert [{{:grid, :land}, ^open, {second, ^me}}] = facts(world)
+    assert second > first
+    # A list of pairs is a terrain too. The door closes.
+    assert :boids.set_terrain(world, :land, [{2, 1}], blocked: true) == :ok
+    {:ok, closed} = :boids.grid(world, :land)
+    assert closed == door(open, blocked: true)
+    refute :boids_grid.walkable(closed, {2.5, 1.5})
+    # A bad change is no change, and it has no version: the world continues.
+    kept = facts(world)
+    assert_raise ArgumentError, fn -> :boids.set_terrain(world, :land, [{9, 9}], %{}) end
+    assert_raise ArgumentError, fn -> :boids.set_terrain(world, :land, [{2, 1}], %{opacity: 2}) end
+    assert :boids_world.change(world, {:grid, :land}, :melt) == {:error, :badarg}
+    assert :boids_world.change(world, :time_scale, {:set_terrain, [], %{}}) == {:error, :not_found}
+    assert facts(world) == kept
+    :ok = :boids.set_time_scale(world, 2)
+    assert :boids_world.change(world, :time_scale, {:set_terrain, [], %{}}) == {:error, :badarg}
+    # A grid that was removed is not found. The space of a world is a world too.
+    assert :boids.remove_grid(world, :land) == :ok
+    assert :boids.set_terrain(world, :land, [{2, 1}], %{}) == {:error, :not_found}
+
+    assert :boids_world.change(:boids.space(world), {:grid, :land}, {:set_terrain, [], %{}}) ==
+             {:error, :not_found}
+  end
+
+  test "a node makes the new value of a fact from a change of another node", %{world: world} do
+    grid = wall()
+    :ok = :boids.set_grid(world, :land, grid)
+    [{key, ^grid, base = {counter, _}}] = facts(world)
+    ack = :erlang.alias()
+    pid = world
+    change = {:set_terrain, [{2, 1}], %{}}
+
+    # The node has the fact that the other node changed: it makes the
+    # new value, and answers to the process that asked for the change.
+    later = {counter + 10, :z@host}
+    send(world, {:change, key, base, change, later, self(), ack})
+    assert_receive {^ack, ^pid}
+    open = door(grid)
+    assert facts(world) == [{key, open, later}]
+    assert :boids.grid(world, :land) == {:ok, open}
+
+    # The node does not have the fact that the other node changed: it
+    # asks that node for the fact, and gives no answer to the caller.
+    newer = {counter + 30, :z@host}
+    send(world, {:change, key, {counter + 20, :z@host}, {:set_terrain, [{2, 0}], %{}}, newer, self(), ack})
+    assert_receive {:want, ^key, ^pid, ^ack}
+    refute_receive {^ack, ^pid}, 50
+    assert facts(world) == [{key, open, later}]
+    # The fact comes: the node takes it, and answers to the caller.
+    wide = :boids_grid.set_terrain(open, [{2, 0}], %{})
+    send(world, {:fact, {key, wide, newer}, ack})
+    assert_receive {^ack, ^pid}
+    assert facts(world) == [{key, wide, newer}]
+
+    # A change that is older than the fact of the node: the node keeps
+    # its fact, and answers.
+    send(world, {:change, key, base, change, {counter + 1, :a@host}, self(), ack})
+    assert_receive {^ack, ^pid}
+    assert facts(world) == [{key, wide, newer}]
+    refute_received {:want, _, _, _}
+
+    # A kind of change that this node does not know, and a change of a
+    # fact that it does not have: it asks for the fact.
+    send(world, {:change, key, newer, :melt, {counter + 40, :z@host}, self(), ack})
+    assert_receive {:want, ^key, ^pid, ^ack}
+    send(world, {:change, {:grid, :sea}, base, change, {counter + 50, :z@host}, self(), ack})
+    assert_receive {:want, {:grid, :sea}, ^pid, ^ack}
+    assert facts(world) == [{key, wide, newer}]
+
+    # The next change of this node is after each change that it got.
+    far = now() + 60_000_000
+    send(world, {:change, key, base, change, {far, :a@host}, self(), ack})
+    assert_receive {:want, ^key, ^pid, ^ack}
+    :ok = :boids.set_time_scale(world, 2)
+    assert {:time_scale, 2, {far + 1, node()}} in facts(world)
+  end
+
+  test "a node gives a fact to a node that asks for it", %{world: world} do
+    grid = wall()
+    :ok = :boids.set_grid(world, :land, grid)
+    [{key, ^grid, version}] = facts(world)
+    ack = :erlang.alias()
+    send(world, {:want, key, self(), ack})
+    assert_receive {:fact, {^key, ^grid, ^version}, ^ack}
+    # A fact that the node does not have: it answers to the caller for
+    # the node that asked.
+    me = self()
+    send(world, {:want, {:grid, :sea}, me, ack})
+    assert_receive {^ack, ^me}
+    refute_received {:fact, _, _}
+  end
 end

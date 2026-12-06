@@ -55,7 +55,11 @@ loads as before.
   neighbor has the key `clarity`. A bush hides, and does not stop. Mud
   changes the limits of the speed of a boid in it, and ice the force of
   its rules (`boids_grid:ground/2`). The cost of a terrain for a way is
-  `1 / speed` when you give no cost.
+  `1 / speed` when you give no cost. `boids:set_terrain/4` gives a
+  terrain to cells of a grid of a world (a door, ice that melts). It
+  sends only the cells and the terrain to each node, and each node
+  changes its own grid: about 200 bytes for a door, in a grid of each
+  size.
 - An obstacle with a terrain (`boids:set_obstacle/5`, `boids_body`): a
   circle, or a sphere, with the keys of the terrain of a cell. A rock
   (`blocked => true`) stops a boid, which slides along its round edge,

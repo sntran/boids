@@ -1696,6 +1696,43 @@ defmodule BoidsSplitTest do
       assert grid(b, world) == {:ok, open}
     end
 
+    test "set_terrain/4 sends the cells and the terrain, and each node changes its own grid", %{nodes: nodes} do
+      %{world: world, small: a, large: b, ns: na, nl: nb, border: border} = world(nodes)
+      closed = land(border, [16])
+      assert call(a, :boids, :set_terrain, [world, :land, [{16, 8}], %{}]) == {:error, :not_found}
+      assert call(a, :boids, :set_grid, [world, :land, closed]) == :ok
+      # A door opens in the wall of the column 16. No wait: the other
+      # node has the change.
+      assert call(a, :boids, :set_terrain, [world, :land, [{16, 8}, {16, 9}], %{}]) == :ok
+      open = :boids_grid.set_terrain(closed, [{16, 8}, {16, 9}], %{})
+      assert grid(b, world) == {:ok, open}
+      assert [{{:grid, :land}, ^open, {first, ^na}}] = facts(b, world)
+      assert facts(a, world) == facts(b, world)
+      # A change of the node b is on the node a too.
+      assert call(b, :boids, :set_terrain, [world, :land, [{16, 9}], [blocked: true]]) == :ok
+      half = :boids_grid.set_terrain(open, [{16, 9}], blocked: true)
+      assert grid(a, world) == {:ok, half}
+      assert [{{:grid, :land}, ^half, {second, ^nb}}] = facts(a, world)
+      assert second > first
+      # A bad change is an error on its node, and no change on each node.
+      assert catch_error(call(a, :boids, :set_terrain, [world, :land, [{99, 99}], %{}])) == :badarg
+      assert facts(a, world) == facts(b, world)
+
+      # The node b gets a fact that the node a does not have, as after
+      # a split of the network. It cannot use the next change of the
+      # node a: it asks the node a for the grid, and the call of the
+      # node a returns after the node b has it.
+      other = land(border, [3])
+      call(b, :erlang, :send, [world, {:facts, [{{:grid, :land}, other, {second + 1, :"0@127.0.0.1"}}]}])
+      assert eventually(fn -> grid(b, world) == {:ok, other} end)
+      assert grid(a, world) == {:ok, half}
+      assert call(a, :boids, :set_terrain, [world, :land, [{16, 8}], [blocked: true]]) == :ok
+      assert grid(b, world) == {:ok, closed_again = :boids_grid.set_terrain(half, [{16, 8}], blocked: true)}
+      assert [{{:grid, :land}, ^closed_again, {third, ^na}}] = facts(b, world)
+      assert third > second + 1
+      assert facts(a, world) == facts(b, world)
+    end
+
     test "a boid with a grid that moves to the other node obeys the same walls there", %{nodes: nodes} do
       %{world: world, small: small, large: large, nl: nl, border: border} = world(nodes)
       # A wall in the tile of the node large, 40 after the border.

@@ -423,8 +423,9 @@ defmodule BoidsReadmeTest do
     end
 
     # A door opens in the wall.
-    door = :boids_grid.set_cost(land, [{4, 1}], 1)
-    :ok = :boids.set_grid(world, :land, door)
+    assert :boids.set_terrain(world, :land, [{4, 1}], %{}) == :ok
+    {:ok, door} = :boids.grid(world, :land)
+    assert door == :boids_grid.set_cost(land, [{4, 1}], 1)
     assert :boids_grid.walkable(door, {45.0, 15.0})
     refute :boids_grid.walkable(door, {55.0, 15.0})
 
@@ -432,6 +433,20 @@ defmodule BoidsReadmeTest do
       Process.sleep(20)
       in_open_cells.(door)
     end
+  end
+
+  # The code of the docs of boids:set_terrain/4.
+  test "a door: a change of cells of a grid of a world" do
+    land = :boids_grid.from_rows(["....#....", "....#....", "....#...."], %{})
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {9, 3}}})
+    on_exit(fn -> :boids.stop_world(world) end)
+    assert :boids.set_grid(world, :land, land) == :ok
+    # A door opens in the wall, and closes again.
+    assert :boids.set_terrain(world, :land, [{4, 1}], %{}) == :ok
+    {:ok, open} = :boids.grid(world, :land)
+    assert :boids_grid.walkable(open, {4.5, 1.5})
+    assert :boids.set_terrain(world, :land, [{4, 1}], %{blocked: true}) == :ok
+    assert :boids.grid(world, :land) == {:ok, land}
   end
 
   # The code of docs/walls.md, "The sight".

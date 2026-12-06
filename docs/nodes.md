@@ -81,9 +81,14 @@ ok = boids:update(sky, Id, #{max_speed => 5}),
   all the fields, so there is no `obstacles(World, local)`.
 - A boid with the option `grid` that moves to another node finds
   the same walls there: the option goes with the boid, and the grid is
-  on each node. `set_grid/3` sends the grid to each node (320 KB for
-  200 x 200 cells, 6.6 MB for 250 x 3,300 cells), and a node that comes
-  later gets all the grids. A change of one cell sends all the grid.
+  on each node. `set_grid/3` sends the grid to each node (45 KB for
+  200 x 200 cells of walls and open cells, 0.9 MB for 250 x 3,300
+  cells), and a node that comes later gets all the grids.
+  `set_terrain/4` changes cells of a grid, and sends only the cells and
+  the terrain: 202 bytes for a door of two cells. Each node then
+  changes its own grid. A node that does not have the grid before the
+  change (two nodes changed the grid at the same time) asks for the
+  full grid.
 - A boid with the rule `flow` and a field of the world that moves to
   another node goes on to its goal there: the rule goes with the boid,
   and the field is on each node. `set_field/3` sends the field to each

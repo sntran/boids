@@ -22,7 +22,7 @@ ok = boids:set_grid(World, land, Land),
 {ok, _People} = boids:populate(World, 20, #{rules => [{wander, 1.0}, {walls, 2.0}]}),
 {ok, _Bird} = boids:add(World, #{pos => {50, 15}, grid => none}),
 %% A door opens in the wall.
-ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
+ok = boids:set_terrain(World, land, [{4, 1}], #{}).
 ```
 
 - **The world owns the walls.** A grid (`boids_grid`) is a fact of the
@@ -52,15 +52,22 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
   at 45 degrees slides along it at 0.71 of its speed. A boid stops only
   in a corner. The contact is exact: a fast boid does not go through a
   thin wall.
-- **A door is a new grid for the same name.** `boids:set_grid/3` again
-  changes the walls for all the boids, from their next step. A boid
-  that is then in a blocked cell goes to the nearest walkable place at
-  its next step.
+- **A door is a change of cells.** `boids:set_terrain/4` gives a
+  terrain to cells of a grid of the world: an open terrain for a door
+  that opens, and a blocked terrain for a door that closes.
+  `boids:set_grid/3` again gives a new grid to the name. The two change
+  the walls for all the boids, from their next step. A boid that is
+  then in a blocked cell goes to the nearest walkable place at its next
+  step.
 - **On several nodes, each node has all the grids.** A grid is a fact
   of the world, as an obstacle: a change is for all the nodes, a node
   that comes later gets the grids, and after a split of the network the
   last change of a grid wins on all the nodes (see
-  [A world on several nodes](nodes.md)).
+  [A world on several nodes](nodes.md)). `boids:set_grid/3` sends the
+  grid to each node. `boids:set_terrain/4` sends only the cells and the
+  terrain, and each node changes its own grid: 202 bytes for a door of
+  two cells, where a grid of 200 x 200 cells is 45 KB and a grid of
+  1,024 x 1,024 cells is 1,180 KB.
 - **A wall hides the boids behind it** from a boid with that grid (see
   [The sight](#the-sight)).
 - **The rule `walls`** moves a boid away from a wall before it touches
@@ -228,9 +235,10 @@ Field = boids_grid:from_rows(["..mmm..iii.."], #{terrains => #{
   time.
 - **Ice** (`traction`): the force of the rules is multiplied. The boid
   keeps its velocity, and it turns, starts and stops slowly.
-- **A change:** `boids_grid:set_terrain/3` gives a terrain to cells:
-  ice that melts, a bush that burns, a window that breaks. Give the new
-  grid to the world with `boids:set_grid/3`, as for a door.
+- **A change:** `boids:set_terrain/4` gives a terrain to cells of a
+  grid of the world: ice that melts, a bush that burns, a window that
+  breaks. `boids_grid:set_terrain/3` does the same for a grid that is
+  not in a world.
 - **A terrain is for all the boids of the grid.** A boat and a bird
   have another grid, or `grid => none`.
 - **A grid keeps a list of its terrains,** and for each cell only the
@@ -312,9 +320,10 @@ ok = boids:remove_obstacle(World, door).
   (the radius 1.5, the median of 7 runs, and the runs differ by about
   0.7 ms).
 - **The bytes for a node.** The fact of an obstacle with a terrain is
-  about 200 bytes. A door as a cell is a new grid for each node: 4 KB
-  for a grid of 60 x 60 cells, and 1,180 KB for a grid of 1,024 x 1,024
-  cells.
+  about 200 bytes. A door as cells is about 200 bytes too, with
+  `boids:set_terrain/4`. With `boids:set_grid/3`, it is a new grid for
+  each node: 4 KB for a grid of 60 x 60 cells, and 1,180 KB for a grid
+  of 1,024 x 1,024 cells.
 - **The limits.** A field of directions (`boids_field`) does not see an
   obstacle: a boid that follows a field slides around a small rock, but
   it can stop behind a large one. The rule `walls` does not see an
