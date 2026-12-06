@@ -4,13 +4,17 @@
 
 The first version. It needs Erlang/OTP 29.
 
-**A change that breaks old saves:** the record of a field changed with
+**Changes that break old saves:** the record of a field changed with
 the option `limit` of `boids_field:new/3`. A save (`boids:export/1`) of
 an older commit that has a field does not load: `boids:import/2` gives
 `{error, {fact, {field, Name}}}`, and the world does not change. To
 load such a save, remove the facts `{field, Name}` from its `facts`,
 and import it. Then make each field again with `boids_field:new/3`, and
-give it to the world with `boids:set_field/3`. A save with no field
+give it to the world with `boids:set_field/3`. The record of a grid
+changed with the heights of a terrain, and a save of an older commit
+that has a grid gives `{error, {fact, {grid, Name}}}`: remove the facts
+`{grid, Name}`, import the save, then make each grid again and give it
+to the world with `boids:set_grid/3`. A save with no field and no grid
 loads as before.
 
 - A world, where boids are: a supervisor, a process that owns its
