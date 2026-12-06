@@ -652,6 +652,31 @@ defmodule BoidsClusterTest do
       assert call(left, :boids, :count, [world, :local]) == 0
     end
 
+    test "the other node sees the body of a boid, and a boid keeps its body when it moves", %{nodes: nodes} do
+      %{world: world, border: border, left: left, right: right, left_node: ln, right_node: rn} = world(nodes)
+      ox = :boids_body.body(%{radius: 1.5, opacity: 1.0, blocked: false})
+      {:ok, :ox} = call(left, :boids, :add, [world, still(id: :ox, pos: {border - 5, 80}, body: ox)])
+      assert eventually(fn -> kind(right, world, :ox) == {{:ghost, :server}, ln} end)
+      assert {:ok, %{body: ^ox}} = call(right, :boids, :lookup, [world, :ox])
+      assert [%{id: :ox, body: ^ox}] = call(right, :boids, :near, [world, {border, 80}, 8])
+      # A change of the body is for the other node too. Each node can make it.
+      thin = :boids_body.body(%{radius: 0.5, opacity: 0.0, blocked: true})
+      :ok = call(right, :boids, :update, [world, :ox, %{body: thin}])
+      assert eventually(fn -> match?({:ok, %{body: ^thin}}, call(right, :boids, :lookup, [world, :ox])) end)
+      :ok = call(left, :boids, :update, [world, :ox, %{body: :none}])
+      assert eventually(fn -> not is_map_key(elem(call(right, :boids, :lookup, [world, :ox]), 1), :body) end)
+
+      # A boid that crosses the border has its body on the other node.
+      body = :boids_body.body(%{radius: 0.5, opacity: 0.25, blocked: true})
+
+      {:ok, :walker} =
+        call(left, :boids, :add, [world, mover(id: :walker, pos: {border - 10, 80}, body: body)])
+
+      assert eventually(fn -> kind(right, world, :walker) == {:server, rn} end)
+      assert {:ok, %{body: ^body}} = call(right, :boids, :boid, [world, :walker])
+      assert {:ok, %{body: ^body}} = call(right, :boids, :lookup, [world, :walker])
+    end
+
     test "two boids with one id on two nodes become one boid", %{nodes: nodes} do
       %{world: world, border: border, left: left, right: right} = world(nodes)
 
@@ -1416,6 +1441,27 @@ defmodule BoidsSplitTest do
       assert facts(a, world) == facts(b, world)
     end
 
+    test "the other node sees the terrain of an obstacle", %{nodes: nodes} do
+      %{world: world, small: a, large: b} = world(nodes)
+      # When the call returns, the other node has the obstacle with its terrain: no wait.
+      assert call(a, :boids, :set_obstacle, [world, :door, {10.0, 10.0}, 3.0, %{blocked: true, grid: :land}]) ==
+               :ok
+
+      door = call(a, :boids, :obstacles, [world])
+      assert [%{id: :door, radius: 3.0, terrain: %{blocked: true, opacity: 1.0, grid: :land}}] = door
+      assert call(b, :boids, :obstacles, [world]) == door
+      assert [{{:obstacle, :door}, {{10.0, 10.0}, 3.0, %{blocked: true, grid: :land}}, _}] = facts(b, world)
+      # A bad terrain is an error on its node, and no change on each node.
+      assert catch_error(call(b, :boids, :set_obstacle, [world, :door, {1.0, 1.0}, 1.0, %{opacity: 2}])) ==
+               :badarg
+
+      assert call(a, :boids, :obstacles, [world]) == door
+      # A change of the other node: the door has no terrain now.
+      assert call(b, :boids, :set_obstacle, [world, :door, {10.0, 10.0}, 3.0]) == :ok
+      assert call(a, :boids, :obstacles, [world]) == [%{id: :door, pos: {10.0, 10.0}, radius: 3.0}]
+      assert facts(a, world) == facts(b, world)
+    end
+
     test "merge/2 gives facts with their versions to all the nodes", %{nodes: nodes} do
       %{world: world, small: a, large: b, ns: na} = world(nodes)
       :ok = call(a, :boids, :set_obstacle, [world, :rock, {5.0, 5.0}, 1.0])
@@ -1648,6 +1694,43 @@ defmodule BoidsSplitTest do
       # A bad grid is an error on its node, and no change on each node.
       assert catch_error(call(a, :boids, :set_grid, [world, :land, :walls])) == :badarg
       assert grid(b, world) == {:ok, open}
+    end
+
+    test "set_terrain/4 sends the cells and the terrain, and each node changes its own grid", %{nodes: nodes} do
+      %{world: world, small: a, large: b, ns: na, nl: nb, border: border} = world(nodes)
+      closed = land(border, [16])
+      assert call(a, :boids, :set_terrain, [world, :land, [{16, 8}], %{}]) == {:error, :not_found}
+      assert call(a, :boids, :set_grid, [world, :land, closed]) == :ok
+      # A door opens in the wall of the column 16. No wait: the other
+      # node has the change.
+      assert call(a, :boids, :set_terrain, [world, :land, [{16, 8}, {16, 9}], %{}]) == :ok
+      open = :boids_grid.set_terrain(closed, [{16, 8}, {16, 9}], %{})
+      assert grid(b, world) == {:ok, open}
+      assert [{{:grid, :land}, ^open, {first, ^na}}] = facts(b, world)
+      assert facts(a, world) == facts(b, world)
+      # A change of the node b is on the node a too.
+      assert call(b, :boids, :set_terrain, [world, :land, [{16, 9}], [blocked: true]]) == :ok
+      half = :boids_grid.set_terrain(open, [{16, 9}], blocked: true)
+      assert grid(a, world) == {:ok, half}
+      assert [{{:grid, :land}, ^half, {second, ^nb}}] = facts(a, world)
+      assert second > first
+      # A bad change is an error on its node, and no change on each node.
+      assert catch_error(call(a, :boids, :set_terrain, [world, :land, [{99, 99}], %{}])) == :badarg
+      assert facts(a, world) == facts(b, world)
+
+      # The node b gets a fact that the node a does not have, as after
+      # a split of the network. It cannot use the next change of the
+      # node a: it asks the node a for the grid, and the call of the
+      # node a returns after the node b has it.
+      other = land(border, [3])
+      call(b, :erlang, :send, [world, {:facts, [{{:grid, :land}, other, {second + 1, :"0@127.0.0.1"}}]}])
+      assert eventually(fn -> grid(b, world) == {:ok, other} end)
+      assert grid(a, world) == {:ok, half}
+      assert call(a, :boids, :set_terrain, [world, :land, [{16, 8}], [blocked: true]]) == :ok
+      assert grid(b, world) == {:ok, closed_again = :boids_grid.set_terrain(half, [{16, 8}], blocked: true)}
+      assert [{{:grid, :land}, ^closed_again, {third, ^na}}] = facts(b, world)
+      assert third > second + 1
+      assert facts(a, world) == facts(b, world)
     end
 
     test "a boid with a grid that moves to the other node obeys the same walls there", %{nodes: nodes} do

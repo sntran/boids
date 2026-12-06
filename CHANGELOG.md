@@ -4,13 +4,17 @@
 
 The first version. It needs Erlang/OTP 29.
 
-**A change that breaks old saves:** the record of a field changed with
+**Changes that break old saves:** the record of a field changed with
 the option `limit` of `boids_field:new/3`. A save (`boids:export/1`) of
 an older commit that has a field does not load: `boids:import/2` gives
 `{error, {fact, {field, Name}}}`, and the world does not change. To
 load such a save, remove the facts `{field, Name}` from its `facts`,
 and import it. Then make each field again with `boids_field:new/3`, and
-give it to the world with `boids:set_field/3`. A save with no field
+give it to the world with `boids:set_field/3`. The record of a grid
+changed with the heights of a terrain, and a save of an older commit
+that has a grid gives `{error, {fact, {grid, Name}}}`: remove the facts
+`{grid, Name}`, import the save, then make each grid again and give it
+to the world with `boids:set_grid/3`. A save with no field and no grid
 loads as before.
 
 - A world, where boids are: a supervisor, a process that owns its
@@ -39,7 +43,7 @@ loads as before.
   in a cell that became blocked goes to the nearest walkable place at
   its next step. A wall also stops the sight: a boid with a grid does
   not see a boid behind a wall of that grid, and its rules do not act
-  through a wall (`boids_boid:perceive/3`). A wall has no height yet.
+  through a wall (`boids_boid:perceive/3`).
   `boids:plan/3` and `boids:advance/3` obey the limit, and
   `boids:populate/3` puts boids only in walkable places. The rule
   `walls` moves a boid away from a wall before it touches it. In a
@@ -55,7 +59,54 @@ loads as before.
   neighbor has the key `clarity`. A bush hides, and does not stop. Mud
   changes the limits of the speed of a boid in it, and ice the force of
   its rules (`boids_grid:ground/2`). The cost of a terrain for a way is
-  `1 / speed` when you give no cost.
+  `1 / speed` when you give no cost. `boids:set_terrain/4` gives a
+  terrain to cells of a grid of a world (a door, ice that melts). It
+  sends only the cells and the terrain to each node, and each node
+  changes its own grid: about 200 bytes for a door, in a grid of each
+  size.
+- An obstacle with a terrain (`boids:set_obstacle/5`, `boids_body`): a
+  circle, or a sphere, with the keys of the terrain of a cell. A rock
+  (`blocked => true`) stops a boid, which slides along its round edge,
+  and hides the boids behind it. Smoke (an opacity) dims the sight: a
+  line through its center keeps `1 - opacity`. A puddle (`speed`,
+  `traction`) changes the movement of a boid in it. With the key
+  `grid`, the obstacle acts only on the boids of that land. A boid with
+  no grid obeys the other obstacles, so a world with no grid can have
+  rocks and smoke. A door, or a thing that moves, is one small fact for
+  each node, and not a new grid. `boids:populate/3` puts no boid in a
+  blocked obstacle. `boids_grid:terrain/1` checks a terrain and gives
+  it with all its keys.
+- The body of a boid (the option `body`): a circle around the boid,
+  with a `radius` and an `opacity`. The rules `separation` and `dodge`
+  then use the distance between the edges of two bodies
+  (`boids_body:gap/2`, `boids_steer:separation/3`,
+  `boids_steer:dodge/6`), so a large boid gets more room with the same
+  rules. A body with an opacity hides or dims the boids behind it, as
+  an obstacle does. A neighbor with a body has the key `body`, and the
+  body is in the row of the boid on all the nodes and in a save. With
+  `blocked => true`, a body stops the other boids, as a blocked
+  obstacle that moves (`boids_boid:blockers/2`): the bodies of a crowd
+  do not overlap. If not, a body does not stop another boid. A world
+  with no body has one test for each step of a boid
+  (`boids_boid:bodies/2`), and a boid makes no line of sight after the
+  last neighbor that `max_neighbors` keeps.
+- The heights: a terrain (of a cell or of an obstacle) starts at its
+  key `bottom` and ends at its key `top`, and the body of a boid has
+  the keys `bottom`, `top`, `legs` and `eye`. A thing stops, dims or
+  pushes another thing only when the two have a height in common
+  (`boids_grid:walkable/3`, `boids_grid:hit/5`, `boids_grid:nearest/4`,
+  `boids_grid:walls/5`, `boids_body:span/1`). A person goes below a
+  bridge, and a bird flies over a low wall. A boid with its bottom at
+  the top of a cell or of an obstacle stands on it. A boid looks from
+  the height of its eye to the top of a neighbor and, when a thing dims
+  that line, to its bottom (`boids_grid:clarity/5`,
+  `boids_body:clarity/4`): it sees over a low wall, below a door with a
+  gap at the floor, and between the legs of a tall boid. The length of
+  a line with heights is its real length: water with a bottom and a top
+  has a depth, and a fish in deep water sees less of a person in a boat
+  than a fish near the surface. With no heights, a terrain goes from
+  the ground to the sky and a body is at the ground: a world acts as
+  before. In a world with three dimensions, the heights have no effect.
 - A grid keeps the list of its terrains, and the number of the terrain
   of each cell in 1 to 32 bits. It also keeps one byte for each cell:
   the number of steps to the nearest blocked cell, and to the nearest

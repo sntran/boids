@@ -22,7 +22,7 @@ ok = boids:set_grid(World, land, Land),
 {ok, _People} = boids:populate(World, 20, #{rules => [{wander, 1.0}, {walls, 2.0}]}),
 {ok, _Bird} = boids:add(World, #{pos => {50, 15}, grid => none}),
 %% A door opens in the wall.
-ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
+ok = boids:set_terrain(World, land, [{4, 1}], #{}).
 ```
 
 - **The world owns the walls.** A grid (`boids_grid`) is a fact of the
@@ -52,15 +52,22 @@ ok = boids:set_grid(World, land, boids_grid:set_cost(Land, [{4, 1}], 1)).
   at 45 degrees slides along it at 0.71 of its speed. A boid stops only
   in a corner. The contact is exact: a fast boid does not go through a
   thin wall.
-- **A door is a new grid for the same name.** `boids:set_grid/3` again
-  changes the walls for all the boids, from their next step. A boid
-  that is then in a blocked cell goes to the nearest walkable place at
-  its next step.
+- **A door is a change of cells.** `boids:set_terrain/4` gives a
+  terrain to cells of a grid of the world: an open terrain for a door
+  that opens, and a blocked terrain for a door that closes.
+  `boids:set_grid/3` again gives a new grid to the name. The two change
+  the walls for all the boids, from their next step. A boid that is
+  then in a blocked cell goes to the nearest walkable place at its next
+  step.
 - **On several nodes, each node has all the grids.** A grid is a fact
   of the world, as an obstacle: a change is for all the nodes, a node
   that comes later gets the grids, and after a split of the network the
   last change of a grid wins on all the nodes (see
-  [A world on several nodes](nodes.md)).
+  [A world on several nodes](nodes.md)). `boids:set_grid/3` sends the
+  grid to each node. `boids:set_terrain/4` sends only the cells and the
+  terrain, and each node changes its own grid: 202 bytes for a door of
+  two cells, where a grid of 200 x 200 cells is 45 KB and a grid of
+  1,024 x 1,024 cells is 1,180 KB.
 - **A wall hides the boids behind it** from a boid with that grid (see
   [The sight](#the-sight)).
 - **The rule `walls`** moves a boid away from a wall before it touches
@@ -119,8 +126,10 @@ ok = boids:set_grid(World, land, Land),
   none` sees through all the walls: a bird over the town sees the
   people in the houses. A wall of the grid of another kind does not hide a boid
   either.
-- **Obstacles do not hide boids.** An obstacle does not stop a boid:
-  only the rule `avoid` steers around it.
+- **An obstacle with a terrain hides too.** A rock hides the boids
+  behind it, and smoke dims the sight: see "Obstacles with a terrain".
+  An obstacle with no terrain (`boids:set_obstacle/4`) hides nothing,
+  and stops no boid: only the rule `avoid` steers around it.
 - A boid in a blocked cell (a door closed on it) looks from the nearest
   walkable place, where it goes at the start of its movement. With
   `wrap`, the line goes to the nearest position of the other boid, also
@@ -160,6 +169,8 @@ grid has a terrain with these properties:
 | `traction` | 1.0 | | It multiplies the force of the rules of a boid in the cell. |
 | `cost` | `1 / speed` | | The cost of the cell for a way. |
 | `data` | | | A term of yours: a name, a color. |
+| `bottom` | 0.0 | 0.0 | The height at which the terrain starts (see [The heights](#the-heights)). |
+| `top` | | the sky | The height at which the terrain ends. |
 
 ```erlang
 %% A river (~) with a rock (#) in it, and a pane of dark glass (g).
@@ -224,9 +235,10 @@ Field = boids_grid:from_rows(["..mmm..iii.."], #{terrains => #{
   time.
 - **Ice** (`traction`): the force of the rules is multiplied. The boid
   keeps its velocity, and it turns, starts and stops slowly.
-- **A change:** `boids_grid:set_terrain/3` gives a terrain to cells:
-  ice that melts, a bush that burns, a window that breaks. Give the new
-  grid to the world with `boids:set_grid/3`, as for a door.
+- **A change:** `boids:set_terrain/4` gives a terrain to cells of a
+  grid of the world: ice that melts, a bush that burns, a window that
+  breaks. `boids_grid:set_terrain/3` does the same for a grid that is
+  not in a world.
 - **A terrain is for all the boids of the grid.** A boat and a bird
   have another grid, or `grid => none`.
 - **A grid keeps a list of its terrains,** and for each cell only the
@@ -251,28 +263,276 @@ to the nearest wall is a distance field, and a line that goes along it
 in large steps is the "sphere tracing" of the programs that draw
 pictures.
 
-### A wall has no height
+### Obstacles with a terrain
 
-A terrain stops or dims the sight from the ground up, for all the
-boids and from all the places. A bird that flies over a wall is in a
-wall of the grid of the boid that looks, so it is behind the wall. Real
-walls are not all the same:
+A cell is a good wall for a thing that is large and does not move. A
+door that opens, a cart that moves, a cloud of smoke that grows and a
+puddle are small things that change. Each of them is an obstacle of the
+world with a terrain (`boids:set_obstacle/5`): a circle with the keys
+of the terrain of a cell, and no new grid.
 
-- **A low wall.** A blocked terrain with the opacity 0 is a low wall
-  that all the boids see over, from all the places. In a real place, a
-  taller boid sees over more walls, a boid sees over a low wall from
-  near it but not from far, and a boid that hides behind a low wall is
-  out of the sight of a short boid.
-- **A gap at the floor.** A wall or a door with a gap under it stops the
-  sight of a boid, but light and shadow go through the gap: a boid in a
-  dark room sees the light of a lamp in the next room under the door.
+```erlang
+%% A rock: it stops the boids of the land, and it hides the boids behind it.
+ok = boids:set_obstacle(World, rock, {40, 20}, 3.0, #{blocked => true, grid => land}),
+%% Smoke: it stops no boid. A line through its center loses 70 % of the sight.
+ok = boids:set_obstacle(World, smoke, {60, 20}, 8.0, #{opacity => 0.7}),
+%% A puddle of mud: a boid in it has half of its speed.
+ok = boids:set_obstacle(World, mud, {20, 20}, 6.0, #{speed => 0.5, grid => land}),
+%% A door: your code removes the obstacle to open it.
+ok = boids:set_obstacle(World, door, {50, 40}, 1.0, #{blocked => true}),
+ok = boids:remove_obstacle(World, door).
+```
 
-The library has none of these now. A later version can give a height to
-a terrain (one more key, as the opacity), a height to the eye of a
-boid, and a gap at the floor for light. Until then, a game can give a
-boid another sight with `handle_sense/2`: it can add a boid behind a
-low wall to the neighbors, for example with a second grid of the tall
-walls and `boids_grid:clarity/3`.
+- **The walk.** A boid does not go into a blocked obstacle. It slides
+  along the round edge, in the same step as along the edges of the
+  cells: the first contact of the line of its movement stops it. A
+  boid in the circle (a door that closes on it) goes to the nearest
+  place of the edge at the start of its next step.
+- **The sight.** A line through the center of an obstacle with the
+  opacity `O` keeps `1 - O` of the sight, and a shorter line through
+  the circle keeps more: `(1 - O) ^ (L / D)` for the length `L` in a
+  circle of the diameter `D`. This is the law of the cells, with the
+  diameter as the side of one cell. The parts of the cells and of the
+  obstacles of a line are multiplied.
+- **The ground.** The `speed` and the `traction` of each obstacle that
+  has the boid in its circle multiply those of the cell of the boid.
+- **The key `grid`.** With `grid => Name` in its terrain, the obstacle
+  is on that land: it acts only on the boids with the option `grid` of
+  that name. A bird with `grid => none` flies over the rock, and sees
+  over it. With no such key, the obstacle acts on all the boids, also
+  on those with no grid. A world with no grid can thus have rocks and
+  smoke.
+- **The rule `avoid`** steers a boid around each obstacle that acts on
+  it. A boid with no such rule touches a rock, and slides around it.
+- **A change** is `boids:set_obstacle/5` again: a new center, a new
+  radius or a new terrain. The world sends one small fact to each node,
+  and not a grid.
+- **The cost.** A boid gets only the obstacles near it (see "The
+  world" in [A world of boids](world.md)). With no obstacle with a
+  terrain near a boid, its step costs the same as before. An obstacle
+  with an opacity near a boid costs one line for each neighbor that is
+  farther than the edge of the obstacle: about 0.15 µs for each line
+  and each obstacle. One rock or one cloud of smoke near a boid with 14
+  neighbors added 1.6 to 2.0 µs to a step of 5.0 µs. In a world of
+  1,000 boids among rooms, a step of all the boids (`boids:step/2`)
+  took 13.6 ms with no obstacle, 14.7 ms with 100 obstacles with no
+  terrain, 15.3 ms with 100 rocks and 15.5 ms with 100 clouds of smoke
+  (the radius 1.5, the median of 7 runs, and the runs differ by about
+  0.7 ms).
+- **The bytes for a node.** The fact of an obstacle with a terrain is
+  about 200 bytes. A door as cells is about 200 bytes too, with
+  `boids:set_terrain/4`. With `boids:set_grid/3`, it is a new grid for
+  each node: 4 KB for a grid of 60 x 60 cells, and 1,180 KB for a grid
+  of 1,024 x 1,024 cells.
+- **The limits.** A field of directions (`boids_field`) does not see an
+  obstacle: a boid that follows a field slides around a small rock, but
+  it can stop behind a large one. The rule `walls` does not see an
+  obstacle either: use the rule `avoid`. Use cells for the large things
+  that do not move, and obstacles for the few things that move or
+  change.
+
+### The heights
+
+A world with two dimensions is flat, but real walls are not all the
+same. A person sees over a low wall, a bridge stops only a tall
+animal, and a door with a gap at the floor shows the feet of the person
+behind it. A terrain thus has two heights: it starts at the key
+`bottom`, and it ends at the key `top`. The body of a boid has heights
+too (the option `body`): `bottom`, `top`, the height of its `legs` and
+the height of its `eye`.
+
+```erlang
+%% A low wall (w), a bridge (b), and a door with a gap at the floor (d).
+Town = boids_grid:from_rows([
+    "....w....b....d....",
+    "....w....b....d....",
+    "....w....b....d...."
+], #{terrains => #{
+    $w => #{blocked => true, top => 1.0},
+    $b => #{blocked => true, bottom => 3.0, top => 3.5},
+    $d => #{blocked => true, bottom => 0.3}
+}}),
+{ok, World} = boids:start_world(#{
+    bounds => {{0, 0}, {19, 3}},
+    defaults => #{tick => manual, grid => town, rules => []}
+}),
+ok = boids:set_grid(World, town, Town),
+Person = #{radius => 0.3, top => 1.8, eye => 1.7},
+Giraffe = #{radius => 1.0, top => 5.5, legs => 2.0, eye => 5.3},
+Bird = #{radius => 0.2, bottom => 10.0, top => 10.3},
+Cat = #{radius => 0.2, top => 0.25},
+%% Each boid goes to the right, 3 units in each second.
+[{ok, _} = boids:add(World, #{id => Id, pos => Pos, vel => {3.0, 0.0}, body => Body})
+ || {Id, Pos, Body} <- [
+        {ann, {2.5, 0.5}, Person}, {bird, {2.5, 2.5}, Bird},
+        {bob, {7.5, 0.5}, Person}, {tall, {7.5, 1.5}, Giraffe},
+        {cat, {12.5, 1.5}, Cat}, {eve, {12.5, 2.5}, Person}
+    ]],
+ok = boids:step(World, 1.0),
+At = fun(Id) -> {ok, #{pos := Pos}} = boids:lookup(World, Id), Pos end,
+%% The low wall stops Ann at its edge, and the bird flies over it.
+{Ax, 0.5} = At(ann),
+true = Ax < 4.0 andalso Ax > 3.99,
+{5.5, 2.5} = At(bird),
+%% Bob goes below the bridge, which stops the giraffe.
+{10.5, 0.5} = At(bob),
+{Tx, 1.5} = At(tall),
+true = Tx < 9.0 andalso Tx > 8.99,
+%% The cat goes through the gap of the door, which stops Eve.
+{15.5, 1.5} = At(cat),
+{Ex, 2.5} = At(eve),
+true = Ex < 14.0 andalso Ex > 13.99.
+```
+
+The sight has the same heights. A boid looks from the height of its
+eye to the top of a neighbor and, when a thing dims that line, to its
+bottom:
+
+```erlang
+Yard = boids_grid:from_rows([
+    "....w....d....",
+    "....w....d....",
+    "....w....d...."
+], #{terrains => #{
+    $w => #{blocked => true, top => 1.0},
+    $d => #{blocked => true, bottom => 0.3}
+}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {14, 3}}}),
+ok = boids:set_grid(World, yard, Yard),
+Person = #{radius => 0.3, top => 1.8, eye => 1.7},
+{ok, Space, Ann} = boids:join(World, #{id => ann, pos => {2.5, 1.5}, grid => yard, body => Person}),
+{ok, bob} = boids:add(World, #{id => bob, pos => {7.5, 1.5}, tick => manual, body => Person}),
+{ok, eve} = boids:add(World, #{id => eve, pos => {11.5, 1.5}, tick => manual, body => Person}),
+%% Ann sees Bob over the low wall. The door hides Eve.
+[#{id := bob}] = boids:sense(Space, Ann),
+%% A cat between the wall and the door looks from the height 0.25. It
+%% sees the feet of Eve below the door, and the wall hides Ann.
+Cat = boids_boid:new(#{id => cat, pos => {6.5, 1.5}, grid => yard, body => #{radius => 0.2, top => 0.25}}),
+[#{id := bob}, #{id := eve}] = boids:sense(Space, Cat).
+```
+
+Water has a depth with the same two keys. A fish near the surface sees
+a person who stands in a boat, and not a person who sits. A fish near
+the bed sees no one, and the person sees less of it:
+
+```erlang
+%% A lake: its bed is at the height 0, and its surface at the height 3.
+%% One cell of this water removes 30 % of the sight.
+Lake = boids_grid:from_rows([
+    "~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~"
+], #{terrains => #{$~ => #{opacity => 0.3, bottom => 0.0, top => 3.0}}}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {14, 3}}}),
+ok = boids:set_grid(World, lake, Lake),
+%% Two persons in boats, on the surface: Ann sits, and Bob stands.
+{ok, ann} = boids:add(World, #{
+    id => ann, pos => {1.5, 0.5}, tick => manual, body => #{radius => 0.3, bottom => 3.0, top => 4.0, eye => 3.9}
+}),
+{ok, bob} = boids:add(World, #{
+    id => bob, pos => {1.5, 2.5}, tick => manual, body => #{radius => 0.3, bottom => 3.0, top => 4.8, eye => 4.7}
+}),
+%% A fish at 10 units from the boats, at a depth below the surface.
+Fish = fun(Depth) ->
+    boids_boid:new(#{
+        pos => {11.5, 1.5}, grid => lake, perception => 30.0,
+        body => #{radius => 0.1, bottom => 2.9 - Depth, top => 3.0 - Depth}
+    })
+end,
+Space = boids:space(World),
+[#{id := bob}] = boids:sense(Space, Fish(0.5)),
+[] = boids:sense(Space, Fish(2.5)),
+%% The part of the sight that stays from the eye of Bob to a point at
+%% 10 units: near the surface, and near the bed.
+Near = boids_grid:clarity(Lake, {1.5, 2.5}, {11.5, 2.5}, none, {4.7, 2.5}),
+Deep = boids_grid:clarity(Lake, {1.5, 2.5}, {11.5, 2.5}, none, {4.7, 0.5}),
+true = Near > 0.4 andalso Deep < 0.11,
+%% Straight down from the boat to the same depth: 2.5 units of water.
+Down = boids_grid:clarity(Lake, {1.5, 2.5}, {1.5, 2.5}, none, {4.7, 0.5}),
+true = abs(Down - math:pow(0.7, 2.5)) < 1.0e-9.
+```
+
+- **The rule.** A thing stops, dims or pushes another thing only when
+  the two have a height in common. A terrain goes from its `bottom` to
+  its `top`, and a body does too. A touch counts: a cat with the top
+  0.3 does not go below a door with the bottom 0.3.
+- **A boid stands on a thing** when its bottom is at the top of that
+  thing, or over it: a cell or an obstacle does not stop a boid that
+  stands on it. A boid with `bottom => 3.5` walks on a bridge with
+  `top => 3.5`.
+- **The defaults change nothing.** A terrain with no heights goes from
+  the ground to the sky, and a body with no heights is at the ground.
+  Each wall then stops each boid, and hides the boids behind it.
+- **The walk.** A blocked cell, a blocked obstacle and a blocked body
+  stop only a boid whose body has a height in common with them. The
+  legs are a part of the body for the walk.
+- **The ground.** Mud and ice change the movement of a boid only when
+  its body starts at the ground: a bird is not slow over the mud.
+- **The sight.** A line of sight starts at the height of the eye, and
+  ends at the top or at the bottom of the neighbor. A cell, an obstacle
+  or a body dims the line only on the part of the line that is at its
+  heights. The same low wall hides a cat from a far person, and not
+  from a person who is at the wall.
+- **The length of a line** is its real length, with its heights: a
+  line that goes down is longer than its length on the map. Thus deep
+  water dims the line from a boat to a fish more than shallow water
+  does, also when the fish is below the boat. The heights have the unit
+  of the positions, and a height is 0 or more: put the height 0 at the
+  bed of the deepest water. The distance that a boid sees
+  (`perception`) stays a distance on the map.
+- **The legs.** A body hides only from the top of its legs to its top:
+  a cat sees between the legs of a giraffe. Use them for an animal
+  with long legs, a table, a cart.
+- **An obstacle** has the same two keys in its terrain
+  (`boids:set_obstacle/5`): a cloud with `bottom => 2.0`, a low rock
+  with `top => 0.5`.
+- **A boid with no body** is a point on the ground, and it looks from
+  the ground. It goes below a door with a gap: give a body with a `top`
+  to each boid that the door must stop.
+- **The rules.** The rule `walls` gets only the walls with a height in
+  common with the body, and the rule `avoid` only such obstacles. For
+  the rules `separation` and `dodge`, two bodies with no height in
+  common are two points.
+- **Three dimensions.** A world with three dimensions has no grid, and
+  the position of a boid has its height: the heights of the bodies and
+  of the obstacles have no effect there.
+- **The cost.** A grid in which no terrain has heights keeps nothing
+  more, and a step in which nothing that dims has heights makes one
+  line for each neighbor, as before. With heights, a boid makes a
+  second line for each neighbor that a thing dims. For one boid with 14
+  neighbors that each have a radius and the opacity 0.3, the sight and
+  the rules took 9.0 µs, and 10.1 µs when each boid also has a top and
+  an eye. In a world of 1,000 boids among rooms, a step of all the
+  boids (`boids:step/2`) took 13.6 ms with no body and 13.8 ms with the
+  body of a person (the radius 0.3, the top 1.8, the eye 1.7). With
+  walls that have the top 2.5, it took 13.5 ms. With walls that have
+  the top 1.0, over which each person sees more neighbors, it took
+  14.0 ms. When each person also has the opacity 0.3, it took 15.3 ms
+  and 14.9 ms (the median of 3 runs, and the runs differ by about
+  1 ms).
+- **The limits.**
+  - A terrain has one bottom and one top: a wall with a window is two
+    kinds of cells, and not one cell with a hole.
+  - The ground is flat. A boid on a bridge is a boid with its bottom
+    at the top of the bridge, and your code changes its body at the
+    start of the bridge. There are no slopes and no stairs.
+  - A boid makes two lines to a neighbor: to its top, and to its
+    bottom. It does not see a neighbor of which only the middle shows.
+  - A line straight up or down touches no circle: an obstacle or a
+    body does not dim the line to a neighbor at the same place on the
+    map. A cell does.
+  - A field of directions (`boids_field`) does not read the heights: a
+    bridge and a low wall are walls for a way. Make the field from a
+    grid in which the cells below the bridge are open.
+  - Light does not go through a gap. A lamp behind a door is a thing
+    of your game.
+
+These are the usual ways of games. The maps of Doom give a floor and a
+ceiling to each sector, and a thing goes through an opening only when
+its height fits. The tiles of Dwarf Fortress and the voxels of
+Minecraft have one more dimension for the same question. Two heights
+for each terrain and each body are less: a world that stays flat, with
+low walls, bridges, doors with a gap and birds.
 
 ## A grid of hexagons
 

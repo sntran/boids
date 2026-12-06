@@ -21,7 +21,8 @@ can be out of the box.
 
 ## The obstacles
 
-An obstacle has one row, and a second grid of cells is the index of the
+An obstacle has one row, with its terrain when it has one
+(`set_obstacle/5`, `boids_body`). A second grid of cells is the index of the
 obstacles: an obstacle is in each cell that it touches, and in each
 coarse cell (8 cells long on each side) that it touches. A boid gets
 only the obstacles near it (`obstacles/3`), with a read of the coarse
@@ -67,7 +68,7 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
 -export([lookup/2, owner/2, servers/1, near/3, seen/4, all/1, ordered/1, order/2, count/1, dim/1, fit/2, offset/3]).
 -export([relate/4, related/3, related_to/3, relations/2]).
 -export([show/2, nodes/1, set_nodes/2, home/2, place/3]).
--export([env/1, env/3, obstacles/1, obstacles/3, set_obstacle/4, remove_obstacle/2, set_time_scale/2]).
+-export([env/1, env/3, obstacles/1, obstacles/3, set_obstacle/4, set_obstacle/5, remove_obstacle/2, set_time_scale/2]).
 -export([set_grid/3, remove_grid/2, grid/2, set_field/3, remove_field/2, field/2]).
 -export([named/2, named/3, forget/1]).
 
@@ -99,6 +100,8 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     vel := vec(),
     group => term(),
     data => term(),
+    %% Only for a boid with a body.
+    body => boids_body:body(),
     pid => pid() | undefined,
     kind => kind(),
     %% The moves of the boid from node to node before this process, or
@@ -118,11 +121,13 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     data := term(),
     offset := vec(),
     dist := float(),
+    %% Only for a neighbor with a body.
+    body => boids_body:body(),
     %% Only from boids_boid:perceive/3, for a neighbor that the boid
     %% sees through cells with an opacity: less than 1.
     clarity => float()
 }.
--type obstacle() :: #{id := term(), pos := vec(), radius := number()}.
+-type obstacle() :: #{id := term(), pos := vec(), radius := number(), terrain => boids_body:terrain()}.
 -type env() :: #{
     bounds := {vec(), vec()} | undefined,
     wrap := boolean(),
@@ -130,9 +135,10 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
     time_scale := number()
 }.
 
-%% A row: {Id, Pos, Vel, Group, Data, Cell, Pid, Kind, Order, Last}. Kind
-%% tells which process has the boid: a gen_boid (server), or another
-%% process (process).
+%% A row: {Id, Pos, Vel, Group, Data, Body, Cell, Pid, Kind, Order, Last}.
+%% Body is the body of the boid (boids_body:body/1), or none. Kind tells
+%% which process has the boid: a gen_boid (server), or another process
+%% (process).
 %%
 %% Order is the place of the row in all/1: {Number, Node}. The space
 %% gives the next number to a boid that comes, on the node where it
@@ -142,8 +148,8 @@ near a border (`show/2`): `near/3` and `lookup/2` give them, and
 %% row of show/2 is none.
 %%
 %% The grid has a copy of the row in the cell of its position:
-%% {Cell, Id, Pos, Vel, Group, Data}. One read of a cell gives all its
-%% boids, with no read of their rows.
+%% {Cell, Id, Pos, Vel, Group, Data, Body}. One read of a cell gives all
+%% its boids, with no read of their rows.
 %%
 %% A write changes the row, adds the new copy, then removes the old copy
 %% (specs/Space.tla). Last is that old copy, or none: when the process
@@ -178,8 +184,9 @@ new(Opts) ->
     ets:insert(Meta, [{nodes, [node()]}, {order, 0}]),
     %% The facts of the world, which only the owner writes: the scale of
     %% the time, one row for each obstacle ({{obstacle, Id}, Pos,
-    %% Radius}), the version of the obstacles, and one row for each
-    %% grid ({{grid, Name}, Grid}).
+    %% Radius, Terrain}, with the terrain none for an obstacle that has
+    %% none), the version of the obstacles, and one row for each grid
+    %% ({{grid, Name}, Grid}).
     Facts = ets:new(boids_facts, [set, protected, {read_concurrency, true}]),
     ets:insert(Facts, [{time_scale, 1.0}, {obstacle_version, 0}]),
     %% The number of the changes of the facts that a process keeps (the
@@ -256,23 +263,24 @@ insert_new(Space = #{rows := Rows, grid := Grid}, Entry = #{pos := Pos}) ->
 
 -doc """
 Write the row of a boid that is in the space: its position, its
-velocity, its group and its data. The result is `false` when the id is
+velocity, its group, its data and its body. The result is `false` when the id is
 not in the space. Only the process of the boid calls this function.
 """.
 -spec put(space(), entry() | boids_boid:boid()) -> boolean().
-put(Space = #{rows := Rows, grid := Grid}, #{id := Id, pos := Pos, vel := Vel, group := Group, data := Data}) ->
+put(Space = #{rows := Rows, grid := Grid}, Entry = #{id := Id, pos := Pos, vel := Vel, group := Group, data := Data}) ->
     case ets:lookup(Rows, Id) of
-        [Row = {_, _, _, _, _, _, Pid, Kind, Order, _}] ->
+        [Row = {_, _, _, _, _, _, _, Pid, Kind, Order, _}] ->
             Old = spot(Row),
             Cell = cell(Space, Pos),
-            case {Cell, Id, Pos, Vel, Group, Data} of
+            Body = body(Entry),
+            case {Cell, Id, Pos, Vel, Group, Data, Body} of
                 Old ->
                     true;
                 New ->
                     %% The new copy comes before the removal of the old
                     %% copy, so a reader always finds the boid in its cell
                     %% (specs/Space.tla, InsertFirst).
-                    ets:insert(Rows, {Id, Pos, Vel, Group, Data, Cell, Pid, Kind, Order, Old}),
+                    ets:insert(Rows, {Id, Pos, Vel, Group, Data, Body, Cell, Pid, Kind, Order, Old}),
                     ets:insert(Grid, New),
                     ets:delete_object(Grid, Old)
             end;
@@ -314,14 +322,14 @@ The process that has a boid: `{server, Pid}` for a `gen_boid`, and
 -spec owner(space(), term()) -> {kind(), pid()} | error.
 owner(#{rows := Rows}, Id) ->
     case ets:lookup(Rows, Id) of
-        [{_, _, _, _, _, _, Pid, Kind, _, _}] -> {Kind, Pid};
+        [{_, _, _, _, _, _, _, Pid, Kind, _, _}] -> {Kind, Pid};
         [] -> error
     end.
 
 -doc "The processes of the boids whose process is a `gen_boid`.".
 -spec servers(space()) -> [pid()].
 servers(#{rows := Rows}) ->
-    ets:select(Rows, [{{'_', '_', '_', '_', '_', '_', '$1', server, '_', '_'}, [], ['$1']}]).
+    ets:select(Rows, [{{'_', '_', '_', '_', '_', '_', '_', '$1', server, '_', '_'}, [], ['$1']}]).
 
 -doc """
 All the rows of the boids of this node, in the order in which the boids
@@ -349,9 +357,11 @@ ordered(#{rows := Rows}) ->
     %% boid of another node, which shows itself near a border, has none.
     %% The table makes the maps, and the sort compares the number first:
     %% that is faster than a sort of the rows.
+    %% Only a boid with a body has the key body.
     Entry = #{id => '$1', pos => '$2', vel => '$3', group => '$4', data => '$5', pid => '$6'},
-    Head = {'$1', '$2', '$3', '$4', '$5', '_', '$6', '$7', {'$8', '$9'}, '_'},
-    lists:sort(ets:select(Rows, [{Head, [], [{{'$8', '$9', '$1', '$7', Entry}}]}])).
+    Head = fun(Body) -> {'$1', '$2', '$3', '$4', '$5', Body, '_', '$6', '$7', {'$8', '$9'}, '_'} end,
+    Row = fun(Map) -> [{{'$8', '$9', '$1', '$7', Map}}] end,
+    lists:sort(ets:select(Rows, [{Head(none), [], Row(Entry)}, {Head('$10'), [], Row(Entry#{body => '$10'})}])).
 
 -doc """
 The order of a boid of this node (`ordered/1`), or `new` for an id that
@@ -360,14 +370,14 @@ has no row of a boid of this node.
 -spec order(space(), term()) -> order() | new.
 order(#{rows := Rows}, Id) ->
     case ets:lookup(Rows, Id) of
-        [{_, _, _, _, _, _, _, Kind, Order, _}] when is_atom(Kind) -> Order;
+        [{_, _, _, _, _, _, _, _, Kind, Order, _}] when is_atom(Kind) -> Order;
         _ -> new
     end.
 
 -doc "The number of rows of the boids of this node.".
 -spec count(space()) -> non_neg_integer().
 count(#{rows := Rows}) ->
-    ets:select_count(Rows, [{{'_', '_', '_', '_', '_', '_', '_', '$1', '_', '_'}, [{is_atom, '$1'}], [true]}]).
+    ets:select_count(Rows, [{{'_', '_', '_', '_', '_', '_', '_', '_', '$1', '_', '_'}, [{is_atom, '$1'}], [true]}]).
 
 -doc """
 The size of the vectors of the space: that of its box, or that of its
@@ -450,7 +460,7 @@ query({X, Y, Z}, {Wx, Wy, Wz}, Radius) ->
     {float(X), float(Y), float(Z), float(Wx), float(Wy), float(Wz), float(Radius), Radius * Radius * 1.000001}.
 
 %% The boids of a list in the radius, as {Dist, Offset, Vel, Group,
-%% Data, Id, Pos}: the order of a sort of these tuples does not depend on
+%% Data, Id, Pos, Body}: the order of a sort of these tuples does not depend on
 %% the ids, except for boids that are the same in all else. The offset is
 %% that of offset/3.
 within(Spots, {X, Y, Radius, Limit}, Acc) -> within2(Spots, X, Y, Radius, Limit, Acc);
@@ -458,45 +468,45 @@ within(Spots, {X, Y, Z, Radius, Limit}, Acc) -> within3(Spots, X, Y, Z, Radius, 
 within(Spots, {X, Y, Wx, Wy, Radius, Limit}, Acc) -> wrap2(Spots, X, Y, Wx, Wy, Radius, Limit, Acc);
 within(Spots, {X, Y, Z, Wx, Wy, Wz, Radius, Limit}, Acc) -> wrap3(Spots, X, Y, Z, Wx, Wy, Wz, Radius, Limit, Acc).
 
-within2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data} | Rest], X, Y, Radius, Limit, Acc) when
+within2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data, Body} | Rest], X, Y, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Limit)
 ->
     Dx = Ox - X,
     Dy = Oy - Y,
     Near = in_radius(Dx * Dx + Dy * Dy, Radius, Limit),
-    within2(Rest, X, Y, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Acc));
+    within2(Rest, X, Y, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Body, Acc));
 within2([], _X, _Y, _Radius, _Limit, Acc) ->
     Acc.
 
-within3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data} | Rest], X, Y, Z, Radius, Limit, Acc) when
+within3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data, Body} | Rest], X, Y, Z, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Z), is_float(Limit)
 ->
     Dx = Ox - X,
     Dy = Oy - Y,
     Dz = Oz - Z,
     Near = in_radius(Dx * Dx + Dy * Dy + Dz * Dz, Radius, Limit),
-    within3(Rest, X, Y, Z, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Acc));
+    within3(Rest, X, Y, Z, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Body, Acc));
 within3([], _X, _Y, _Z, _Radius, _Limit, Acc) ->
     Acc.
 
-wrap2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data} | Rest], X, Y, Wx, Wy, Radius, Limit, Acc) when
+wrap2([{_Cell, Id, Other = {Ox, Oy}, Vel, Group, Data, Body} | Rest], X, Y, Wx, Wy, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Wx), is_float(Wy), is_float(Limit)
 ->
     Dx = short(Ox - X, Wx),
     Dy = short(Oy - Y, Wy),
     Near = in_radius(Dx * Dx + Dy * Dy, Radius, Limit),
-    wrap2(Rest, X, Y, Wx, Wy, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Acc));
+    wrap2(Rest, X, Y, Wx, Wy, Radius, Limit, found(Near, Id, {Dx, Dy}, Other, Vel, Group, Data, Body, Acc));
 wrap2([], _X, _Y, _Wx, _Wy, _Radius, _Limit, Acc) ->
     Acc.
 
-wrap3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data} | Rest], X, Y, Z, Wx, Wy, Wz, Radius, Limit, Acc) when
+wrap3([{_Cell, Id, Other = {Ox, Oy, Oz}, Vel, Group, Data, Body} | Rest], X, Y, Z, Wx, Wy, Wz, Radius, Limit, Acc) when
     is_float(X), is_float(Y), is_float(Z), is_float(Wx), is_float(Wy), is_float(Wz), is_float(Limit)
 ->
     Dx = short(Ox - X, Wx),
     Dy = short(Oy - Y, Wy),
     Dz = short(Oz - Z, Wz),
     Near = in_radius(Dx * Dx + Dy * Dy + Dz * Dz, Radius, Limit),
-    wrap3(Rest, X, Y, Z, Wx, Wy, Wz, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Acc));
+    wrap3(Rest, X, Y, Z, Wx, Wy, Wz, Radius, Limit, found(Near, Id, {Dx, Dy, Dz}, Other, Vel, Group, Data, Body, Acc));
 wrap3([], _X, _Y, _Z, _Wx, _Wy, _Wz, _Radius, _Limit, Acc) ->
     Acc.
 
@@ -513,17 +523,22 @@ in_radius(Dist2, Radius, Limit) when Dist2 =< Limit ->
 in_radius(_Dist2, _Radius, _Limit) ->
     far.
 
-found(far, _Id, _Offset, _Other, _Vel, _Group, _Data, Acc) -> Acc;
-found(Dist, Id, Offset, Other, Vel, Group, Data, Acc) -> [{Dist, Offset, Vel, Group, Data, Id, Other} | Acc].
+found(far, _Id, _Offset, _Other, _Vel, _Group, _Data, _Body, Acc) -> Acc;
+found(Dist, Id, Offset, Other, Vel, Group, Data, Body, Acc) -> [{Dist, Offset, Vel, Group, Data, Id, Other, Body} | Acc].
 
-%% With wrap, a reader sees a boid at the nearest of its positions.
-neighbor(Widths, Pos, {Dist, Offset, Vel, Group, Data, Id, Other}) ->
+%% With wrap, a reader sees a boid at the nearest of its positions. Only
+%% a neighbor with a body has the key body.
+neighbor(Widths, Pos, {Dist, Offset, Vel, Group, Data, Id, Other, Body}) ->
     At =
         case Widths of
             none -> Other;
             _ -> boids_vec:add(Pos, Offset)
         end,
-    #{id => Id, pos => At, vel => Vel, group => Group, data => Data, offset => Offset, dist => Dist}.
+    Neighbor = #{id => Id, pos => At, vel => Vel, group => Group, data => Data, offset => Offset, dist => Dist},
+    case Body of
+        none -> Neighbor;
+        _ -> Neighbor#{body => Body}
+    end.
 
 -doc """
 The vector from the point `From` to the point `To`. With `wrap`, it is
@@ -563,7 +578,11 @@ env(Space = #{bounds := Bounds, wrap := Wrap, facts := Facts}, Pos, Reach) ->
         time_scale => ets:lookup_element(Facts, time_scale, 2)
     }.
 
--doc "All the obstacles of the space, in the order of their ids.".
+-doc """
+All the obstacles of the space, in the order of their ids: maps with
+`id`, `pos` and `radius`. An obstacle of `set_obstacle/5` also has the
+key `terrain`, with all the keys of its terrain (`boids_body`).
+""".
 -spec obstacles(space()) -> [obstacle()].
 obstacles(#{facts := Facts}) ->
     [obstacle(Row) || Row <- all_obstacles(Facts)].
@@ -608,7 +627,7 @@ obstacles(Space = #{facts := Facts, obstacle_cells := Cells}, Pos, Reach) when i
 %% The rows of all the obstacles, in the order of their ids. A row that
 %% a write changes during the read is in the result one time.
 all_obstacles(Facts) ->
-    lists:sort(ets:match_object(Facts, {{obstacle, '_'}, '_', '_'})).
+    lists:sort(ets:match_object(Facts, {{obstacle, '_'}, '_', '_', '_'})).
 
 %% The ids of the obstacles in the cells to the distance Reach from Pos,
 %% and of the large obstacles, in their order. False when a read of all
@@ -644,18 +663,30 @@ coarse(Space = #{cell_size := Size}) ->
 
 %% True when the obstacle of a row is at the distance Reach or less
 %% from Pos, with a center of the same size.
-reaches(Space, Pos, Reach, {{obstacle, _Id}, At, Radius}) when tuple_size(At) =:= tuple_size(Pos) ->
+reaches(Space, Pos, Reach, {{obstacle, _Id}, At, Radius, _Terrain}) when tuple_size(At) =:= tuple_size(Pos) ->
     Limit = Reach + Radius,
     boids_vec:norm2(offset(Space, Pos, At)) =< Limit * Limit;
 reaches(_Space, _Pos, _Reach, _Row) ->
     false.
 
-obstacle({{obstacle, Id}, Pos, Radius}) ->
-    #{id => Id, pos => Pos, radius => Radius}.
+obstacle({{obstacle, Id}, Pos, Radius, none}) ->
+    #{id => Id, pos => Pos, radius => Radius};
+obstacle({{obstacle, Id}, Pos, Radius, Terrain}) ->
+    #{id => Id, pos => Pos, radius => Radius, terrain => Terrain}.
 
 -doc """
-Add an obstacle, or change it: a circle (a sphere in 3D) with the center
-`Pos`. Call it again to move the obstacle.
+Add an obstacle with no terrain, or change it: a circle (a sphere in
+3D) with the center `Pos`. Only the rule `avoid` sees such an obstacle.
+See `set_obstacle/5`.
+""".
+-spec set_obstacle(space(), term(), vec(), number()) -> ok.
+set_obstacle(Space, Id, Pos, Radius) ->
+    write_obstacle(Space, Id, Pos, Radius, none).
+
+-doc """
+Add an obstacle with a terrain, or change it: a circle (a sphere in 3D)
+with the center `Pos`, and the keys of a body (`boids_body`). Call it
+again to move the obstacle, or to change its radius or its terrain.
 
 Only the owner of the space calls this function: in a world, the
 process of the world (`boids_world:set/3`). Another process gets the
@@ -664,23 +695,26 @@ the writes of the obstacles come one after the other.
 
 A center that is not a vector, or that does not have the size of the
 vectors of the space, gives the error `badarg`. So does a radius that is
-not a number of 0 or more.
+not a number of 0 or more, and a bad terrain.
 
 The obstacle goes into the cells that it touches. The write adds the
 new cells, then changes the row, then removes the old cells.
 """.
--spec set_obstacle(space(), term(), vec(), number()) -> ok.
-set_obstacle(Space = #{facts := Facts, obstacle_cells := Cells}, Id, Pos, Radius) ->
+-spec set_obstacle(space(), term(), vec(), number(), boids_body:terrain() | map() | [{atom(), term()}]) -> ok.
+set_obstacle(Space, Id, Pos, Radius, Terrain) ->
+    write_obstacle(Space, Id, Pos, Radius, boids_body:terrain(Terrain)).
+
+write_obstacle(Space = #{facts := Facts, obstacle_cells := Cells}, Id, Pos, Radius, Terrain) ->
     Size = dim(Space),
     Good =
         boids_vec:is_vec(Pos) andalso boids_vec:is_size(Radius) andalso
             (Size =:= undefined orelse Size =:= tuple_size(Pos)),
     Good orelse error(badarg),
     New = obstacle_cells(Space, Pos, Radius),
-    Old = [Cell || {_, At, R} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
+    Old = [Cell || {_, At, R, _} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
     write_obstacles(Facts, fun() ->
         ets:insert(Cells, [{Cell, Id} || Cell <- New -- Old]),
-        ets:insert(Facts, {{obstacle, Id}, Pos, Radius}),
+        ets:insert(Facts, {{obstacle, Id}, Pos, Radius, Terrain}),
         [ets:delete_object(Cells, {Cell, Id}) || Cell <- Old -- New]
     end).
 
@@ -690,7 +724,7 @@ for `set_obstacle/4`.
 """.
 -spec remove_obstacle(space(), term()) -> ok.
 remove_obstacle(Space = #{facts := Facts, obstacle_cells := Cells}, Id) ->
-    Old = [Cell || {_, At, R} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
+    Old = [Cell || {_, At, R, _} <- ets:lookup(Facts, {obstacle, Id}), Cell <- obstacle_cells(Space, At, R)],
     write_obstacles(Facts, fun() ->
         ets:delete(Facts, {obstacle, Id}),
         [ets:delete_object(Cells, {Cell, Id}) || Cell <- Old]
@@ -938,13 +972,14 @@ show(Space = #{rows := Rows, grid := Grid}, Entry = #{id := Id, pos := Pos, vel 
             %% A row of another node has no place in the order of this
             %% node.
             insert_new(Space, Entry#{kind => Kind, order => none});
-        [Row = {_, _, _, _, _, _, _, {ghost, _}, _, _}] ->
+        [Row = {_, _, _, _, _, _, _, _, {ghost, _}, _, _}] ->
             Old = spot(Row),
             Cell = cell(Space, Pos),
             Group = maps:get(group, Entry, default),
             Data = maps:get(data, Entry, undefined),
-            New = {Cell, Id, Pos, Vel, Group, Data},
-            ets:insert(Rows, {Id, Pos, Vel, Group, Data, Cell, Pid, Kind, none, Old}),
+            Body = body(Entry),
+            New = {Cell, Id, Pos, Vel, Group, Data, Body},
+            ets:insert(Rows, {Id, Pos, Vel, Group, Data, Body, Cell, Pid, Kind, none, Old}),
             %% As a write of a boid: the new copy, then the removal of
             %% the old copy (specs/Space.tla, InsertFirst).
             New =:= Old orelse (ets:insert(Grid, New) andalso ets:delete_object(Grid, Old)),
@@ -991,7 +1026,11 @@ row(Space, #{id := Id, pos := Pos, vel := Vel} = Entry) ->
     Data = maps:get(data, Entry, undefined),
     Pid = maps:get(pid, Entry, undefined),
     Order = next(Space, maps:get(order, Entry, new)),
-    {Id, Pos, Vel, Group, Data, cell(Space, Pos), Pid, maps:get(kind, Entry, process), Order, none}.
+    {Id, Pos, Vel, Group, Data, body(Entry), cell(Space, Pos), Pid, maps:get(kind, Entry, process), Order, none}.
+
+%% The body of an entry, or none.
+body(#{body := Body}) -> Body;
+body(_Entry) -> none.
 
 %% The order of a new row. A boid that comes to the world gets the next
 %% number of the space. A boid that comes from another node has an order
@@ -1007,11 +1046,14 @@ next(#{meta := Meta}, Order = {Number, _Node}) ->
 next(_Space, none) ->
     none.
 
-entry({Id, Pos, Vel, Group, Data, _Cell, Pid, _Kind, _Order, _Last}) ->
-    #{id => Id, pos => Pos, vel => Vel, group => Group, data => Data, pid => Pid}.
+%% Only a boid with a body has the key body.
+entry({Id, Pos, Vel, Group, Data, none, _Cell, Pid, _Kind, _Order, _Last}) ->
+    #{id => Id, pos => Pos, vel => Vel, group => Group, data => Data, pid => Pid};
+entry({Id, Pos, Vel, Group, Data, Body, _Cell, Pid, _Kind, _Order, _Last}) ->
+    #{id => Id, pos => Pos, vel => Vel, group => Group, data => Data, pid => Pid, body => Body}.
 
-spot({Id, Pos, Vel, Group, Data, Cell, _Pid, _Kind, _Order, _Last}) ->
-    {Cell, Id, Pos, Vel, Group, Data}.
+spot({Id, Pos, Vel, Group, Data, Body, Cell, _Pid, _Kind, _Order, _Last}) ->
+    {Cell, Id, Pos, Vel, Group, Data, Body}.
 
 %% The cell of a point. With wrap, the cells start at the minimum of the
 %% box, and a point out of the box is in the cell of its point in the box.

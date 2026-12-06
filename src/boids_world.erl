@@ -99,7 +99,7 @@ Use the functions of `boids`. A world starts with
 -behavior(gen_server).
 
 -export([start_link/2, options/1, space/1, sup/1, boid_sup/1, join/3, leave/3]).
--export([relate/5, unrelate/4, relations/1, set/3, merge/2, facts/1]).
+-export([relate/5, unrelate/4, relations/1, set/3, change/3, merge/2, facts/1]).
 -export([settle/2, settle/3, find/2, find_local/2, moved/3, adopt/5]).
 
 %% A row of a boid of another node that gets no update in this time goes.
@@ -221,7 +221,7 @@ boids of the world perceive, and that is not a boid:
 | Key | Value |
 |---|---|
 | `time_scale` | The scale of the time: a number from 0 to 1.0e100. |
-| `{obstacle, Id}` | An obstacle: `{Pos, Radius}`, or `none` to remove it. |
+| `{obstacle, Id}` | An obstacle: `{Pos, Radius}`, `{Pos, Radius, Terrain}` for an obstacle with a terrain (`boids_body`), or `none` to remove it. |
 | `{grid, Name}` | A grid of `boids_grid`, or `none` to remove it. |
 | `{field, Name}` | A field of `boids_field`, or `none` to remove it. |
 
@@ -240,7 +240,7 @@ connection again. With no answer of a node in the time limit
 the change, and the node that is slow gets it later.
 
 `boids:set_time_scale/2`, `boids:set_obstacle/4`,
-`boids:remove_obstacle/2`, `boids:set_grid/3`, `boids:remove_grid/2`,
+`boids:set_obstacle/5`, `boids:remove_obstacle/2`, `boids:set_grid/3`, `boids:remove_grid/2`,
 `boids:set_field/3` and `boids:remove_field/2` use this function.
 """.
 -spec set(
@@ -251,6 +251,36 @@ set(#{owner := Server}, Key, Value) ->
     set(Server, Key, Value);
 set(Server, Key, Value) ->
     tell(Server, {set, Key, Value}).
+
+-doc """
+Change a part of a fact of the world, on all its nodes: the fact gets a
+new value, which is its value with the change `Change`.
+
+| Key | Change | The new value |
+|---|---|---|
+| `{grid, Name}` | `{set_terrain, Cells, Terrain}` | The grid with that terrain in those cells (`boids_grid:set_terrain/3`). |
+
+The process of the world of this node makes the new value, and writes
+it as `set/3` does. It sends only the change to the worlds of the other
+nodes, with the version of the fact before the change: a change of some
+cells of a large grid is a small message. A node that has the fact with
+that version makes the same new value from it. A node that has another
+version of the fact cannot use the change: it asks this node for the
+fact, and gets its full value. A node that has a later version keeps
+it, as for each fact.
+
+The results are those of `set/3`. The result is `{error, not_found}`
+when the world has no fact for the key, and `{error, badarg}` for a
+change that the fact cannot have: the world does not change.
+
+`boids:set_terrain/4` uses this function.
+""".
+-spec change(server() | boids_space:space(), {grid, term()}, {set_terrain, [boids_grid:cell()], term()}) ->
+    ok | {error, badarg | not_found | timeout}.
+change(#{owner := Server}, Key, Change) ->
+    change(Server, Key, Change);
+change(Server, Key, Change) ->
+    tell(Server, {change, Key, Change}).
 
 -doc """
 Give facts with their versions to the world, on all its nodes: a list
@@ -564,6 +594,30 @@ handle_call({set, Key, Value, Ack}, _From, State0 = #{space := Space, clock := C
     catch
         error:badarg -> {reply, {error, badarg}, State0}
     end;
+handle_call({change, Key, Change, Ack}, _From, State0 = #{space := Space, facts := Facts, clock := Clock}) ->
+    case Facts of
+        #{Key := {Base, Value}} when Value =/= none ->
+            %% As for a set, a bad change of a caller must not stop the
+            %% world.
+            try
+                New = changed(Key, Value, Change),
+                ok = write(Space, Key, New),
+                Counter = max(Clock + 1, erlang:system_time(microsecond)),
+                Version = {Counter, node()},
+                State = #{peers := Peers} = keep({Key, New, Version}, State0),
+                %% The other nodes get the change, and not the new
+                %% value: each of them makes the value from the fact
+                %% that it has, when that is the fact with the version
+                %% Base. If not, it asks this process for the fact.
+                Message = {change, Key, Base, Change, Version, self(), Ack},
+                Sent = [Pid || Pid <- Peers, erlang:send(Pid, Message, [noconnect]) =:= ok],
+                {reply, {ok, Sent}, State}
+            catch
+                error:badarg -> {reply, {error, badarg}, State0}
+            end;
+        _ ->
+            {reply, {error, not_found}, State0}
+    end;
 handle_call({merge, Facts, Ack}, _From, State0 = #{peers := Peers}) ->
     %% The facts of a save, with their versions. This node takes them as
     %% the facts of a node that comes to the world, and it gives them to
@@ -614,6 +668,48 @@ handle_info({fact, Fact, Ack}, State) ->
     Learned = learn(Fact, State),
     _ = erlang:send(Ack, {Ack, self()}, [noconnect]),
     {noreply, Learned};
+handle_info({change, Key, Base, Change, Version = {Counter, _Node}, From, Ack}, State0 = #{facts := Facts, clock := Clock}) ->
+    %% A change of a part of a fact on another node: this node gets the
+    %% change, and not the new value (specs/Facts.tla, Learn: the
+    %% change is the new fact for a node that has the fact before it).
+    State = State0#{clock := max(Clock, Counter)},
+    case Facts of
+        #{Key := {Base, Value}} ->
+            %% This node has the fact that the other node changed: the
+            %% same change makes the same new value.
+            try changed(Key, Value, Change) of
+                New ->
+                    Learned = learn({Key, New, Version}, State),
+                    _ = erlang:send(Ack, {Ack, self()}, [noconnect]),
+                    {noreply, Learned}
+            catch
+                %% A kind of change that this version of the library
+                %% does not know: the node asks for the new value.
+                error:badarg -> {noreply, want(Key, From, Ack, State)}
+            end;
+        #{Key := {Have, _Value}} when Version =< Have ->
+            %% This node has a later fact, which wins.
+            _ = erlang:send(Ack, {Ack, self()}, [noconnect]),
+            {noreply, State};
+        _ ->
+            %% This node does not have the fact that the other node
+            %% changed: two nodes changed the fact at the same time, or
+            %% a fact is on its way. It cannot make the new value.
+            {noreply, want(Key, From, Ack, State)}
+    end;
+handle_info({want, Key, Pid, Ack}, State = #{facts := Facts}) ->
+    %% A node could not use a change of this node: it gets the fact as
+    %% this node has it now.
+    case Facts of
+        #{Key := {Version, Value}} ->
+            _ = erlang:send(Pid, {fact, {Key, Value, Version}, Ack}, [noconnect]);
+        _ ->
+            %% The fact was removed, and its mark was dropped: that
+            %% node got the removal, or gets it. This node answers for
+            %% it, so that the caller does not wait.
+            _ = erlang:send(Ack, {Ack, Pid}, [noconnect])
+    end,
+    {noreply, State};
 handle_info({facts, Facts}, State) ->
     %% All the facts of a node that has a connection to this node now: a
     %% new node, or a node after a split of the network.
@@ -819,11 +915,24 @@ unrelate(Id, State = #{space := Space, links := Links0}) ->
 write(Space, time_scale, Scale) -> boids_space:set_time_scale(Space, Scale);
 write(Space, {obstacle, Id}, none) -> boids_space:remove_obstacle(Space, Id);
 write(Space, {obstacle, Id}, {Pos, Radius}) -> boids_space:set_obstacle(Space, Id, Pos, Radius);
+write(Space, {obstacle, Id}, {Pos, Radius, Terrain}) -> boids_space:set_obstacle(Space, Id, Pos, Radius, Terrain);
 write(Space, {grid, Name}, none) -> boids_space:remove_grid(Space, Name);
 write(Space, {grid, Name}, Grid) -> boids_space:set_grid(Space, Name, Grid);
 write(Space, {field, Name}, none) -> boids_space:remove_field(Space, Name);
 write(Space, {field, Name}, Field) -> boids_space:set_field(Space, Name, Field);
 write(_Space, _Key, _Value) -> error(badarg).
+
+%% Ask the world process From of another node for the fact of a key:
+%% its answer is the fact, with the Ack of the caller that waits.
+want(Key, From, Ack, State) ->
+    _ = erlang:send(From, {want, Key, self(), Ack}, [noconnect]),
+    State.
+
+%% The value of a fact with a change of a part of it. A new kind of
+%% change is a new clause. A change that the fact cannot have gives the
+%% error badarg.
+changed({grid, _Name}, Grid, {set_terrain, Cells, Terrain}) -> boids_grid:set_terrain(Grid, Cells, Terrain);
+changed(_Key, _Value, _Change) -> error(badarg).
 
 %% A fact with its version has this form. A caller can give a term that
 %% is not a fact: the world must not stop then.

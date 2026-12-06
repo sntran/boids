@@ -330,6 +330,72 @@ defmodule BoidsSaveTest do
       assert ids(new) == [:a]
     end
 
+    test "a boid with a body comes back with it, and the flock moves as before" do
+      rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
+
+      start = fn ->
+        world = world(bounds: @box)
+
+        for {id, pos} <- [a: {10, 10}, b: {11, 10}, c: {10.5, 11}] do
+          {:ok, ^id} =
+            :boids.add(world, still(id: id, pos: pos, rules: rules, body: %{radius: 0.4, opacity: 0.5}))
+        end
+
+        {:ok, :point} = :boids.add(world, still(id: :point, pos: {12, 12}, rules: rules))
+        world
+      end
+
+      world = start.()
+      steps(world, 80)
+      straight = rows(world)
+      :ok = :boids.stop_world(world)
+
+      world = start.()
+      steps(world, 30)
+      save = :boids.export(world)
+      assert saved(save, :a).boid.body == :boids_body.body(%{radius: 0.4, opacity: 0.5, blocked: false})
+      assert saved(save, :point).boid.body == :none
+      {new, {:ok, %{started: started, facts: :ok}}} = load_again(world, [bounds: @box], save)
+      assert Enum.sort(started) == [:a, :b, :c, :point]
+      assert {:ok, %{body: %{radius: 0.4, opacity: 0.5}}} = :boids.lookup(new, :a)
+      refute is_map_key(elem(:boids.lookup(new, :point), 1), :body)
+      steps(new, 50)
+      assert rows(new) == straight
+    end
+
+    test "an obstacle with a terrain comes back with it, and stops a boid as before" do
+      start = fn ->
+        world = world(bounds: @box)
+        :ok = :boids.set_obstacle(world, :rock, {10, 1}, 3, %{blocked: true})
+        :ok = :boids.set_obstacle(world, :smoke, {30, 30}, 5, opacity: 0.7, data: :grey)
+        {:ok, :a} = :boids.add(world, still(id: :a, max_speed: 5, rules: [{:seek, 1.0, %{target: {20, 0}}}]))
+        world
+      end
+
+      world = start.()
+      steps(world, 200)
+      straight = rows(world)
+      :ok = :boids.stop_world(world)
+
+      world = start.()
+      steps(world, 40)
+      obstacles = :boids.obstacles(world)
+
+      assert [%{id: :rock, terrain: %{blocked: true}}, %{id: :smoke, terrain: %{opacity: 0.7, data: :grey}}] =
+               obstacles
+
+      {new, {:ok, %{started: [:a], facts: :ok}}} = load_again(world, [bounds: @box], :boids.export(world))
+      assert :boids.obstacles(new) == obstacles
+
+      # The boid goes around the rock, on the same way as with no save.
+      for _ <- 1..160 do
+        :ok = :boids.step(new, 0.05)
+        assert Enum.all?(:boids.snapshot(new), fn %{pos: pos} -> :boids_vec.dist(pos, {10, 1}) > 3 end)
+      end
+
+      assert rows(new) == straight
+    end
+
     test "a world with a grid, a field, obstacles and a scale of the time comes back with them" do
       # A wall with a door of two cells. The boids start at its left, and the goal is at its right.
       grid = :boids_grid.new(size: {40, 30}, blocked: for(j <- 0..29, j not in [14, 15], do: {20, j}))

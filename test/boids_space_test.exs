@@ -150,8 +150,11 @@ defmodule BoidsSpaceTest do
       cell = fn space, pos ->
         id = make_ref()
         true = :boids_space.insert_new(space, entry(id, pos))
-        [{^id, ^pos, _vel, _group, _data, cell, _pid, _kind, _order, _last}] = :ets.lookup(space.rows, id)
-        assert [{^cell, ^id, ^pos, _, _, _}] = :ets.lookup(space.grid, cell)
+
+        [{^id, ^pos, _vel, _group, _data, :none, cell, _pid, _kind, _order, _last}] =
+          :ets.lookup(space.rows, id)
+
+        assert [{^cell, ^id, ^pos, _, _, _, :none}] = :ets.lookup(space.grid, cell)
         cell
       end
 
@@ -177,7 +180,7 @@ defmodule BoidsSpaceTest do
     test "put/2 moves the row to the cell of its new position", %{space: space} do
       :boids_space.insert_new(space, entry(:a, {1, 2}))
       assert :boids_space.put(space, %{id: :a, pos: {95, -42}, vel: {0, 0}, group: :default, data: nil})
-      assert :ets.tab2list(space.grid) == [{{9, -5}, :a, {95, -42}, {0, 0}, :default, nil}]
+      assert :ets.tab2list(space.grid) == [{{9, -5}, :a, {95, -42}, {0, 0}, :default, nil, :none}]
       assert [%{id: :a}] = :boids_space.near(space, {95, -42}, 1)
       assert :boids_space.near(space, {1, 2}, 1) == []
     end
@@ -192,7 +195,7 @@ defmodule BoidsSpaceTest do
     test "put/2 in the same cell changes the copy of the row in the grid", %{space: space} do
       :boids_space.insert_new(space, entry(:a, {1, 2}))
       assert :boids_space.put(space, %{id: :a, pos: {2, 3}, vel: {1, 1}, group: :g, data: 1})
-      assert :ets.tab2list(space.grid) == [{{0, 0}, :a, {2, 3}, {1, 1}, :g, 1}]
+      assert :ets.tab2list(space.grid) == [{{0, 0}, :a, {2, 3}, {1, 1}, :g, 1, :none}]
       assert [%{id: :a, pos: {2, 3}, vel: {1, 1}, group: :g, data: 1}] = :boids_space.near(space, {2, 3}, 1)
     end
 
@@ -204,7 +207,7 @@ defmodule BoidsSpaceTest do
 
     test "remove/2 removes the copies of a boid that stopped in the middle of a write", %{space: space} do
       new = %{id: :a, pos: {55, 5}, vel: {1, 0}, group: :default, data: nil}
-      old = {{0, 0}, :a, {1, 2}, {0.0, 0.0}, :default, :undefined}
+      old = {{0, 0}, :a, {1, 2}, {0.0, 0.0}, :default, :undefined, :none}
       # The process stopped after the write of the row.
       :boids_space.insert_new(space, entry(:a, {1, 2}))
       assert :boids_space.put(space, new)
@@ -228,7 +231,7 @@ defmodule BoidsSpaceTest do
       assert :boids_space.remove(space, :a) == :ok
       assert :boids_space.remove(space, :a) == :ok
       assert :boids_space.lookup(space, :a) == :error
-      assert :ets.tab2list(space.grid) == [{{0, 0}, :b, {1, 3}, {0.0, 0.0}, :default, :undefined}]
+      assert :ets.tab2list(space.grid) == [{{0, 0}, :b, {1, 3}, {0.0, 0.0}, :default, :undefined, :none}]
       assert [%{id: :b}] = :boids_space.near(space, {1, 2}, 5)
     end
 
@@ -365,7 +368,7 @@ defmodule BoidsSpaceTest do
       :boids_space.insert_new(space, entry(:a, {9, 9}))
       :boids_space.insert_new(space, entry(:b, {9, 8}))
       # The copy of a boid that goes from a cell to the next cell.
-      :ets.insert(space.grid, {{1, 0}, :a, {11, 9}, {0, 0}, :default, :undefined})
+      :ets.insert(space.grid, {{1, 0}, :a, {11, 9}, {0, 0}, :default, :undefined, :none})
       assert [:a, :b] = Enum.sort(Enum.map(:boids_space.near(space, {10, 9}, 5), & &1.id))
     end
 

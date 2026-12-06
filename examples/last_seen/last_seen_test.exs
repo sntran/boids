@@ -90,7 +90,8 @@ defmodule BoidsExamples.Games.LastSeenTest do
     input(scene, %{"steal" => true})
     assert eventually(fn -> state(scene).loot == 1 end)
     assert eventually(fn -> Enum.all?(group(scene, :citizens), &(&1.data.purse == false)) end)
-    assert thief(scene).data.theft_at != nil
+    # The thief writes the time of the theft in its next step.
+    assert eventually(fn -> thief(scene).data.theft_at != nil end)
 
     # The witnesses call. Then the police have the sighting: its place, its
     # time and the red coat. The nearest officer knows it.
