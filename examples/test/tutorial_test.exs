@@ -6,6 +6,7 @@ defmodule BoidsExamples.TutorialTest do
   use ExUnit.Case, async: false
   alias BoidsExamples.{Fork, Scene, Tutorial}
   alias BoidsExamples.Scenes.Playground
+  import BoidsExamples.TestHTTP
 
   setup do
     before = System.get_env("BOIDS_FORKS")
@@ -57,6 +58,49 @@ defmodule BoidsExamples.TutorialTest do
     end
   end
 
+  test "the site gives the script of each chapter, and the playground lists the chapters" do
+    for %{number: n, slug: slug, title: title, elixir: code} <- Tutorial.all() do
+      assert {200, %{"content-type" => "application/json"}, body} = get("/examples/#{slug}/fork")
+      assert %{"slug" => ^slug, "elixir" => ^code, "erlang" => "%" <> _, "title" => full} = :json.decode(body)
+      assert full == "Penguin Trek #{n}: #{title}"
+    end
+
+    assert {404, _, _} = get("/examples/tutorial-99/fork")
+
+    # The playground has the chapters as data, and a list for them.
+    assert {200, _, page} = get("/examples/playground")
+    [_, data] = Regex.run(~r{<script type="application/json" id="forks">(.*?)</script>}s, page)
+
+    chapters =
+      for %{number: n, slug: slug, title: title} <- Tutorial.all(), do: %{"slug" => slug, "title" => "#{n}. #{title}"}
+
+    assert :json.decode(data)["chapters"] == chapters
+    assert page =~ "Tutorial: Penguin Trek"
+  end
+
+  # Each block of Elixir of the tutorial is a part of a chapter, or of the
+  # project of the last chapter (tutorial/penguin_trek), which have tests.
+  test "each block of code of docs/tutorial.md comes from a chapter or from the project" do
+    root = Path.expand("../..", __DIR__)
+    page = File.read!(Path.join(root, "docs/tutorial.md"))
+    chapters = Path.wildcard(Path.join(root, "examples/tutorial/*.exs"))
+    project = Path.wildcard(Path.join(root, "examples/tutorial/penguin_trek/lib/**/*.ex"))
+    assert length(chapters) == length(Tutorial.all()) and length(project) >= 5
+    sources = chapters ++ project
+    texts = Enum.map(sources, &File.read!/1)
+    blocks = for [_, block] <- Regex.scan(~r/```elixir\n(.*?)\n```/s, page), do: block
+    assert length(blocks) >= 25
+
+    for block <- blocks do
+      assert Enum.any?(texts, &String.contains?(&1, block)), "This block is not in a chapter:\n#{block}"
+    end
+
+    # Each chapter has its link to the playground.
+    for %{number: n} <- Tutorial.all() do
+      assert page =~ "(https://sntran.github.io/boids/#/examples/playground?fork=tutorial-#{n})"
+    end
+  end
+
   for chapter <- Tutorial.all() do
     @chapter chapter
     test "chapter #{chapter.number}, #{chapter.title}: it starts, its boids move, and nothing stops" do
@@ -76,7 +120,12 @@ defmodule BoidsExamples.TutorialTest do
   test "chapter 1: the penguin walks, and comes back at the other side of the world" do
     scene = start(chapter(1))
     [%{pos: start}] = rows(scene, :penguins)
-    assert within(3000, fn -> [%{pos: now}] = rows(scene, :penguins); :boids_vec.dist(now, start) > 2.0 end)
+
+    assert within(3000, fn ->
+             [%{pos: now}] = rows(scene, :penguins)
+             :boids_vec.dist(now, start) > 2.0
+           end)
+
     assert Scene.header(scene).ground == "snow"
   end
 
@@ -136,7 +185,10 @@ defmodule BoidsExamples.TutorialTest do
   test "chapter 5: a penguin in the nest stays there and counts, and all 20 win" do
     scene = start(chapter(5))
     [a, b, c | _] = rows(scene, :penguins)
-    for {%{id: id}, k} <- Enum.with_index([a, b, c]), do: :ok = :boids.update(scene.space, id, %{pos: {149.0, 40.0 + 4 * k}})
+
+    for {%{id: id}, k} <- Enum.with_index([a, b, c]),
+        do: :ok = :boids.update(scene.space, id, %{pos: {149.0, 40.0 + 4 * k}})
+
     assert within(2000, fn -> length(rows(scene, :home)) == 3 end)
     assert within(1000, fn -> {"In the nest", 3} in game(scene).readings end)
     assert game(scene).message == "Lead the penguins to the nest."
@@ -223,6 +275,7 @@ defmodule BoidsExamples.TutorialTest do
     # The parent is 12 from its chick, in the open snow: the chick follows it.
     :ok = :boids.update(scene.space, {:penguin, 1}, %{pos: {40.0, 45.0}, vel: {0.0, 0.0}})
     :ok = :boids.update(scene.space, {:chick, 1}, %{pos: {40.0, 33.0}, vel: {0.0, 0.0}})
+
     assert within(4000, fn ->
              {:ok, %{pos: chick}} = :boids.lookup(scene.space, {:chick, 1})
              {:ok, %{pos: parent}} = :boids.lookup(scene.space, {:penguin, 1})

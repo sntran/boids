@@ -65,7 +65,7 @@ follow each other.
 | `/docs/NAME` | The page `docs/NAME.md` (see [The documentation on the site](#the-documentation-on-the-site)). |
 | `/examples` | The games as a grid of cards, with what each one shows of the library. The last card, "Create your own", goes to the playground. |
 | `/examples/SLUG` | The page of one game. A game with a fork has the button Fork (see [Code forks](#code-forks)). |
-| `/examples/SLUG/fork` | The scripts of the fork of a game, as JSON. |
+| `/examples/SLUG/fork` | The scripts of the fork of a game, or of a chapter of the tutorial (`tutorial-N`), as JSON. |
 | `/examples/playground` | A visitor defines kinds of boids and their rules, and sees them move, or runs the fork of a game (`?fork=SLUG`) or a chapter of the tutorial (`?fork=tutorial-N`, see [the tutorial](../docs/tutorial.md)). |
 | `/ws/SCENE`, `/assets/...` | The socket of a scene, and the files of the pages. |
 
@@ -2501,6 +2501,21 @@ its steps, because a fork sends no messages.
 | Swarm Table | A pinball table: a ball with a simpler physics (a rule `slope` and a contact with each wall near it), the flippers at a press of a half of the field, the plunger at a pull, a nudge at a shake (a tilt after three), and three swarms of wasps that wander, scatter from the ball and build their nests again. |
 | Swoop Wing | Wings of swifts fly in along curved paths to a formation, then dive at your ship behind their leader. A wing with no leader scatters. |
 | Tag Yard | The tag goes in the data of the children, the rules of a child change with its role, and B starts a round of the other mode (Classic or Freeze). |
+
+### The chapters of the tutorial
+
+`tutorial/` has the chapters of the tutorial
+([`docs/tutorial.md`](../docs/tutorial.md)): one script in Elixir for
+each chapter, `NN_title.exs`, that starts with the line `# Penguin
+Trek, chapter N: Title.`. `BoidsExamples.Tutorial` reads them when the
+app compiles, `/examples/tutorial-N/fork` gives the script of a chapter
+as JSON, and the playground lists the chapters. `test/tutorial_test.exs`
+starts each chapter, and checks what its part of the tutorial tells. It
+also checks that each block of code of the page is a part of a chapter.
+
+The last chapter is a Mix project of its own (`tutorial/penguin_trek`),
+with its tests. The app does not compile it, and `mix test` here does
+not run its tests: CI runs them in a job of their own.
 
 ### Add the fork of a game
 

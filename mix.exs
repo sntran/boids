@@ -74,6 +74,7 @@ defmodule Boids.MixProject do
       source_ref: "v#{@version}",
       extras: [
         "README.md",
+        "docs/tutorial.md",
         "docs/boid.md",
         "docs/world.md",
         "docs/walls.md",
@@ -87,6 +88,7 @@ defmodule Boids.MixProject do
         "LICENSE"
       ],
       groups_for_extras: [
+        Tutorial: ~w(docs/tutorial.md),
         Guides: ~w(docs/boid.md docs/world.md docs/walls.md docs/fields.md docs/streams.md docs/nodes.md),
         "How it works": ~w(docs/speed.md docs/specs.md docs/development.md)
       ]

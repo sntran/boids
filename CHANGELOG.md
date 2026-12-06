@@ -372,7 +372,11 @@ loads as before.
 - The documentation: a short README, and pages of `docs/` by topic (a
   boid, a world, the walls, the fields of directions, two streams, a
   world on several nodes, the speed and the limits, how it works and the
-  specifications, the development). HexDocs has the README, the pages,
+  specifications, the development). A tutorial (`docs/tutorial.md`)
+  builds a game, Penguin Trek, in 12 chapters: 11 scripts in the
+  playground, each with one more part of the library, and then a Mix
+  project with `gen_boid` modules, a game process and tests
+  (`examples/tutorial/`). HexDocs has the README, the pages,
   the CHANGELOG and the LICENSE. The Hex package has the library and
   `docs/`, and not the examples or the files of their site.
 - Games made with the library, in `examples/`: each game is a folder
