@@ -181,7 +181,15 @@ defmodule BoidsReadmeTest do
     assert {:ok, :hare} = :boids.add(herd, id: :hare, pos: {8.0, 0.0}, rules: rules, body: %{radius: 0.2})
     assert {:ok, %{body: %{radius: 1.0, opacity: 1.0}}} = :boids.lookup(herd, :ox)
 
-    assert %{radius: 1.5, opacity: +0.0} = :boids_body.body(%{radius: 1.5})
+    # A blocked body.
+    body = :boids_body.body(%{radius: 2.0, blocked: true})
+    post = %{id: :post, offset: {5.0, 0.0}, dist: 5.0, body: body}
+    walker = :boids_boid.new(%{pos: {0.0, 0.0}, vel: {10.0, 0.0}, rules: []})
+    assert :boids_boid.blockers(walker, [post]) == [{{5.0, 0.0}, 2.0}]
+    assert %{pos: {x, _}} = :boids_boid.step(walker, [post], %{}, 1.0)
+    assert x < 3.0 and x > 2.99
+
+    assert %{radius: 1.5, opacity: +0.0, blocked: false} = :boids_body.body(%{radius: 1.5})
     boid = :boids_boid.new(%{pos: {0.0, 0.0}, body: %{radius: 0.5}})
     neighbor = %{dist: 4.0, body: :boids_body.body(%{radius: 1.5})}
     assert :boids_body.radius(neighbor) == 1.5

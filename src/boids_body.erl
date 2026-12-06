@@ -61,9 +61,10 @@ A boid with the option `body` is a circle around its position
 |---|---|---|
 | `radius` | `0.0` | The radius of the body. |
 | `opacity` | `0.0` | The part of the sight that a line through the center of the body removes, as for an obstacle. |
+| `blocked` | `false` | `true`: the body stops the other boids, as a blocked obstacle that moves. |
 
 ```erlang
-#{radius := 1.5, opacity := +0.0} = boids_body:body(#{radius => 1.5}),
+#{radius := 1.5, opacity := +0.0, blocked := false} = boids_body:body(#{radius => 1.5}),
 %% A boid with the radius 0.5, and a neighbor with the radius 1.5 at
 %% 4 units: their edges are at 2 units.
 Boid = boids_boid:new(#{pos => {0.0, 0.0}, body => #{radius => 0.5}}),
@@ -72,10 +73,10 @@ Neighbor = #{dist => 4.0, body => boids_body:body(#{radius => 1.5})},
 2.0 = boids_body:gap(Boid, Neighbor).
 ```
 
-The body of a boid does not stop another boid, and it has no speed and
-no traction: the rules `separation` and `dodge` keep two bodies apart
-(`gap/2`), and a body with an opacity dims the sight of the other boids
-(see "The body of a boid" in `boids_boid`).
+The body of a boid has no speed and no traction. The rules `separation`
+and `dodge` keep two bodies apart (`gap/2`), a body with an opacity
+dims the sight of the other boids, and a blocked body stops them (see
+"The body of a boid" in `boids_boid`).
 
 The functions of this module have no state. `boids_boid` calls them for
 the obstacles and the boids near a boid.
@@ -100,7 +101,7 @@ the obstacles and the boids near a boid.
     data := term(),
     grid => term()
 }.
--type body() :: #{radius := float(), opacity := float()}.
+-type body() :: #{radius := float(), opacity := float(), blocked := boolean()}.
 -type circle() :: {Center :: vec(), Radius :: number()}.
 -type veil() :: {Center :: vec(), Radius :: number(), Opacity :: number()}.
 %% The bodies of the boids near a boid, for the lines of sight from its
@@ -144,13 +145,15 @@ error `badarg`.
 body(Body0) ->
     try
         Body = boids_boid:to_map(Body0),
-        [] = maps:keys(Body) -- [radius, opacity],
+        [] = maps:keys(Body) -- [radius, opacity, blocked],
         Radius = maps:get(radius, Body, 0.0),
         Opacity = maps:get(opacity, Body, 0.0),
+        Blocked = maps:get(blocked, Body, false),
         true = boids_vec:is_size(Radius),
         true = is_number(Opacity) andalso Opacity >= 0 andalso Opacity =< 1,
+        true = is_boolean(Blocked),
         %% The sum with 0.0 makes 0.0 of the float -0.0.
-        #{radius => Radius + 0.0, opacity => Opacity + 0.0}
+        #{radius => Radius + 0.0, opacity => Opacity + 0.0, blocked => Blocked}
     catch
         error:_ -> error(badarg)
     end.

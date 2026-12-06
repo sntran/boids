@@ -75,10 +75,13 @@ loads as before.
   `boids_steer:dodge/6`), so a large boid gets more room with the same
   rules. A body with an opacity hides or dims the boids behind it, as
   an obstacle does. A neighbor with a body has the key `body`, and the
-  body is in the row of the boid on all the nodes and in a save. A body
-  does not stop another boid. A world with no body has one test for
-  each step of a boid (`boids_boid:bodies/2`), and a boid makes no line
-  of sight after the last neighbor that `max_neighbors` keeps.
+  body is in the row of the boid on all the nodes and in a save. With
+  `blocked => true`, a body stops the other boids, as a blocked
+  obstacle that moves (`boids_boid:blockers/2`): the bodies of a crowd
+  do not overlap. If not, a body does not stop another boid. A world
+  with no body has one test for each step of a boid
+  (`boids_boid:bodies/2`), and a boid makes no line of sight after the
+  last neighbor that `max_neighbors` keeps.
 - A grid keeps the list of its terrains, and the number of the terrain
   of each cell in 1 to 32 bits. It also keeps one byte for each cell:
   the number of steps to the nearest blocked cell, and to the nearest

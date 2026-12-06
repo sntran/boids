@@ -645,10 +645,10 @@ defmodule BoidsBodyTest do
 
   describe "body/1" do
     test "gives a body with all its keys, as floats" do
-      assert :boids_body.body(%{}) == %{radius: 0.0, opacity: 0.0}
-      assert :boids_body.body(radius: 2, opacity: 1) === %{radius: 2.0, opacity: 1.0}
-      assert :boids_body.body(%{radius: 1.5}) == %{radius: 1.5, opacity: 0.0}
-      assert :boids_body.body(%{opacity: -0.0}) === %{radius: 0.0, opacity: +0.0}
+      assert :boids_body.body(%{}) == %{radius: 0.0, opacity: 0.0, blocked: false}
+      assert :boids_body.body(radius: 2, opacity: 1) === %{radius: 2.0, opacity: 1.0, blocked: false}
+      assert :boids_body.body(%{radius: 1.5, blocked: true}) == %{radius: 1.5, opacity: 0.0, blocked: true}
+      assert :boids_body.body(%{opacity: -0.0}) === %{radius: 0.0, opacity: +0.0, blocked: false}
       body = :boids_body.body(%{radius: 0.3, opacity: 0.25})
       assert :boids_body.body(body) == body
     end
@@ -661,7 +661,7 @@ defmodule BoidsBodyTest do
             %{opacity: 1.5},
             %{opacity: -0.1},
             %{opacity: :dark},
-            %{blocked: true},
+            %{blocked: 1},
             %{speed: 0.5},
             [:radius],
             :round
@@ -675,16 +675,19 @@ defmodule BoidsBodyTest do
     test "is none, or a body with all its keys" do
       assert boid().body == :none
       assert boid(body: :none).body == :none
-      assert boid(body: %{radius: 1.5}).body == %{radius: 1.5, opacity: 0.0}
-      assert boid(body: [radius: 2, opacity: 1]).body === %{radius: 2.0, opacity: 1.0}
+      assert boid(body: %{radius: 1.5}).body == %{radius: 1.5, opacity: 0.0, blocked: false}
+      assert boid(body: [radius: 2, opacity: 1]).body === %{radius: 2.0, opacity: 1.0, blocked: false}
       changed = :boids_boid.update(boid(), %{body: %{opacity: 0.5, radius: 1}})
-      assert changed.body == %{radius: 1.0, opacity: 0.5}
+      assert changed.body == %{radius: 1.0, opacity: 0.5, blocked: false}
       assert :boids_boid.update(changed, %{body: :none}).body == :none
-      assert :boids_boid.options(%{body: %{radius: 3}}) == %{body: %{radius: 3.0, opacity: 0.0}}
+
+      assert :boids_boid.options(%{body: %{radius: 3}}) == %{
+               body: %{radius: 3.0, opacity: 0.0, blocked: false}
+             }
     end
 
     test "a bad body is a bad option" do
-      for bad <- [%{radius: -1}, %{opacity: 2}, %{blocked: true}, :round, 1.5] do
+      for bad <- [%{radius: -1}, %{opacity: 2}, %{blocked: :yes}, :round, 1.5] do
         assert catch_error(boid(body: bad)) == {:bad_option, {:body, bad}}
         assert catch_error(:boids_boid.update(boid(), %{body: bad})) == {:bad_option, {:body, bad}}
         assert catch_error(:boids_boid.options(%{body: bad})) == {:bad_option, {:body, bad}}
@@ -701,7 +704,7 @@ defmodule BoidsBodyTest do
              }
 
       entry = :boids_boid.entry(boid(body: %{radius: 1.5}))
-      assert entry.body == %{radius: 1.5, opacity: 0.0}
+      assert entry.body == %{radius: 1.5, opacity: 0.0, blocked: false}
       assert Map.delete(entry, :body) == :boids_boid.entry(boid())
     end
   end
@@ -709,7 +712,7 @@ defmodule BoidsBodyTest do
   describe "the body of a boid in a space" do
     setup do
       space = :boids_space.new(%{cell_size: 10})
-      big = %{radius: 1.5, opacity: 1.0}
+      big = %{radius: 1.5, opacity: 1.0, blocked: false}
       true = :boids_space.insert_new(space, %{id: :big, pos: {5, 5}, vel: {0, 0}, body: big})
       true = :boids_space.insert_new(space, %{id: :small, pos: {8, 5}, vel: {0, 0}})
       %{space: space, big: big}
@@ -740,7 +743,7 @@ defmodule BoidsBodyTest do
       assert :boids_space.put(space, Map.put(row, :body, big))
       assert {:ets.tab2list(space.rows), :ets.tab2list(space.grid)} == before
 
-      thin = %{radius: 0.5, opacity: 0.0}
+      thin = %{radius: 0.5, opacity: 0.0, blocked: true}
       assert :boids_space.put(space, Map.put(row, :body, thin))
       assert {:ok, %{body: ^thin}} = :boids_space.lookup(space, :big)
       assert [%{id: :big, body: ^thin}, _] = :boids_space.near(space, {4, 5}, 10)
@@ -761,7 +764,7 @@ defmodule BoidsBodyTest do
       ghost = %{id: :far, pos: {9, 9}, vel: {1, 0}, pid: self(), body: big}
       assert :boids_space.show(space, ghost)
       assert {:ok, %{id: :far, body: ^big}} = :boids_space.lookup(space, :far)
-      thin = %{radius: 0.5, opacity: 0.0}
+      thin = %{radius: 0.5, opacity: 0.0, blocked: true}
       assert :boids_space.show(space, %{ghost | body: thin, pos: {9, 8}})
       assert [%{id: :far, body: ^thin, pos: {9, 8}}] = :boids_space.near(space, {9, 9}, 1)
       assert :boids_space.show(space, Map.delete(ghost, :body))
@@ -1191,6 +1194,183 @@ defmodule BoidsBodyTest do
       end
 
       assert least.(%{radius: 0.6}) > least.(:none) + 0.5
+    end
+  end
+
+  describe "a blocked body" do
+    defp solid(pos, other, radius, more \\ %{}),
+      do: bodied(pos, other, %{radius: radius, blocked: true}, more)
+
+    test "body/1 has the key blocked, and a bad value is an error" do
+      assert :boids_body.body(%{}) == %{radius: 0.0, opacity: 0.0, blocked: false}
+      assert :boids_body.body(radius: 1, blocked: true) == %{radius: 1.0, opacity: 0.0, blocked: true}
+
+      for bad <- [%{blocked: 1}, %{blocked: :yes}, %{blocked: [:tank]}] do
+        assert catch_error(:boids_body.body(bad)) == :badarg
+      end
+    end
+
+    test "blockers/2 gives a circle for each blocked body, with the sum of the two radii" do
+      near = [
+        solid({0, 0}, {4, 0}, 1, id: :ox),
+        bodied({0, 0}, {0, 5}, %{radius: 1}, id: :soft),
+        neighbor({0, 0}, {6, 0}, nil, %{id: :point}),
+        solid({0, 0}, {0, 0}, 1, id: :me)
+      ]
+
+      assert :boids_boid.blockers(boid(), near) == [{{4, 0}, 1.0}]
+      assert :boids_boid.blockers(boid(body: %{radius: 0.5}), near) == [{{4, 0}, 1.5}]
+      # A blocked body with no radius stops only a boid with a radius.
+      thin = [solid({0, 0}, {4, 0}, 0)]
+      assert :boids_boid.blockers(boid(), thin) == []
+      assert :boids_boid.blockers(boid(body: %{radius: 0.5}), thin) == [{{4, 0}, 0.5}]
+      # With wrap, the circle is at the nearest position of the other boid.
+      across = solid({2, 50}, {-2, 50}, 1, pos: {98, 50})
+      assert :boids_boid.blockers(boid(pos: {2, 50}), [across]) == [{{-2, 50}, 1.0}]
+    end
+
+    test "stops a boid at the sum of the two radii" do
+      near = [solid({0, 0}, {5, 0}, 2)]
+      # A point stops at the edge of the body.
+      moved = :boids_boid.step(boid(vel: {10, 0}), near, %{}, 1.0)
+      assert_vec(moved.pos, {3 - 2 * @gap, 0.0})
+      assert_vec(moved.vel, {0.0, 0.0})
+      # The edge of a body stops at the edge of the other body.
+      moved = :boids_boid.step(boid(vel: {10, 0}, body: %{radius: 0.5}), near, %{}, 1.0)
+      assert_vec(moved.pos, {2.5 - 2.5 * @gap, 0.0})
+      # A body that is not blocked stops no boid.
+      soft = [bodied({0, 0}, {5, 0}, %{radius: 2})]
+      assert :boids_boid.step(boid(vel: {10, 0}), soft, %{}, 1.0).pos == {10.0, 0.0}
+      # A boid with a blocked body goes through a soft body, and through a point.
+      mine = boid(vel: {10, 0}, body: %{radius: 0.5, blocked: true})
+      assert :boids_boid.step(mine, soft ++ [neighbor({0, 0}, {8, 0})], %{}, 1.0).pos == {10.0, 0.0}
+    end
+
+    test "a boid slides along a blocked body, as along a rock" do
+      near = [solid({0, 1}, {5, 0}, 2)]
+      moved = :boids_boid.step(boid(pos: {0, 1}, vel: {10, 0}), near, %{}, 1.0)
+      rock = step(boid(pos: {0, 1}, vel: {10, 0}), [rock({5, 0}, 2)])
+      assert_vec(moved.pos, rock.pos)
+      assert_vec(moved.vel, rock.vel)
+      assert :boids_vec.dist(moved.pos, {5, 0}) > 2
+    end
+
+    test "a boid in a blocked body goes to the nearest place of its edge" do
+      near = [solid({4, 0}, {5, 0}, 2)]
+      out = :boids_boid.step(boid(pos: {4, 0}, vel: {0, 1}), near, %{}, 1.0)
+      assert_vec(out.pos, {3 - 2 * @gap, 1.0})
+    end
+
+    test "a sphere stops a boid with three numbers" do
+      near = [solid({0, 0, 0}, {0, 0, 5}, 2)]
+      moved = :boids_boid.step(boid(pos: {0, 0, 0}, vel: {0, 0, 10}), near, %{}, 1.0)
+      assert_vec(moved.pos, {0.0, 0.0, 3 - 2 * @gap})
+    end
+
+    test "a blocked body, a rock and a wall stop a boid in one step" do
+      grid = :boids_grid.from_rows(["..........", "..........", ".........."], %{})
+      seen = %{grids: %{land: grid}, obstacles: [rock({8.5, 1.5}, 1)]}
+      near = [solid({0.5, 1.5}, {4.5, 1.5}, 1)]
+      # The body is the first on the way.
+      moved = :boids_boid.step(boid(pos: {0.5, 1.5}, vel: {10, 0}, grid: :land), near, seen, 1.0)
+      assert_vec(moved.pos, {3.5 - @gap, 1.5})
+      # With no blocked body, the rock is.
+      moved = :boids_boid.step(boid(pos: {0.5, 1.5}, vel: {10, 0}, grid: :land), [], seen, 1.0)
+      assert_vec(moved.pos, {7.5 - @gap, 1.5})
+    end
+
+    test "the key blockers of Seen has the circles, and the neighbors give them when it is not there" do
+      near = [solid({0, 0}, {5, 0}, 2)]
+      me = boid(vel: {10, 0})
+      # The circles of Seen, with no neighbor.
+      assert_vec(:boids_boid.step(me, [], %{blockers: [{{5, 0}, 2.0}]}, 1.0).pos, {3 - 2 * @gap, 0.0})
+
+      assert_vec(
+        :boids_boid.integrate(me, {0, 0}, %{blockers: [{{5, 0}, 2.0}]}, 1.0).pos,
+        {3 - 2 * @gap, 0.0}
+      )
+
+      # An empty list of Seen: the neighbors are not read.
+      assert :boids_boid.step(me, near, %{blockers: []}, 1.0).pos == {10.0, 0.0}
+      # A step with no body reads no neighbor.
+      assert :boids_boid.step(me, near, %{bodies: false}, 1.0).pos == {10.0, 0.0}
+      assert_vec(:boids_boid.step(me, near, %{bodies: true}, 1.0).pos, {3 - 2 * @gap, 0.0})
+    end
+
+    test "in a world, a boid does not go into a blocked body, also behind a body that hides it" do
+      world = world([])
+      solid = %{radius: 1, blocked: true}
+      {:ok, :post} = :boids.add(world, id: :post, pos: {6, 0}, tick: :manual, rules: [], body: solid)
+      # The screen hides the post from the boid.
+      screen = %{radius: 0.2, opacity: 1}
+      {:ok, :screen} = :boids.add(world, id: :screen, pos: {3, 0.5}, tick: :manual, rules: [], body: screen)
+      rules = [{:seek, 1.0, %{target: {12, 0}}}]
+      # A boid that goes exactly to the center of the post stops at its edge, as at a wall.
+      {:ok, :me} = :boids.add(world, id: :me, pos: {0, 0.4}, tick: :manual, rules: rules, max_speed: 2)
+      {:ok, space, own} = :boids.join(world, id: :own, pos: {0, -0.3}, rules: rules, max_speed: 2)
+
+      {own, least} =
+        Enum.reduce(1..80, {own, 100.0}, fn _, {own, least} ->
+          :ok = :boids.step(world, 0.1)
+          own = :boids.advance(space, own, 0.1)
+          {:ok, %{pos: pos}} = :boids.lookup(world, :me)
+          {own, Enum.min([least, :boids_vec.dist(pos, {6, 0}), :boids_vec.dist(own.pos, {6, 0})])}
+        end)
+
+      # The two boids went around the post, and no boid went into it.
+      assert least > 1.0
+      {:ok, %{pos: {x, _}}} = :boids.lookup(world, :me)
+      assert x > 8
+      assert elem(own.pos, 0) > 8
+      :boids.leave(space, own)
+    end
+
+    test "plan/4 with neighbors of yours takes the blocked bodies from them" do
+      world = world([])
+
+      {:ok, :post} =
+        :boids.add(world, id: :post, pos: {3, 0}, tick: :manual, rules: [], body: %{radius: 1, blocked: true})
+
+      {:ok, space, me} = :boids.join(world, id: :me, pos: {0, 0}, vel: {10, 0}, rules: [])
+      assert_vec(:boids.plan(space, me, 1.0).pos, {2 - @gap, 0.0})
+      assert_vec(:boids.plan(space, me, :boids.sense(space, me), 1.0).pos, {2 - @gap, 0.0})
+      assert :boids.plan(space, me, [], 1.0).pos == {10.0, 0.0}
+      :boids.leave(space, me)
+    end
+
+    test "two crowds with blocked bodies that meet stay apart" do
+      overlap = fn body ->
+        {:ok, world} = :boids.start_world(bounds: {{0, 0}, {40, 20}})
+
+        template = fn target ->
+          %{tick: :manual, max_speed: 2.0, body: body, rules: [{:seek, 1.0, %{target: target}}]}
+        end
+
+        for {x, target, n} <- [{5, {35.0, 10.0}, 0}, {35, {5.0, 10.0}, 100}], j <- 1..8 do
+          {:ok, _} = :boids.add(world, Map.merge(template.(target), %{id: n + j, pos: {x * 1.0, 5.5 + j}}))
+        end
+
+        deep =
+          for _ <- 1..250, reduce: 0.0 do
+            deep ->
+              :ok = :boids.step(world, 0.05)
+              rows = :boids.snapshot(world)
+
+              pairs =
+                for %{id: a, pos: p} <- rows, %{id: b, pos: q} <- rows, a < b, do: 1.0 - :boids_vec.dist(p, q)
+
+              max(deep, Enum.max(pairs))
+          end
+
+        :boids.stop_world(world)
+        deep
+      end
+
+      # The radius is 0.5: bodies that are not blocked go through each other.
+      assert overlap.(%{radius: 0.5}) > 0.9
+      # Two blocked bodies that move in the same step can overlap, by the movement of one step
+      # at most: 2.0 * 0.05.
+      assert overlap.(%{radius: 0.5, blocked: true}) < 0.1 + 1.0e-6
     end
   end
 end

@@ -1460,7 +1460,15 @@ of the world applies to `Dt`.
 """.
 -spec plan(boids_space:space(), boids_boid:boid(), number()) -> boids_boid:boid().
 plan(Space, Boid, Dt) ->
-    plan(Space, Boid, sense(Space, Boid), Dt).
+    {Near, Sight} = look(Space, Boid),
+    %% The blocked bodies of all the boids near the boid stop it: also
+    %% those of the boids that it does not see.
+    More =
+        case boids_boid:bodies(Boid, Near) of
+            true -> #{bodies => true, blockers => boids_boid:blockers(Boid, Near)};
+            false -> #{bodies => false}
+        end,
+    plan(Space, Boid, boids_boid:perceive(Boid, Near, Sight, maps:get(bodies, More)), More, Dt).
 
 -doc """
 The neighbors that a boid sees now in its world, the nearest first. The
@@ -1468,20 +1476,31 @@ walls of the grid of the boid (the option `grid`) hide the boids behind
 them, and so do the obstacles with an opacity (`set_obstacle/5`).
 """.
 -spec sense(boids_space:space(), boids_boid:boid()) -> [boids_space:neighbor()].
-sense(Space = #{bounds := Bounds, wrap := Wrap}, Boid = #{pos := Pos, perception := Perception}) ->
+sense(Space, Boid) ->
+    {Near, Sight} = look(Space, Boid),
+    boids_boid:perceive(Boid, Near, Sight).
+
+%% The boids near a boid, and what can dim its sight.
+look(Space = #{bounds := Bounds, wrap := Wrap}, Boid = #{pos := Pos, perception := Perception}) ->
     %% The process dictionary keeps the grid between two steps, as for
     %% plan/4.
     #{grids := Grids} = boids_space:named(Space, boids_boid:named(Boid)),
     Sight = #{grids => Grids, bounds => Bounds, wrap => Wrap, obstacles => boids_space:obstacles(Space, Pos, Perception)},
-    boids_boid:perceive(Boid, boids_space:near(Space, Pos, Perception), Sight).
+    {boids_space:near(Space, Pos, Perception), Sight}.
 
 -doc """
 As `plan/3`, with the neighbors of `sense/2`: for a process that looks
-at its neighbors before the step.
+at its neighbors before the step. Only the blocked bodies of these
+neighbors stop the boid (`boids_boid:blockers/2`): `plan/3` uses those
+of all the boids near the boid.
 """.
 -spec plan(boids_space:space(), boids_boid:boid(), [boids_space:neighbor()], number()) -> boids_boid:boid().
-plan(Space, Boid = #{pos := Pos}, Neighbors, Dt) ->
-    Env = #{time_scale := Scale} = boids_space:env(Space, Pos, boids_boid:reach(Boid)),
+plan(Space, Boid, Neighbors, Dt) ->
+    plan(Space, Boid, Neighbors, #{}, Dt).
+
+plan(Space, Boid = #{pos := Pos}, Neighbors, More, Dt) ->
+    Env0 = #{time_scale := Scale} = boids_space:env(Space, Pos, boids_boid:reach(Boid)),
+    Env = maps:merge(Env0, More),
     Lookup = fun(Id) -> boids_space:lookup(Space, Id) end,
     Related = fun(From, Label) -> boids_space:related(Space, From, Label) end,
     %% The grids and the fields that the boid uses. The process keeps

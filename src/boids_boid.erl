@@ -27,7 +27,7 @@ for a process with another behavior.
 | `rules` | see below | The list of the rules. |
 | `combine` | `sum` | How the forces of the rules become one force. |
 | `grid` | `none` | The name of the grid of the world where the boid lives (`boids:set_grid/3`), or `none`. The cells of that grid stop the walk of the boid, stop or dim its sight, and change its speed. See "The grid of a boid". |
-| `body` | `none` | The body of the boid: `none` for a point, or a map with a `radius` and an `opacity`. The rules `separation` and `dodge` then use the distance between the edges of the bodies, and a body with an opacity hides or dims the boids behind it. See "The body of a boid". |
+| `body` | `none` | The body of the boid: `none` for a point, or a map with a `radius`, an `opacity` and the key `blocked`. The rules `separation` and `dodge` then use the distance between the edges of the bodies, a body with an opacity hides or dims the boids behind it, and a blocked body stops the other boids. See "The body of a boid". |
 | `state` | `undefined` | A term of yours. Only the boid sees it: the callbacks of a `gen_boid` keep their state here. |
 
 The options are a map, or a list of `{Key, Value}`.
@@ -335,6 +335,7 @@ position (a sphere in three dimensions), as an obstacle is:
 |---|---|---|
 | `radius` | `0.0` | The radius of the body. |
 | `opacity` | `0.0` | The part of the sight that a line through the center of the body removes: from 0 (the body hides nothing) to 1 (an ox: it hides the boids behind it). |
+| `blocked` | `false` | `true`: no other boid goes into the body. The boid is then a blocked obstacle that moves. |
 
 ```erlang
 {ok, World} = boids:start_world(),
@@ -365,9 +366,38 @@ ok = boids:update(World, ox, #{body => #{radius => 1.0}}),
   does not hide that boid, and a boid does not look through its own
   body. Only a body with its center in the `perception` of the boid
   dims its sight.
-- **A body is soft.** It does not stop another boid: the rules keep
-  two bodies apart, as they keep two points apart. In a dense crowd,
-  two bodies can overlap.
+- **A body is soft.** With `blocked => false`, it does not stop
+  another boid: the rules keep two bodies apart, as they keep two
+  points apart. In a dense crowd, two bodies can overlap.
+- **A blocked body is hard.** With `blocked => true`, each other boid
+  stops with the edge of its body at the edge of this body, and slides
+  along it, as along a blocked obstacle (`blockers/2`): a point stops
+  at the edge. The library decides nothing more: no boid pushes
+  another, and the rules of each boid steer it around. Give
+  `blocked => true` to all the boids of a crowd, and no two of them
+  overlap. A blocked body stops also a boid that does not see it.
+
+  ```erlang
+  %% A post: a boid with a blocked body, 5 units from a walker.
+  Body = boids_body:body(#{radius => 2.0, blocked => true}),
+  Post = #{id => post, offset => {5.0, 0.0}, dist => 5.0, body => Body},
+  Walker = boids_boid:new(#{pos => {0.0, 0.0}, vel => {10.0, 0.0}, rules => []}),
+  [{{5.0, 0.0}, 2.0}] = boids_boid:blockers(Walker, [Post]),
+  %% The walker stops at the edge of the post.
+  #{pos := {X, _}} = boids_boid:step(Walker, [Post], #{}, 1.0),
+  true = X < 3.0 andalso X > 2.99.
+  ```
+
+  - Two boids that move in the same step can each go to the same free
+    place. Their bodies then overlap for one step, by the movement of
+    one step at most, and each boid goes out at its next step.
+  - A jam is possible. A crowd of blocked bodies at a narrow door can
+    stop, as a real crowd does: keep the rule `separation`, which
+    gives each boid the space to move.
+  - A boid that goes exactly to the center of a blocked body stops at
+    its edge, as at a wall.
+  - `boids:populate/3` does not look at the bodies: two new boids can
+    overlap, and each then goes out at its first step.
 - **The walls and the obstacles stop the center of a boid.** A body
   does not make the boid wider for a wall or for a door. To keep the
   edge of a body away from a wall, give the radius to the `margin` of
@@ -391,7 +421,7 @@ ok = boids:update(World, ox, #{body => #{radius => 1.0}}),
 
 -export([new/1, update/2, options/1, entry/1, to_map/1]).
 -export([add_rule/2, delete_rule/2, which_rules/1]).
--export([perceive/2, perceive/3, perceive/4, bodies/2]).
+-export([perceive/2, perceive/3, perceive/4, bodies/2, blockers/2]).
 -export([reach/1, named/1, forces/3, force/3, integrate/4, step/4, walkable/2]).
 
 -export_type([boid/0, rule/0, name/0, target/0, seen/0]).
@@ -450,6 +480,7 @@ ok = boids:update(World, ox, #{body => #{radius => 1.0}}),
     grids => #{term() => boids_grid:grid()},
     fields => #{term() => boids_field:field()},
     bodies => boolean(),
+    blockers => [boids_body:circle()],
     lookup => fun((term()) -> {ok, #{pos := vec(), vel := vec(), _ => _}} | error),
     related => fun((term(), term()) -> [term()]),
     _ => _
@@ -750,6 +781,29 @@ bodied([#{body := _} | _]) -> true;
 bodied([_ | Rest]) -> bodied(Rest);
 bodied([]) -> false.
 
+-doc """
+The circles that stop the movement of a boid: one for each boid of a
+list that has a blocked body (see "The body of a boid"). The list has
+the boids near the boid (`boids_space:near/3`), or its neighbors.
+
+The center of a circle is the nearest position of the other boid, and
+its radius is the sum of the radii of the two bodies. The boid moves as
+a point that stays out of these circles (`integrate/4`), so the two
+bodies do not overlap.
+
+`gen_boid` calls this function at each step in which `bodies/2` is
+true, and gives the result in the key `blockers` of `Seen`.
+""".
+-spec blockers(boid(), [boids_space:neighbor()]) -> [boids_body:circle()].
+blockers(Boid = #{id := Id, pos := Pos}, Near) ->
+    Own = boids_body:radius(Boid),
+    [
+        {boids_vec:add(Pos, Offset), Radius + Own}
+     || #{id := Other, offset := Offset, body := #{blocked := true, radius := Radius}} <- Near,
+        Other =/= Id,
+        Radius + Own > 0
+    ].
+
 %% What dims the sight of a boid: the cells of its grid (eye/3), the
 %% obstacles with an opacity that act on it (Veils, the circles of
 %% boids_body:clarity/3), and the bodies of the boids near it (Crowd,
@@ -1014,18 +1068,20 @@ speed: see "The ground".
 integrate(Boid, _Force, _Seen, Dt) when Dt =< 0 ->
     Boid;
 integrate(Boid = #{pos := Pos, vel := Vel, mass := Mass, min_speed := Min, max_speed := Max}, Force, Seen, Dt) ->
-    case {grid(Boid, Seen), acting(Boid, Seen)} of
-        {none, []} ->
+    case {grid(Boid, Seen), acting(Boid, Seen), maps:get(blockers, Seen, [])} of
+        {none, [], []} ->
             Vel1 = speed(boids_vec:add(Vel, boids_vec:scale(Force, Dt / Mass)), Min, Max),
             Boid#{pos := place(Seen, boids_vec:add(Pos, boids_vec:scale(Vel1, Dt))), vel := Vel1};
-        {Grid, Bodies} ->
+        {Grid, Bodies, Blockers} ->
             %% The ground of the boid: its traction is the part of the
             %% force that moves the boid, and its speed changes the
             %% limits of the speed of the boid.
             {Speed, Traction} = ground(Grid, Bodies, Pos),
             Push = boids_vec:scale(Force, Traction * Dt / Mass),
             Vel1 = speed(boids_vec:add(Vel, Push), Min * Speed, Max * Speed),
-            Walls = {Grid, box(Seen), circles(Bodies)},
+            %% The blocked bodies of the other boids are walls with a
+            %% round edge too.
+            Walls = {Grid, box(Seen), circles(Bodies) ++ Blockers},
             {Pos1, Vel2} = slide(Walls, Pos, boids_vec:scale(Vel1, Dt), Vel1, ?CONTACTS),
             Boid#{pos := place(Seen, Pos1), vel := Vel2}
     end.
@@ -1142,7 +1198,18 @@ step(Boid, _Neighbors, _Seen, Dt) when Dt =< 0 ->
     Boid;
 step(Boid, Neighbors, Seen, Dt) ->
     {Force, Boid1} = force(Boid, Neighbors, Seen#{dt => Dt}),
-    integrate(Boid1, Force, Seen, Dt).
+    integrate(Boid1, Force, blocked(Seen, Boid, Neighbors), Dt).
+
+%% Seen with the circles of the blocked bodies (the key blockers).
+%% gen_boid gives them, from all the boids near the boid. If not, they
+%% come from the neighbors, when the step has bodies.
+blocked(Seen = #{blockers := _}, _Boid, _Neighbors) ->
+    Seen;
+blocked(Seen, Boid, Neighbors) ->
+    case sized(Seen, Boid, Neighbors) of
+        true -> Seen#{blockers => blockers(Boid, Neighbors)};
+        false -> Seen
+    end.
 
 %% --- The rules: the forces -------------------------------------------
 

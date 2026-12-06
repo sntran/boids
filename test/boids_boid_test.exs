@@ -63,7 +63,7 @@ defmodule BoidsBoidTest do
         max_neighbors: 7,
         combine: :priority,
         grid: :none,
-        body: %{radius: 1.5, opacity: 0.5},
+        body: %{radius: 1.5, opacity: 0.5, blocked: true},
         rules: []
       }
 

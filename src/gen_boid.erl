@@ -690,10 +690,15 @@ plan(State0 = #{space := Space, boid := Boid0 = #{id := Id, pos := Pos}, mod := 
     %% The grids before the neighbors: the walls of its grid hide boids
     %% from the boid.
     {#{grids := Grids, fields := Fields}, State1} = named(State0),
-    {Neighbors, Bodies, State} = look(State1, Env#{grids => Grids}),
-    Seen0 = maps:merge(
-        Env, Tools#{neighbors => Neighbors, bodies => Bodies, dt => Dt, grids => Grids, fields => Fields}
-    ),
+    {Neighbors, {Bodies, Blockers}, State} = look(State1, Env#{grids => Grids}),
+    Seen0 = maps:merge(Env, Tools#{
+        neighbors => Neighbors,
+        bodies => Bodies,
+        blockers => Blockers,
+        dt => Dt,
+        grids => Grids,
+        fields => Fields
+    }),
     maybe
         {ok, Seen, Boid1 = #{id := Id}} ?= sense(Module, Seen0, Boid0),
         {ok, Boid2 = #{id := Id}} ?= decide(Module, Seen, Boid1),
@@ -785,7 +790,9 @@ settle(_Place, State) ->
 %% space. At the other steps, it reads the rows of the boids that it
 %% found, also the boids behind a wall: they can come into its sight.
 %% The result has the test of the bodies of these boids
-%% (boids_boid:bodies/2), for the rules of the step.
+%% (boids_boid:bodies/2) for the rules of the step, and the circles of
+%% the blocked bodies (boids_boid:blockers/2) for the movement: also
+%% those of the boids that the boid does not see.
 look(State = #{space := Space, boid := Boid, search := 1}, Sight) ->
     #{pos := Pos, perception := Perception} = Boid,
     perceive(Boid, boids_space:near(Space, Pos, Perception), Sight, State);
@@ -802,8 +809,10 @@ look(State = #{space := Space, boid := Boid, search := Search, steps := Steps, k
     end.
 
 perceive(Boid, Near, Sight, State) ->
-    Bodies = boids_boid:bodies(Boid, Near),
-    {boids_boid:perceive(Boid, Near, Sight, Bodies), Bodies, State}.
+    case boids_boid:bodies(Boid, Near) of
+        true -> {boids_boid:perceive(Boid, Near, Sight, true), {true, boids_boid:blockers(Boid, Near)}, State};
+        false -> {boids_boid:perceive(Boid, Near, Sight, false), {false, []}, State}
+    end.
 
 %% The result of a callback of the module, as a result of gen_server.
 result({reply, Reply, Boid}, State) -> {reply, Reply, keep(Boid, State)};

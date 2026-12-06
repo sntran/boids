@@ -211,6 +211,10 @@ rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
   number between 0 and 1 for a boid that only dims the sight.
 - **A body is soft.** It does not stop another boid, and it does not
   make the boid wider for a wall: the rules keep two bodies apart.
+- **A blocked body is hard.** With `blocked => true` in its body, a
+  boid is a blocked obstacle that moves: each other boid stops with the
+  edge of its body at the edge of this body, and slides along it. Give
+  it to all the boids of a crowd, and no two of them overlap.
 - **A rule of yours** gets the body of a neighbor in the key `body` of
   its map. `boids_body:gap/2` gives the distance between the edges of
   the boid and of a neighbor.
@@ -230,13 +234,25 @@ the boids before the door, while 80 % of the crowd goes through it:
 | Points, `separation` with the weight 5.0 | 0.02 | 0.70 | 32 % | 33.1 s |
 | Bodies with the radius 0.3 | 0.30 | 1.14 | 3 % | 32.9 s |
 | Bodies, `separation` with the weight 5.0 | 0.57 | 1.35 | 1 % | more than 60 s |
+| Blocked bodies with the radius 0.3 | 0.60 | 1.13 | 0.1 % | 33.1 s |
+| Blocked bodies, `separation` with the weight 5.0 | 0.72 | 1.36 | 0 % | more than 60 s |
+| Blocked bodies, no `separation` | 0.57 | 0.60 | 0 % | more than 60 s: a jam |
 
 - With bodies, a boid has the space of its body: the crowd is less
   dense, and fewer boids go through the door in the same time, as in a
   real crowd.
 - The rules give no hard limit. With the radius 0.3, two bodies overlap
   when their centers are nearer than 0.6: this was so for 4 % of the
-  boids before the door (1 % with the weight 5.0).
+  boids before the door (1 % with the weight 5.0), and the nearest
+  centers were at 0.03.
+- Blocked bodies give the limit. 1 % of the boids had an overlap for one
+  step, and the nearest centers were at 0.46: two boids that move in the
+  same step can each go to the same free place, and a boid moved 1.0
+  unit in each step of this scene. With steps of 0.1 unit, the deepest
+  overlap of two crowds that meet was 0.08 unit.
+- Blocked bodies with no rule `separation` touch (the median 0.60), and
+  the crowd jams at the door: 91 of the 200 boids went through it in
+  60 s.
 
 The cost of a body is in the step of each boid. For one boid with 14
 neighbors, the sight and the rules took 2.0 microseconds with no body
@@ -250,6 +266,8 @@ noise of the measurement is about 1.5 ms).
 - A body with an opacity costs the most: each line of sight looks at
   each body that is nearer than its end. Give an opacity only to the
   boids that hide other boids.
+- A blocked body costs one test of a circle for each boid near it, in
+  the movement of that boid.
 - With `max_neighbors`, a boid makes no line of sight after the last
   neighbor that it keeps.
 

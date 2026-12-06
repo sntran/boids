@@ -353,7 +353,7 @@ defmodule BoidsSaveTest do
       world = start.()
       steps(world, 30)
       save = :boids.export(world)
-      assert saved(save, :a).boid.body == %{radius: 0.4, opacity: 0.5}
+      assert saved(save, :a).boid.body == %{radius: 0.4, opacity: 0.5, blocked: false}
       assert saved(save, :point).boid.body == :none
       {new, {:ok, %{started: started, facts: :ok}}} = load_again(world, [bounds: @box], save)
       assert Enum.sort(started) == [:a, :b, :c, :point]
