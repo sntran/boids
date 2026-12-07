@@ -21,16 +21,24 @@ defmodule BoidsExamples.Notebook do
   ## A cell
 
   - The page sends `{"cell": {"notebook": SLUG, "index": N, "code":
-    TEXT}}` on the socket of the scene `notebook`, and gets `{"cell":
-    {"index": N, "ok": true, "value": TEXT}}`, or `"ok": false` with
-    `"errors"` (each with its line). `{"reset": true}` stops the world and
-    clears the variables.
+    TEXT, "order": [N, ...]}}` on the socket of the scene `notebook`, and
+    gets `{"cell": {"index": N, "ok": true, "value": TEXT, "stale": [N,
+    ...]}}`, or `"ok": false` with `"errors"` (each with its line).
+    `{"reset": true}` stops the world and clears the variables.
+  - `index` is the number of the cell: the cells of the file have the
+    numbers 0, 1, 2, ..., and a cell that the reader adds gets a new
+    number from the page. `order` is the numbers of all the cells of the
+    page, from the top (at most 200 cells). Without `order`, the
+    cells are in the order of their numbers.
   - A cell runs as the code of a fork (`BoidsExamples.Fork.Eval`, with
     the allowlist and the budget of 5 seconds and 32 MB), with the
     variables of the cells before it: a cell gets the variables of the
     nearest cell above it that ran with no error. When a cell runs, the
     variables that it changes also go to the cells below it that ran:
     the last run wins, as in a shell.
+  - `stale` is the cells below that ran and that use a variable that
+    changed: the page tells the reader to run them again. A cell that
+    uses a variable of a stale cell is stale too.
   - `:boids.start_world/1` in a cell starts the world of the page, with
     `bounds: {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`.
     It gives `{:ok, World}`, the process of the world. A second call
@@ -45,6 +53,17 @@ defmodule BoidsExamples.Notebook do
   in the browser of the visitor (GitHub Pages), and on a computer with
   `BOIDS_FORKS=code`. Elsewhere, the page shows the cells as text, with a
   link to the same page on GitHub Pages.
+
+  ## Free cells
+
+  In the VM of the browser of the visitor (`free?/0`), a cell has no
+  allowlist: it can use all of Erlang and Elixir (a module, a process, a
+  struct, `require`), with the same budget. The reply then has the text
+  that the cell wrote (`"output"`, also with the allowlist: `IO.puts/1`).
+  The code of a notebook comes only from the file and from the reader:
+  a notebook has no link that gives code (as Share of the playground
+  does). On a computer, the cells keep the allowlist: the socket takes a
+  cell from any page that the browser opens.
   """
   @behaviour :cowboy_handler
   @behaviour BoidsExamples.Scene
@@ -151,16 +170,27 @@ defmodule BoidsExamples.Notebook do
   @spec html(String.t()) :: String.t() | nil
   def html(slug), do: Map.get(@pages, slug)
 
+  @doc """
+  The HTML of the page of a notebook for this site, or nil: it tells if
+  the cells run here (`data-on`), and if they have no allowlist
+  (`data-free`).
+  """
+  @spec page(String.t()) :: String.t() | nil
+  def page(slug) do
+    if body = html(slug) do
+      body
+      |> String.replace("<!-- on -->", to_string(Fork.on?()))
+      |> String.replace("<!-- free -->", to_string(free?()))
+    end
+  end
+
   @impl :cowboy_handler
   def init(request, state) do
-    slug = :cowboy_req.binding(:notebook, request)
-
-    case html(slug) do
+    case page(:cowboy_req.binding(:notebook, request)) do
       nil ->
         {:ok, :cowboy_req.reply(404, %{"content-type" => "text/plain"}, "There is no such notebook.", request), state}
 
       body ->
-        body = String.replace(body, "<!-- on -->", if(Fork.on?(), do: "true", else: "false"))
         headers = %{"content-type" => "text/html; charset=utf-8"}
         {:ok, :cowboy_req.reply(200, headers, BoidsExamples.Page.html(body), request), state}
     end
@@ -194,12 +224,36 @@ defmodule BoidsExamples.Notebook do
 
   # --- The cells ----------------------------------------------------------
 
-  @typedoc "The variables of a notebook of a socket: the notebook, and the variables after each cell that ran."
-  @type session :: %{slug: String.t() | nil, bindings: %{non_neg_integer() => list()}}
+  @typedoc """
+  The variables of a notebook of a socket: the notebook, and for each
+  cell that ran, its variables after it ran (`bindings`), the variables
+  from above that it uses (`uses`), and the variables that it set
+  (`wrote`).
+  """
+  @type session :: %{
+          slug: String.t() | nil,
+          bindings: %{non_neg_integer() => list()},
+          uses: %{non_neg_integer() => [atom()]},
+          wrote: %{non_neg_integer() => [atom()]}
+        }
+
+  # The most cells of a page, and the largest number of a cell.
+  @most 200
+  @largest 100_000
+
+  @cell "A cell is {notebook, index, code, order}: index is a number from 0 to #{@largest}, and order is the numbers of the cells (at most #{@most}), with index."
+
+  @doc """
+  True where a cell has no allowlist: in the VM of the browser of the
+  visitor (`BEAM_HOST=browser`), which is the visitor's own and has no
+  file and no secret of the visitor.
+  """
+  @spec free?() :: boolean()
+  def free?, do: System.get_env("BEAM_HOST") == "browser"
 
   @doc "A session with no notebook yet."
   @spec session() :: session()
-  def session, do: %{slug: nil, bindings: %{}}
+  def session, do: %{slug: nil, bindings: %{}, uses: %{}, wrote: %{}}
 
   @doc """
   Run a cell for the socket of a page: `{Reply, Session, Scene}`. The
@@ -208,13 +262,17 @@ defmodule BoidsExamples.Notebook do
   reply.
   """
   @spec cell(session(), map() | nil, map()) :: {map(), session(), map() | nil}
-  def cell(session, scene, %{"notebook" => slug, "index" => index, "code" => code})
-      when is_binary(slug) and is_integer(index) and index >= 0 and is_binary(code) do
+  def cell(session, scene, %{"notebook" => slug, "index" => index, "code" => code} = message)
+      when is_binary(slug) and is_integer(index) and index >= 0 and index <= @largest and is_binary(code) do
     notebook = Map.get(@notebooks, slug)
+    order = Map.get(message, "order")
 
     cond do
       notebook == nil ->
         {failed(index, "There is no notebook #{slug}."), session, scene}
+
+      not order?(order, index) ->
+        {failed(index, @cell), session, scene}
 
       not Fork.on?() ->
         {failed(index, "A notebook runs only where the VM is your own: open this page on #{Fork.pages()}"), session,
@@ -222,67 +280,136 @@ defmodule BoidsExamples.Notebook do
 
       true ->
         {session, scene} = same(session, scene, slug)
-        bindings = before(session.bindings, index)
-        own = if scene, do: scene.session, else: %{world: nil}
+        {above, below} = around(order, index, session.bindings)
+        bindings = before(session.bindings, above)
+        free = free?()
+        own = Map.put(if(scene, do: scene.session, else: %{world: nil}), :free, free)
         serve = {fn {:start_world, options}, now -> world(notebook.look, options, now) end, scene}
 
         case Eval.evaluate_cell(notebook.language, code, bindings, own, serve) do
-          {{:ok, value, variables}, scene} ->
-            reply = %{index: index, ok: true, value: value(notebook.language, value)}
-            {reply, %{session | bindings: ran(session.bindings, index, bindings, variables)}, scene}
+          {{:ok, value, variables}, output, scene} ->
+            names = Eval.names(notebook.language, code)
+            {session, stale} = ran(session, index, below, bindings, variables, names)
+            reply = %{index: index, ok: true, value: value(notebook.language, value), output: output, stale: stale}
+            {reply, session, scene}
 
           # A cell with an error keeps no variables, also not those of its
           # run before: the cells below it get the variables above it.
-          {{:error, errors}, scene} ->
+          {{:error, errors}, output, scene} ->
             reply = %{
               index: index,
               ok: false,
-              errors: for(e <- errors, do: %{line: e.line || :null, text: words(e.text)})
+              output: output,
+              errors: for(e <- errors, do: %{line: e.line || :null, text: words(e.text, free)})
             }
 
-            {reply, %{session | bindings: Map.delete(session.bindings, index)}, scene}
+            {reply, forget(session, index), scene}
         end
     end
   end
 
-  def cell(session, scene, _message), do: {failed(0, "A cell is {notebook, index, code}."), session, scene}
+  def cell(session, scene, _message), do: {failed(0, @cell), session, scene}
 
   @doc "Stop the world of a notebook, and clear its variables."
   @spec reset(session(), map() | nil) :: session()
   def reset(session, scene) do
     if scene, do: BoidsExamples.Scene.stop(scene, keep: false)
-    %{session | bindings: %{}}
+    %{session | bindings: %{}, uses: %{}, wrote: %{}}
   end
 
   defp failed(index, text), do: %{index: index, ok: false, errors: [%{line: :null, text: text}]}
 
-  # The texts of the allowlist tell of a fork: here, it is a notebook.
-  defp words(text), do: Regex.replace(~r/\b(a|A|the|this) fork\b/, text, "\\1 notebook")
+  @browser "On GitHub Pages, in the VM of your browser, a notebook has no such limit."
+
+  # The texts of the allowlist tell of a fork: here, it is a notebook. A
+  # call that the allowlist refuses runs in the browser.
+  defp words(text, free) do
+    text = Regex.replace(~r/\b(a|A|the|this) fork\b/, text, "\\1 notebook")
+
+    if not free and text =~ ~r/is not allowed in a notebook|A notebook sends no messages|does not come from the code/,
+      do: text <> " " <> @browser,
+      else: text
+  end
 
   # A cell of another notebook: the session starts again.
   defp same(%{slug: slug} = session, scene, slug), do: {session, scene}
 
   defp same(session, scene, slug), do: {%{reset(session, scene) | slug: slug}, nil}
 
-  # A cell ran: its variables, and the variables that it changed (from
-  # its run before, else from its input) go to the cells below it that
-  # ran: the last run wins, as in a shell. The cells above it do not see
-  # them.
-  defp ran(bindings, index, input, variables) do
-    before = Map.get(bindings, index, input)
-    changed = for {name, value} <- variables, List.keyfind(before, name, 0) != {name, value}, do: {name, value}
+  defp forget(session, index) do
+    %{
+      session
+      | bindings: Map.delete(session.bindings, index),
+        uses: Map.delete(session.uses, index),
+        wrote: Map.delete(session.wrote, index)
+    }
+  end
 
-    bindings
-    |> Map.new(fn {n, list} -> if n > index, do: {n, Keyword.merge(list, changed)}, else: {n, list} end)
-    |> Map.put(index, variables)
+  # The order of the cells: a list of numbers, with the number of the cell.
+  defp order?(nil, _index), do: true
+
+  defp order?(order, index) when is_list(order) and length(order) <= @most do
+    Enum.all?(order, &(is_integer(&1) and &1 >= 0 and &1 <= @largest)) and index in order and
+      length(Enum.uniq(order)) == length(order)
+  end
+
+  defp order?(_order, _index), do: false
+
+  # The cells above the cell and the cells below it, from the top. With
+  # no order, the cells that ran are in the order of their numbers.
+  defp around(nil, index, bindings) do
+    numbers = bindings |> Map.keys() |> Enum.sort()
+    {Enum.filter(numbers, &(&1 < index)), Enum.filter(numbers, &(&1 > index))}
+  end
+
+  defp around(order, index, _bindings) do
+    {above, [^index | below]} = Enum.split_while(order, &(&1 != index))
+    {above, below}
   end
 
   # The variables of the nearest cell above this one that ran.
-  defp before(bindings, index) do
-    case for({n, variables} <- bindings, n < index, do: {n, variables}) do
-      [] -> []
-      list -> list |> Enum.max_by(&elem(&1, 0)) |> elem(1)
-    end
+  defp before(bindings, above), do: above |> Enum.reverse() |> Enum.find_value([], &Map.get(bindings, &1))
+
+  # A cell ran: its variables, and the variables that it changed (from
+  # its run before, else from its input) go to the cells below it that
+  # ran: the last run wins, as in a shell. The cells above it do not see
+  # them. The cells below it that use a changed variable are stale.
+  defp ran(session, index, below, input, variables, names) do
+    previous = Map.get(session.bindings, index, input)
+    changed = for {name, value} <- variables, List.keyfind(previous, name, 0) != {name, value}, do: {name, value}
+
+    bindings =
+      below
+      |> Enum.filter(&Map.has_key?(session.bindings, &1))
+      |> Enum.reduce(session.bindings, fn n, acc -> Map.update!(acc, n, &Keyword.merge(&1, changed)) end)
+      |> Map.put(index, variables)
+
+    session = %{
+      session
+      | bindings: bindings,
+        uses: Map.put(session.uses, index, for({name, _value} <- input, MapSet.member?(names, name), do: name)),
+        wrote:
+          Map.put(
+            session.wrote,
+            index,
+            for({name, value} <- variables, List.keyfind(input, name, 0) != {name, value}, do: name)
+          )
+    }
+
+    {session, stale(session, below, MapSet.new(changed, &elem(&1, 0)))}
+  end
+
+  # The cells below that ran and use a changed variable, from the top: a
+  # stale cell makes its variables stale too.
+  defp stale(session, below, changed) do
+    {stale, _changed} =
+      Enum.reduce(below, {[], changed}, fn n, {stale, changed} ->
+        if Enum.any?(Map.get(session.uses, n, []), &MapSet.member?(changed, &1)),
+          do: {[n | stale], MapSet.union(changed, MapSet.new(Map.get(session.wrote, n, [])))},
+          else: {stale, changed}
+      end)
+
+    Enum.reverse(stale)
   end
 
   # The value of a cell as a text, as IEx or the Erlang shell shows it.

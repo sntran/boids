@@ -513,6 +513,13 @@ loads as before.
   `:boids.start_world/1` starts the world of the page, and the first
   cell, `Mix.install([{:boids, "~> 0.1"}])`, makes the notebook a
   complete script for a computer too. The first notebooks are the
-  chapters 1 and 2 of the tutorial. The code of the site uses the font FIFO Code, which
+  chapters 1, 2 and 3 of the tutorial. The code of the site uses the font FIFO Code, which
   colors Elixir, Erlang and shell by itself, also while the reader
   types.
+- The reader of a notebook can change each cell and add cells. The
+  changes stay in the browser, with a button that puts back the code of
+  the file. A cell that uses a variable that changed above it says so,
+  and the text that a cell writes (`IO.puts/1`) shows above its value.
+  In the VM of the browser (GitHub Pages), a cell has no allowlist: it
+  can use all of Erlang and Elixir, with the same budget. On a
+  computer, the cells keep the allowlist.

@@ -533,8 +533,18 @@
   .cell textarea { min-height: 0; resize: none; overflow: hidden; }
   .cell-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .cell-note { color: var(--color-muted); font-size: --step(-1); }
+  /* The buttons of the reader for a cell (Original, Remove, Add a cell)
+     are at the right, smaller than Run. */
+  .cell-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .cell-tools[hidden], .cell-tools button[hidden] { display: none; }
+  .cell-tools button { padding: 3px 8px; font-size: --step(-2); }
+  /* A cell that the reader added: a line at its left. */
+  .cell.added { padding-left: 10px; border-left: 3px solid var(--color-line); }
   .cell .output { margin: 0; max-height: 18em; overflow: auto; white-space: pre-wrap; }
   .cell .output.failed { color: var(--color-warm); font-family: var(--font-data); }
+  /* The text that a cell wrote (IO.puts), above its value: a text, not
+     code, so not in the font that colors code. */
+  .cell .output .printed { color: var(--color-muted); font-family: var(--font-data); }
   /* Where the cells do not run, the page has no world: only the link to
      GitHub Pages. */
   .notebook.off .view :is(.field, .strip) { display: none; }

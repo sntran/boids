@@ -30,11 +30,13 @@ A script that has an error does not start. The playground shows the
 line of the error. Read the text of the error, correct the line, and
 press **Run** again.
 
-The chapters 1 and 2 are also notebooks: open the notebook of
-[chapter 1](https://sntran.github.io/boids/#/notebooks/penguin-trek-1) or of
-[chapter 2](https://sntran.github.io/boids/#/notebooks/penguin-trek-2).
+The chapters 1 to 3 are also notebooks: open the notebook of
+[chapter 1](https://sntran.github.io/boids/#/notebooks/penguin-trek-1),
+[chapter 2](https://sntran.github.io/boids/#/notebooks/penguin-trek-2) or
+[chapter 3](https://sntran.github.io/boids/#/notebooks/penguin-trek-3).
 In a notebook, the text and the code are on one page, beside the world,
-and you run the code one small cell at a time.
+and you run the code one small cell at a time. You can change each
+cell, and add your own cells: your changes stay in your browser.
 
 For the chapter 12, you need Erlang/OTP 29 and Elixir 1.18 or later on
 your computer.

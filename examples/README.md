@@ -2203,6 +2203,7 @@ The list:
 | The library | `boids_vec`, `boids_steer`, `boids_grid`, `boids_field`, `boids_hex`, `boids_hex_field` and `boids_boid`: values only, with no process |
 | The boids API | `snapshot`, `lookup`, `near`, `count`, `related`, `related_to`, `relations`, `flocks`, `graph`, `grid`, `field`, `obstacles`, `which_rules`, `boid`, `set_field`, `remove_field`, `set_grid`, `remove_grid`, `relate`, `unrelate`, `remove`, `update`, `add_rule`, `delete_rule`, `set_obstacle`, `remove_obstacle`, `set_time_scale` and `add`: each one only for the world of the fork |
 | Elixir | `Enum`, `Map`, `List`, `Keyword`, `Tuple`, `Integer`, `Float`, `MapSet`, `Range`, a part of `String`, `Access.get/2,3`, `Kernel.inspect/1`, `Kernel.**/2`, `String.Chars.to_string/1`, and the exceptions of `raise` |
+| The text of the code | `IO.puts/1`, `IO.inspect/1,2` and `io:format/1,2`, with no device (a device is a process). A cell of a notebook shows the text; elsewhere, it goes to the output of the VM |
 
 - **The world of the session.** The process of each boid and of the game
   has the world of its fork in its process dictionary, which the code
@@ -2627,8 +2628,8 @@ but the reductions are the same.
 A notebook is a page of text with cells of code, and one live world
 beside the text. The reader runs a cell, changes it, and runs it again:
 the world changes while it moves. The first notebooks are the chapters
-1 and 2 of the tutorial (`/notebooks/penguin-trek-1` and
-`/notebooks/penguin-trek-2`). The list of the examples (`/examples`)
+1 to 3 of the tutorial (`/notebooks/penguin-trek-1`,
+`/notebooks/penguin-trek-2` and `/notebooks/penguin-trek-3`). The list of the examples (`/examples`)
 links to each notebook.
 
 A notebook is a Markdown file of [`notebooks/`](notebooks): its name
@@ -2658,12 +2659,43 @@ The first paragraph is the summary of the notebook in the list.
 **A cell.** A cell runs as the code of a fork (the allowlist, and the
 budget of 5 seconds and 32 MB), in the process of the socket of the
 page. A cell gets the variables of the nearest cell above it that ran
-with no error, and the value of its last line shows below it. When a
-cell runs, the variables that it changes also go to the cells below it
-that ran: the last run wins, as in a shell, and a change of a cell does
-not run the cells below it again (they can add a boid, for example).
-**Run** on a cell first runs the cells above it that did not run, or
-that changed after they ran (their note says "Changed").
+with no error, and the value of its last line shows below it, after the
+text that the cell wrote (`IO.puts/1`, `IO.inspect/1,2`,
+`io:format/1,2`: the first 64 KB). When a cell runs, the variables
+that it changes also go to the cells below it that ran: the last run
+wins, as in a shell, and a change of a cell does not run the cells
+below it again (they can add a boid, for example). The cells below it
+that use a changed variable say "A value above changed": run them
+again to use the new value. **Run** on a cell first runs the cells
+above it that did not run, or that changed after they ran (their note
+says "Changed").
+
+**The changes of the reader.** The reader can change each cell, and add
+a cell below each cell (**Add a cell**). The changes stay in the
+browser (`localStorage`, with the key `boids-notebook:SLUG`), so a
+reload keeps them. A changed cell of the file has the button
+**Original**, which puts back its code, and a cell of the reader has
+the button **Remove**. **Remove all my changes**, at the end of the
+text, removes all of them. When the file changes the code of a cell,
+the change of the reader to that cell goes.
+
+**Free cells.** In the VM of the browser of the visitor (GitHub Pages,
+`BEAM_HOST=browser`), a cell has no allowlist: it can use all of Erlang
+and Elixir (a module, a process, a message, a struct, `require`), with
+the same budget, and the world of the page as above. That VM is the
+visitor's own: it has no file and no secret of the visitor, and no TCP.
+The code of a notebook comes only from its file and from the reader: a
+notebook has no link that gives code (Share of the playground gives
+code, so the playground keeps the allowlist). A cell with all of the VM
+can change the pages that the VM serves, on the address of the site: so
+a notebook must not get a link that gives code without the allowlist,
+and the page tells the reader to run only code that they trust.
+
+On a computer (`BOIDS_FORKS=code`), the cells keep the allowlist: the
+socket of the notebook does not check the origin of the page, so any
+page that the browser opens can send a cell to it. The text of a call
+that the allowlist refuses tells that the notebook in the browser can
+do it.
 
 - `:boids.start_world/1` starts the world of the page, with `bounds:
   {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`. It gives
@@ -2684,16 +2716,23 @@ browser of the visitor (GitHub Pages), and on a computer with
 a link to the same page on GitHub Pages.
 
 **The protocol.** The page opens the socket of the scene `notebook`,
-and sends `{"cell": {"notebook": SLUG, "index": N, "code": TEXT}}`. The
-reply is `{"cell": {"index": N, "ok": true, "value": TEXT}}`, or
-`"ok": false` with `"errors"` (each with its line). Before the reply of
-a cell that started a world, the socket sends the header of the scene
-(`start`), and then its moments. `{"reset": true}` stops the world.
+and sends `{"cell": {"notebook": SLUG, "index": N, "code": TEXT,
+"order": [N, ...]}}`. `index` is the number of the cell: the cells of
+the file are 0, 1, 2, ..., and a cell of the reader gets the next free
+number. `order` is the numbers of all the cells, from the top (at most
+200). The reply is `{"cell": {"index": N, "ok": true, "value": TEXT,
+"output": TEXT, "stale": [N, ...]}}`, or `"ok": false` with `"errors"`
+(each with its line) and `"output"`. `stale` is the cells below that
+ran and use a changed variable (or a variable of a stale cell). Before
+the reply of a cell that started a world, the socket sends the header
+of the scene (`start`), and then its moments. `{"reset": true}` stops
+the world.
 
 **Add a notebook.** Write the file in `notebooks/`, with the comment at
 its top. `test/notebook_test.exs` runs each cell of the notebooks of
 Penguin Trek, and checks what the text tells (also the arrows of
-chapter 2): add a test like it for a new notebook. The check of the pages on a phone opens each notebook in
+chapter 2, and the group that follows the leader in chapter 3): add a
+test like it for a new notebook. The check of the pages on a phone opens each notebook in
 the list of the examples.
 
 ## The settings

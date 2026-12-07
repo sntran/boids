@@ -23,9 +23,13 @@
     <a href="https://github.com/sntran/boids">GitHub</a>
   </nav>
 
-  <div class="notebook" id="notebook" data-notebook="<!-- data -->" data-on="<!-- on -->">
+  <div class="notebook" id="notebook" data-notebook="<!-- data -->" data-on="<!-- on -->" data-free="<!-- free -->">
     <article class="doc">
 <!-- notebook -->
+      <div class="cell-bar" id="mine" hidden>
+        <button id="original" type="button">Remove all my changes</button>
+        <span class="cell-note">Your changes to the cells stay in this browser.</span>
+      </div>
     </article>
     <div class="view">
       <div class="field">
@@ -59,21 +63,49 @@
   var el = function (id) { return document.getElementById(id); };
   var data = JSON.parse(el("notebook").getAttribute("data-notebook"));
   var on = el("notebook").getAttribute("data-on") === "true";
-  var cells = Array.prototype.slice.call(document.querySelectorAll(".cell"));
-  var ran = [];        // the cells that ran in this session, by their number
+  // In the VM of the browser, a cell has no allowlist (Notebook.free?/0).
+  var free = el("notebook").getAttribute("data-free") === "true";
+  // The cells, by their numbers: the cells of the file have the numbers
+  // 0, 1, 2, ..., and a cell that the reader adds gets the next number.
+  var cells = {};
+  var originals = {};  // the code of each cell of the file
+  var fresh = 0;       // the number of the next cell that the reader adds
+  var ran = {};        // the cells that ran in this session, by their numbers
   var queue = [];      // the numbers of the cells to run, in order
   var busy = null;     // the number of the cell that runs
   var marks = [];      // the marks of the game
+  var store = "boids-notebook:" + data.slug;
+  var stale = "A value above changed";
 
   function say(id, text) { el(id).textContent = text || ""; el(id).hidden = !text; }
 
-  // A cell is as high as its code.
-  function fit(area) { area.style.height = "auto"; area.style.height = area.scrollHeight + 2 + "px"; }
+  // A cell is as high as its code. A cell that the browser does not draw
+  // yet (a page in a frame that is not visible) keeps its rows.
+  function fit(area) {
+    if (!area.getClientRects().length) { return; }
+    area.style.height = "auto";
+    area.style.height = area.scrollHeight + 2 + "px";
+  }
+  function fitAll() { Array.prototype.forEach.call(document.querySelectorAll(".cell textarea"), fit); }
 
-  function show(n, ok, text) {
+  // The numbers of the cells, from the top of the page.
+  function order() {
+    return Array.prototype.map.call(document.querySelectorAll(".cell"), function (c) { return Number(c.getAttribute("data-cell")); });
+  }
+  function code(n) { return cells[n].querySelector("textarea").value; }
+
+  // The value of a cell (or its errors), after the text that it wrote.
+  function show(n, ok, text, printed) {
     var output = cells[n].querySelector(".output");
-    output.textContent = text;
-    output.hidden = text === "";
+    output.textContent = "";
+    if (printed) {
+      var span = document.createElement("span");
+      span.className = "printed";
+      span.textContent = printed.replace(/\n?$/, "\n");
+      output.appendChild(span);
+    }
+    output.appendChild(document.createTextNode(text));
+    output.hidden = !printed && text === "";
     output.classList.toggle("failed", !ok);
   }
 
@@ -82,7 +114,9 @@
   // Run a cell: first the cells above it that did not run yet.
   function run(n) {
     if (!on) { return; }
-    for (var k = 0; k < n; k++) { if (!ran[k] && queue.indexOf(k) < 0) { queue.push(k); } }
+    var all = order();
+    if (all.indexOf(n) < 0) { return; }
+    for (var k = 0; all[k] !== n; k++) { if (!ran[all[k]] && queue.indexOf(all[k]) < 0) { queue.push(all[k]); } }
     if (queue.indexOf(n) < 0) { queue.push(n); }
     next();
   }
@@ -90,7 +124,8 @@
   function next() {
     if (busy !== null || queue.length === 0) { return; }
     var n = queue.shift();
-    var message = { cell: { notebook: data.slug, index: n, code: cells[n].querySelector("textarea").value } };
+    if (!cells[n]) { next(); return; }
+    var message = { cell: { notebook: data.slug, index: n, code: code(n), order: order() } };
     if (!scene.send(message)) {
       queue = [];
       show(n, false, "There is no connection to the server. Load the page again.");
@@ -103,18 +138,174 @@
   function done(reply) {
     var n = reply.index;
     busy = null;
+    if (!cells[n]) { next(); return; }  // the reader removed the cell while it ran
     if (reply.ok) {
       ran[n] = true;
       state(n, "Done");
-      show(n, true, reply.value);
+      show(n, true, reply.value, reply.output);
+      // The cells below that use a variable that changed: run them again.
+      (reply.stale || []).forEach(function (s) { if (cells[s] && queue.indexOf(s) < 0) { state(s, stale); } });
       next();
     } else {
       // A cell with an error has no variables: the server forgets them.
       ran[n] = false;
       queue = [];
       state(n, "Error");
-      show(n, false, reply.errors.map(function (e) { return (e.line ? "Line " + e.line + ": " : "") + e.text; }).join("\n"));
+      show(n, false, reply.errors.map(function (e) { return (e.line ? "Line " + e.line + ": " : "") + e.text; }).join("\n"), reply.output);
     }
+  }
+
+  // --- The changes of the reader: they stay in this browser -------------
+
+  function changed(n) { return n in originals ? code(n) !== originals[n] : true; }
+
+  function save() {
+    var edited = {}, added = {}, any = false;
+    order().forEach(function (n) {
+      if (!(n in originals)) { added[n] = code(n); any = true; }
+      else if (changed(n)) { edited[n] = { base: originals[n], code: code(n) }; any = true; }
+    });
+    el("mine").hidden = !any || !on;
+    try {
+      if (any) { localStorage.setItem(store, JSON.stringify({ order: order(), edited: edited, added: added })); }
+      else { localStorage.removeItem(store); }
+    } catch (e) { /* no storage: the changes go with the page */ }
+  }
+
+  function button(text, label) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    if (label) { b.setAttribute("aria-label", label); }
+    return b;
+  }
+
+  // A cell of the reader, as the cells of the file.
+  function make(n, text) {
+    var cell = document.createElement("div");
+    cell.className = "cell added";
+    cell.setAttribute("data-language", data.language);
+    var area = document.createElement("textarea");
+    area.className = "code " + data.language;
+    area.rows = Math.max(2, text.split("\n").length);
+    area.spellcheck = false;
+    area.setAttribute("autocapitalize", "off");
+    area.setAttribute("aria-label", "Your cell, in " + (data.language === "erlang" ? "Erlang" : "Elixir"));
+    area.value = text;
+    var bar = document.createElement("div");
+    bar.className = "cell-bar";
+    var go = button("Run");
+    go.className = "main";
+    go.setAttribute("data-run", "");
+    var note = document.createElement("span");
+    note.className = "cell-note";
+    note.setAttribute("role", "status");
+    bar.appendChild(go);
+    bar.appendChild(note);
+    var output = document.createElement("pre");
+    output.className = "output " + data.language;
+    output.hidden = true;
+    cell.appendChild(area);
+    cell.appendChild(bar);
+    cell.appendChild(output);
+    return cell;
+  }
+
+  // Put a cell of the reader below a cell (or at the top of the cells).
+  function place(after, text, n) {
+    var cell = make(n, text);
+    if (after) { after.insertAdjacentElement("afterend", cell); }
+    else { cells[order()[0]].insertAdjacentElement("beforebegin", cell); }
+    cells[n] = cell;
+    cell.setAttribute("data-cell", n);
+    fresh = Math.max(fresh, n + 1);
+    return cell;
+  }
+
+  // Add an empty cell of the reader below a cell.
+  function add(after) {
+    var n = fresh;
+    var cell = place(after, "", n);
+    wire(cell, n);
+    return cell;
+  }
+
+  function remove(n) {
+    if (busy === n) { return; }
+    cells[n].remove();
+    delete cells[n];
+    delete ran[n];
+    queue = queue.filter(function (k) { return k !== n; });
+    save();
+  }
+
+  // The buttons of a cell, and its keys.
+  function wire(cell, n) {
+    var area = cell.querySelector("textarea");
+    var tools = document.createElement("span");
+    tools.className = "cell-tools";
+    var back = button("Original", "Put back the code of the notebook in this cell");
+    var gone = button("Remove", "Remove this cell");
+    var more = button("Add a cell", "Add an empty cell below this cell");
+    tools.appendChild(back);
+    tools.appendChild(gone);
+    tools.appendChild(more);
+    cell.querySelector(".cell-bar").appendChild(tools);
+    tools.hidden = !on;
+    function buttons() { back.hidden = !(n in originals) || !changed(n); gone.hidden = n in originals; }
+    function edit() {
+      fit(area);
+      // A changed cell runs again before a cell below it. The cells below
+      // it do not run again: when it runs, its variables go to them (the
+      // last run wins, as in a shell).
+      if (ran[n]) { ran[n] = false; state(n, "Changed"); }
+      buttons();
+      save();
+    }
+    buttons();
+    fit(area);
+    area.addEventListener("input", edit);
+    back.addEventListener("click", function () { area.value = originals[n]; edit(); });
+    gone.addEventListener("click", function () { remove(n); });
+    more.addEventListener("click", function () {
+      var added = add(cell);
+      save();
+      added.querySelector("textarea").focus();
+    });
+    area.addEventListener("keydown", function (event) {
+      // Shift and Enter, or Control (Command) and Enter, run the cell.
+      if (event.key === "Enter" && (event.shiftKey || event.ctrlKey || event.metaKey)) { event.preventDefault(); run(n); }
+      // Tab puts two spaces.
+      if (event.key === "Tab" && !event.shiftKey) {
+        event.preventDefault();
+        var at = area.selectionStart;
+        area.value = area.value.slice(0, at) + "  " + area.value.slice(area.selectionEnd);
+        area.selectionStart = area.selectionEnd = at + 2;
+        edit();
+      }
+    });
+    var go = cell.querySelector("[data-run]");
+    go.addEventListener("click", function () { run(n); });
+    if (!on) { go.disabled = true; }
+  }
+
+  // The changes of a visit before: the code of a cell of the file only
+  // when the file has the same code still, and the cells of the reader.
+  function load() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(store) || "null"); } catch (e) { saved = null; }
+    if (!saved || !Array.isArray(saved.order)) { return; }
+    var edited = saved.edited || {}, added = saved.added || {}, last = null;
+    saved.order.forEach(function (n) {
+      if (typeof n !== "number" || n !== Math.floor(n) || n < 0 || n > 100000) { return; }
+      if (n in originals) {
+        var e = edited[n];
+        if (e && e.base === originals[n] && typeof e.code === "string") { cells[n].querySelector("textarea").value = e.code; }
+        last = cells[n];
+      } else if (typeof added[n] === "string" && !cells[n]) {
+        last = place(last, added[n], n);
+      }
+    });
   }
 
   var options = {
@@ -149,8 +340,9 @@
     },
     onClose: function () {
       // The world and the variables of the cells are gone with the socket.
-      ran = [];
-      if (busy !== null) { show(busy, false, "The connection to the server closed. Run the cell again."); state(busy, ""); busy = null; }
+      ran = {};
+      if (busy !== null && cells[busy]) { show(busy, false, "The connection to the server closed. Run the cell again."); state(busy, ""); }
+      busy = null;
       queue = [];
     }
   };
@@ -158,41 +350,45 @@
   scene.clear();
   el("keys").hidden = !data.keys || !on;
 
-  cells.forEach(function (cell, n) {
-    var area = cell.querySelector("textarea");
-    fit(area);
-    // A changed cell runs again before a cell below it. The cells below
-    // it do not run again: when it runs, its variables go to them (the
-    // last run wins, as in a shell).
-    area.addEventListener("input", function () {
-      fit(area);
-      if (ran[n]) { ran[n] = false; state(n, "Changed"); }
-    });
-    area.addEventListener("keydown", function (event) {
-      // Shift and Enter, or Control (Command) and Enter, run the cell.
-      if (event.key === "Enter" && (event.shiftKey || event.ctrlKey || event.metaKey)) { event.preventDefault(); run(n); }
-      // Tab puts two spaces.
-      if (event.key === "Tab" && !event.shiftKey) {
-        event.preventDefault();
-        var at = area.selectionStart;
-        area.value = area.value.slice(0, at) + "  " + area.value.slice(area.selectionEnd);
-        area.selectionStart = area.selectionEnd = at + 2;
+  Array.prototype.forEach.call(document.querySelectorAll(".cell"), function (cell, n) {
+    originals[n] = cell.querySelector("textarea").value;
+    cells[n] = cell;
+    cell.setAttribute("data-cell", n);
+    fresh = n + 1;
+  });
+  load();
+  order().forEach(function (n) { wire(cells[n], n); });
+  save();
+  // A frame that becomes visible, or a font that comes late, changes the
+  // height of the code.
+  window.addEventListener("resize", fitAll);
+  window.addEventListener("load", fitAll);
+  if (document.fonts) { document.fonts.ready.then(fitAll); }
+
+  el("all").addEventListener("click", function () { var all = order(); run(all[all.length - 1]); });
+  el("reset").addEventListener("click", function () {
+    ran = {};
+    queue = [];
+    order().forEach(function (n) { show(n, true, ""); state(n, ""); });
+    scene.send({reset: true});
+  });
+  el("original").addEventListener("click", function () {
+    if (!window.confirm("Remove all your changes to the cells of this notebook?")) { return; }
+    order().forEach(function (n) {
+      if (!(n in originals)) { remove(n); }
+      else if (changed(n)) {
+        var area = cells[n].querySelector("textarea");
+        area.value = originals[n];
+        area.dispatchEvent(new Event("input"));
       }
     });
-    var button = cell.querySelector("[data-run]");
-    button.addEventListener("click", function () { run(n); });
-    if (!on) { button.disabled = true; }
-  });
-
-  el("all").addEventListener("click", function () { run(cells.length - 1); });
-  el("reset").addEventListener("click", function () {
-    ran = [];
-    queue = [];
-    cells.forEach(function (cell, n) { show(n, true, ""); state(n, ""); });
-    scene.send({reset: true});
+    save();
   });
   Boids.toggle(el("pause"), scene.pause, ["Pause", "Play"]);
 
+  if (on && free) {
+    el("note").textContent += " In your browser, a cell can use all of Erlang and Elixir: run only code that you trust.";
+  }
   if (!on) {
     el("notebook").classList.add("off");
     el("all").disabled = true;

@@ -9,6 +9,7 @@ defmodule BoidsExamples.NotebookTest do
 
   @slug "penguin-trek-1"
   @two "penguin-trek-2"
+  @three "penguin-trek-3"
 
   setup do
     before = System.get_env("BOIDS_FORKS")
@@ -30,8 +31,10 @@ defmodule BoidsExamples.NotebookTest do
 
   # Run a cell: the replies of the socket (a header "start" first, when
   # the cell started a world), and the new state.
-  defp run(state, index, code, slug \\ @slug) do
-    message = IO.iodata_to_binary(:json.encode(%{cell: %{notebook: slug, index: index, code: code}}))
+  defp run(state, index, code, slug \\ @slug, order \\ nil) do
+    cell = %{notebook: slug, index: index, code: code}
+    cell = if order, do: Map.put(cell, :order, order), else: cell
+    message = IO.iodata_to_binary(:json.encode(%{cell: cell}))
     {frames, state} = Socket.websocket_handle({:text, message}, state)
     {for({:text, text} <- frames, do: :json.decode(IO.iodata_to_binary(text))), state}
   end
@@ -40,15 +43,15 @@ defmodule BoidsExamples.NotebookTest do
   defp within(ms, test), do: Enum.any?(1..div(ms, 20), fn _ -> test.() or (Process.sleep(20) && false) end)
 
   # The value of a cell that ran, as a text.
-  defp value(state, index, code, slug \\ @slug) do
-    {replies, state} = run(state, index, code, slug)
+  defp value(state, index, code, slug \\ @slug, order \\ nil) do
+    {replies, state} = run(state, index, code, slug, order)
     assert %{"cell" => %{"index" => ^index, "ok" => true, "value" => value}} = List.last(replies), inspect(replies)
     {value, state}
   end
 
   # The first error of a cell.
-  defp error(state, index, code, slug \\ @slug) do
-    {replies, state} = run(state, index, code, slug)
+  defp error(state, index, code, slug \\ @slug, order \\ nil) do
+    {replies, state} = run(state, index, code, slug, order)
     assert [%{"cell" => %{"ok" => false, "errors" => [%{"text" => text} | _]}}] = replies, inspect(replies)
     {text, state}
   end
@@ -91,12 +94,17 @@ defmodule BoidsExamples.NotebookTest do
     test "in Erlang, a cell gets the bindings of the cells before it" do
       session = %{world: nil}
       none = {fn _request, acc -> {:no, acc} end, nil}
-      assert {{:ok, 3, [{:X, 1}, {:Y, 3}]}, nil} = Eval.evaluate_cell("erlang", "X = 1, Y = X + 2.", [], session, none)
-      assert {{:ok, 4, [{:X, 1}, {:Y, 3}]}, nil} = Eval.evaluate_cell("erlang", "X + Y.", [X: 1, Y: 3], session, none)
+
+      assert {{:ok, 3, [{:X, 1}, {:Y, 3}]}, "", nil} =
+               Eval.evaluate_cell("erlang", "X = 1, Y = X + 2.", [], session, none)
+
+      assert {{:ok, 4, [{:X, 1}, {:Y, 3}]}, "", nil} =
+               Eval.evaluate_cell("erlang", "X + Y.", [X: 1, Y: 3], session, none)
+
       # As in the shell of Erlang, a variable is bound one time.
-      assert {{:error, [%{text: text}]}, nil} = Eval.evaluate_cell("erlang", "X = 2.", [X: 1], session, none)
+      assert {{:error, [%{text: text}]}, "", nil} = Eval.evaluate_cell("erlang", "X = 2.", [X: 1], session, none)
       assert text =~ "no match"
-      assert {{:error, [%{text: text}]}, nil} = Eval.evaluate_cell("erlang", "Q + 1.", [], session, none)
+      assert {{:error, [%{text: text}]}, "", nil} = Eval.evaluate_cell("erlang", "Q + 1.", [], session, none)
       assert text =~ "unbound"
     end
 
@@ -113,6 +121,152 @@ defmodule BoidsExamples.NotebookTest do
       assert text == "syntax error before: the end of the code"
       {text, _state} = error(state, 0, "Enum.reduce(1..100_000_000_000, 0, fn n, sum -> n + sum end)")
       assert text == "The cell took more than 5 seconds."
+    end
+  end
+
+  describe "the cells of the reader, and the stale cells" do
+    test "a cell has a number and the order of the cells: a cell that the reader adds gets the variables above it" do
+      state = page()
+      {"1", state} = value(state, 0, "a = 1", @slug, [0, 1])
+      {"2", state} = value(state, 1, "b = a + 1", @slug, [0, 1])
+      # Cell 7 of the reader is between cells 0 and 1: it does not see b.
+      {text, state} = error(state, 7, "b", @slug, [0, 7, 1])
+      assert text == ~s(undefined variable "b")
+      {"10", state} = value(state, 7, "a = 10", @slug, [0, 7, 1])
+      # Cell 1 is below cell 7 now: it gets a = 10.
+      {"11", _state} = value(state, 1, "b = a + 1", @slug, [0, 7, 1])
+    end
+
+    test "a bad order gives a text" do
+      state = page()
+
+      for order <- [[1, 2], [0, 0], [0, -1], "0", Enum.to_list(0..200)] do
+        {text, _state} = error(state, 0, "1", @slug, order)
+        assert text =~ "order is the numbers of the cells", inspect(order)
+      end
+    end
+
+    test "the cells below that use a changed variable are stale, also through a stale cell" do
+      state = page()
+      {_, state} = value(state, 0, "speed = 6")
+      {_, state} = value(state, 1, "double = speed * 2")
+      {_, state} = value(state, 2, "other = 1")
+      {_, state} = value(state, 3, "double + other")
+      {_, state} = value(state, 4, "other")
+      # A new speed: cell 1 uses speed, and cell 3 uses double of cell 1.
+      {replies, state} = run(state, 0, "speed = 12")
+      assert %{"cell" => %{"ok" => true, "stale" => [1, 3]}} = List.last(replies)
+      # The same speed again: nothing changed.
+      {replies, state} = run(state, 0, "speed = 12")
+      assert %{"cell" => %{"stale" => []}} = List.last(replies)
+      # A new other: cells 3 and 4.
+      {replies, _state} = run(state, 2, "other = 2")
+      assert %{"cell" => %{"stale" => [3, 4]}} = List.last(replies)
+    end
+
+    test "the variables that a cell reads before it sets them, in Elixir and in Erlang" do
+      reads = fn code -> "elixir" |> Eval.names(code) |> Enum.sort() end
+      # = sets a variable for the lines after it.
+      assert reads.("y = x + 1\nf = fn z -> z + w end\nf.(y)") == [:w, :x]
+      # A pin reads a variable; a clause sets variables only for its body.
+      assert reads.("case a do\n  {^b, c} when c > d -> c\n  _ -> c\nend") == [:a, :b, :c, :d]
+      # A generator sets its variable; a variable set in a form stays in it.
+      assert reads.("for n <- list, do: n * k") == [:k, :list]
+      assert reads.("if t do\n  u = 1\nend\nu") == [:t, :u]
+      # The text of a string, a module attribute, and a map key.
+      assert reads.(~S|"#{p} #{q.key}"|) == [:p, :q]
+      assert Eval.names("erlang", "Y = X + 1, F = fun(Z) -> Z end.") == MapSet.new([:X, :Y, :F, :Z])
+      assert Eval.names("elixir", "1 +") == MapSet.new() and Eval.names("erlang", "\"") == MapSet.new()
+    end
+
+    test "a cell that sets a variable before it reads it is not stale when the variable changes above" do
+      state = page()
+      {_, state} = value(state, 0, "me = 1")
+      {_, state} = value(state, 1, "me = 2\nme + 1")
+      {_, state} = value(state, 2, "me * 10")
+      # The new me goes to the cells below (the last run wins): cell 2
+      # reads it, and cell 1 sets it before it reads it.
+      {replies, _state} = run(state, 0, "me = 5")
+      assert %{"cell" => %{"stale" => [2]}} = List.last(replies)
+    end
+  end
+
+  describe "free cells, in the VM of the browser" do
+    setup do
+      before = System.get_env("BEAM_HOST")
+      on_exit(fn -> if before, do: System.put_env("BEAM_HOST", before), else: System.delete_env("BEAM_HOST") end)
+    end
+
+    @free [
+      {"a module", "defmodule NotebookFree do\n  def twice(x), do: x * 2\nend\nNotebookFree.twice(21)", "42"},
+      {"a process and a message", "me = self()\nspawn(fn -> send(me, :hello) end)\nreceive do\n  m -> m\nend",
+       ":hello"},
+      {"an atom from a text", ~S|String.to_atom("notebook_free")|, ":notebook_free"},
+      {"a struct", "%URI{host: \"example.com\"}.host", ~S|"example.com"|},
+      {"require and a named function", "require Integer\nEnum.map([1, 2], &Integer.to_string/1)", ~S|["1", "2"]|}
+    ]
+
+    test "a free cell can do what the allowlist refuses, and on a computer the text tells where it can" do
+      for {what, code, value} <- @free do
+        System.put_env("BEAM_HOST", "browser")
+        {^value, _state} = value(page(), 0, code)
+        System.delete_env("BEAM_HOST")
+        {text, _state} = error(page(), 0, code)
+        assert text =~ "in the VM of your browser, a notebook has no such limit", what <> ": " <> text
+      end
+    end
+
+    test "a free cell keeps the budget, and the world of the page" do
+      System.put_env("BEAM_HOST", "browser")
+      state = page()
+      {text, state} = error(state, 0, "Enum.reduce(1..100_000_000_000, 0, fn n, sum -> n + sum end)")
+      assert text == "The cell took more than 5 seconds."
+
+      {replies, state} = run(state, 0, "{:ok, world} = :boids.start_world(bounds: {{0, 0}, {160, 90}})")
+      assert [%{"start" => _}, %{"cell" => %{"ok" => true}}] = replies
+
+      {_, state} =
+        value(
+          state,
+          1,
+          ":boids.add(world, %{id: :one, pos: {10.0, 10.0}, rules: [{fn _b, _n, _s -> {1.0, 0.0} end, 1.0}]})"
+        )
+
+      assert within(2000, fn -> elem(value(state, 2, ":boids.count(world)"), 0) == "1" end)
+      stop(state)
+    end
+
+    test "the page tells when the cells are free" do
+      System.put_env("BEAM_HOST", "browser")
+      assert Notebook.page(@slug) =~ ~s(data-on="true" data-free="true")
+      System.delete_env("BEAM_HOST")
+      assert Notebook.page(@slug) =~ ~s(data-on="true" data-free="false")
+      assert Notebook.page("nothing") == nil
+    end
+  end
+
+  describe "the text that a cell writes" do
+    test "IO.puts, IO.inspect and io:format go to the output of the cell, before its value" do
+      {replies, _state} = run(page(), 0, "IO.puts(\"one\")\nIO.inspect([2], label: \"two\")\n3")
+      assert %{"cell" => %{"ok" => true, "output" => "one\ntwo: [2]\n", "value" => "3"}} = List.last(replies)
+
+      # In Erlang, and before an error.
+      none = {fn _request, acc -> {:no, acc} end, nil}
+
+      assert {{:error, _}, "ok\n", nil} =
+               Eval.evaluate_cell("erlang", "io:format(\"~p~n\", [ok]), X = 1, X + a.", [], %{world: nil}, none)
+    end
+
+    test "a device is a process: the code cannot name one" do
+      {text, _state} = error(page(), 0, "IO.puts(:stderr, \"x\")")
+      assert text =~ "IO.puts/2 is not allowed"
+    end
+
+    test "the output keeps the first 64 KB" do
+      line = String.duplicate("x", 99)
+      {replies, _state} = run(page(), 0, "for _ <- 1..2000, do: IO.puts(\"#{line}\")\n:ok")
+      assert %{"cell" => %{"output" => output}} = List.last(replies)
+      assert byte_size(output) <= 64 * 1024 + 4 and String.ends_with?(output, "...\n")
     end
   end
 
@@ -210,8 +364,11 @@ defmodule BoidsExamples.NotebookTest do
       assert text == "There is no notebook no-such-notebook."
       bad = Socket.websocket_handle({:text, ~s({"cell": {"index": "a"}})}, state) |> decode()
 
-      assert {[%{"cell" => %{"ok" => false, "errors" => [%{"text" => "A cell is {notebook, index, code}."}]}}], state} =
-               bad
+      assert {[
+                %{
+                  "cell" => %{"ok" => false, "errors" => [%{"text" => "A cell is {notebook, index, code, order}" <> _}]}
+                }
+              ], state} = bad
 
       {"1", _state} = value(state, 1, "x")
     end
@@ -317,6 +474,68 @@ defmodule BoidsExamples.NotebookTest do
       {:ok, %{vel: {x2, y2} = vel}} = :boids.lookup(server, {:penguin, 1})
       assert abs(:boids_vec.norm(vel) - 4.0) < 0.3
       assert x1 * y2 - y1 * x2 > 1.0
+      _ = stop(state)
+    end
+  end
+
+  describe "the notebook of Penguin Trek, chapter 3" do
+    test "each cell runs, the penguins follow the leader, new weights make stale cells, and the center of the reader" do
+      state = page()
+      notebook = Notebook.all()[@three]
+      assert notebook.keys == true
+      cells = notebook.cells
+      code = fn n -> Enum.at(cells, n).code end
+
+      {values, state} =
+        cells
+        |> Enum.with_index()
+        |> Enum.map_reduce(state, fn {%{code: code}, index}, state -> value(state, index, code, @three) end)
+
+      assert Enum.at(values, 0) == "{:ok, :leader}"
+
+      assert Enum.at(values, 3) ==
+               "[\n  separation: 2.0,\n  alignment: 0.5,\n  cohesion: 0.5,\n  leader: 1.5,\n  wander: 0.3\n]"
+
+      assert Enum.at(values, 4) == "21"
+      assert Enum.at(values, 5) =~ ~r/^"\d+ penguins see you."$/
+      assert Enum.at(values, 6) == ":ok"
+      assert Enum.at(values, 8) =~ "your center is {0.0, 0.0}"
+
+      # A penguin just behind the leader follows it to the right.
+      server = state.scene.session.server
+      {:ok, %{pos: {lx, ly}}} = :boids.lookup(server, :leader)
+      :ok = :boids.update(server, {:penguin, 1}, %{pos: {lx - 3.0, ly}, vel: {0.0, 0.0}})
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": ["right"]})}, state)
+      Process.sleep(3000)
+      {:ok, %{pos: leader}} = :boids.lookup(server, :leader)
+      {:ok, %{pos: penguin, vel: {vx, _vy}}} = :boids.lookup(server, {:penguin, 1})
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": []})}, state)
+      {dx, dy} = :boids_vec.sub(leader, penguin)
+      # The world wraps: the shortest way.
+      dx = dx - 160 * round(dx / 160)
+      assert :boids_vec.norm({dx, dy}) < 15 and vx > 1.0, inspect({leader, penguin, vx})
+
+      # Try this: no cohesion. The cells that use the weights are stale:
+      # penguin, the cell that adds the penguins, and the cell of the new
+      # rules. Then the new rules go to the penguins.
+      {replies, state} = run(state, 1, String.replace(code.(1), "cohesion = 0.5", "cohesion = 0.0"), @three)
+      assert %{"cell" => %{"ok" => true, "stale" => [2, 3, 4, 6]}} = List.last(replies)
+      {_value, state} = value(state, 2, code.(2), @three)
+      {":ok", state} = value(state, 6, code.(6), @three)
+      {:ok, %{rules: rules}} = :boids.boid(server, {:penguin, 7})
+      assert rules |> Enum.find(&(elem(&1, 0) == :cohesion)) |> elem(1) == 0.0
+
+      # The turn of the reader: the mean of the places.
+      solution = """
+      center = fn places ->
+        {sx, sy} = Enum.reduce(places, {0.0, 0.0}, fn {x, y}, {sx, sy} -> {sx + x, sy + y} end)
+        {sx / length(places), sy / length(places)}
+      end
+      """
+
+      {_value, state} = value(state, 7, solution, @three)
+      {check, state} = value(state, 8, code.(8), @three)
+      assert check =~ ~r/^"Well done! \d+ penguins see you, and their center is at \{\d+, \d+\}."$/
       _ = stop(state)
     end
   end

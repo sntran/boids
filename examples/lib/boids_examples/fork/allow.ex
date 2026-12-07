@@ -47,7 +47,10 @@ defmodule BoidsExamples.Fork.Allow do
   - from Elixir: `Enum`, `Map`, `List`, `Keyword`, `Tuple`, `Integer`,
     `Float`, `MapSet`, `Range`, a part of `String`, `Access.get`,
     `Kernel.inspect/1`, `String.Chars.to_string/1`, and the exceptions
-    of `raise`.
+    of `raise`;
+  - the text of the code: `IO.puts/1`, `IO.inspect/1,2` and
+    `io:format/1,2`, with no device. In a cell of a notebook, the group
+    leader of the cell keeps the text (`BoidsExamples.Fork.Output`).
 
   A cell of a notebook (`BoidsExamples.Notebook`) has the same list, and
   two more functions, only in a notebook: `boids:start_world/1` starts
@@ -55,6 +58,10 @@ defmodule BoidsExamples.Fork.Allow do
   `Mix.install/1,2` with the library `boids` does nothing, because the
   page has the library already. The world of a notebook is the process
   of the world (as `boids:start_world/1` gives it) or its space.
+
+  A free cell of a notebook (in the VM of the browser of the visitor)
+  has no list: `free_call/3` runs each call, but the functions of the
+  world of the notebook go as above.
   """
 
   alias BoidsExamples.Fork
@@ -127,6 +134,14 @@ defmodule BoidsExamples.Fork.Allow do
                [
                  {:io_lib, :format, 2},
                  {:io_lib, :fwrite, 2},
+                 # The text of a cell of a notebook: its group leader keeps
+                 # it (BoidsExamples.Fork.Output). Not the arities with a
+                 # device: a device is a process.
+                 {:io, :format, 1},
+                 {:io, :format, 2},
+                 {IO, :puts, 1},
+                 {IO, :inspect, 1},
+                 {IO, :inspect, 2},
                  {Kernel, :inspect, 1},
                  {Kernel, :**, 2},
                  {String.Chars, :to_string, 1},
@@ -304,6 +319,23 @@ defmodule BoidsExamples.Fork.Allow do
       do: run(anno, fun, args),
       else: refuse(anno, "This fun does not come from the code of the fork: a fork does not call it.")
   end
+
+  @doc """
+  The handler of the other calls for `erl_eval` in a free cell of a
+  notebook (the VM of the browser of the visitor,
+  `BoidsExamples.Notebook.free?/0`): each call runs. The functions of the
+  world of the notebook (`boids` with the world, `boids:start_world/1`,
+  `Mix.install/1,2`) go as in a notebook with the allowlist, so that the
+  page draws the world and its boids, with the budgets of a boid.
+  """
+  def free_call(anno, {module, function}, args) when is_atom(module) and is_atom(function) do
+    case rule(module, function, length(args)) do
+      {:check, kind} when kind in [:world, :start_world, :install] -> call(anno, {module, function}, args)
+      _rule -> run(anno, module, function, args)
+    end
+  end
+
+  def free_call(anno, fun, args) when is_function(fun), do: run(anno, fun, args)
 
   @doc """
   The check of a call with its arguments: `:ok`, `{:refused, TEXT}`, or
