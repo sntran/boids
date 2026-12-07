@@ -53,8 +53,10 @@ defmodule BoidsExamples.Fork.Allow do
     leader of the cell keeps the text (`BoidsExamples.Fork.Output`).
 
   A cell of a notebook (`BoidsExamples.Notebook`) has the same list, and
-  two more functions, only in a notebook: `boids:start_world/1` starts
-  the world of the notebook (one world: a second call replaces it), and
+  three more functions, only in a notebook: `boids:start_world/1` starts
+  the world of the notebook (one world: a second call replaces it),
+  `Notebook.game/3` starts the game of that world (as the keys `game`
+  and `step` of a fork: a second call replaces the game), and
   `Mix.install/1,2` with the library `boids` does nothing, because the
   page has the library already. The world of a notebook is the process
   of the world (as `boids:start_world/1` gives it) or its space.
@@ -325,7 +327,8 @@ defmodule BoidsExamples.Fork.Allow do
   notebook (the VM of the browser of the visitor,
   `BoidsExamples.Notebook.free?/0`): each call runs. The functions of the
   world of the notebook (`boids` with the world, `boids:start_world/1`,
-  `Mix.install/1,2`) go as in a notebook with the allowlist, so that the
+  `Notebook.game/3`, `Mix.install/1,2`) go as in a notebook with the
+  allowlist, so that the
   page draws the world and its boids, with the budgets of a boid. A
   process that the cell starts (`spawn/1`, `Task.async/1`) has no
   session: its calls of the world run directly, as in the code of a
@@ -333,7 +336,7 @@ defmodule BoidsExamples.Fork.Allow do
   """
   def free_call(anno, {module, function}, args) when is_atom(module) and is_atom(function) do
     case rule(module, function, length(args)) do
-      {:check, kind} when kind in [:start_world, :install] ->
+      {:check, kind} when kind in [:start_world, :game, :install] ->
         call(anno, {module, function}, args)
 
       {:check, :world} ->
@@ -374,6 +377,7 @@ defmodule BoidsExamples.Fork.Allow do
   defp rule(:boids, function, arity) when is_map_key(@world, {function, arity}), do: {:check, :world}
   defp rule(:boids, :start_world, 1), do: {:check, :start_world}
   defp rule(Mix, :install, arity) when arity in [1, 2], do: {:check, :install}
+  defp rule(Notebook, :game, 3), do: {:check, :game}
 
   defp rule(:elixir_erl_pass, :no_parens_remote, 2), do: {:check, :field}
 
@@ -491,6 +495,29 @@ defmodule BoidsExamples.Fork.Allow do
 
       _session ->
         {:refused, "boids:start_world/1 is not allowed in a fork: the box of the spec makes the world of the fork."}
+    end
+  end
+
+  # The game of the world of a notebook: the process of the notebook
+  # starts the steps (BoidsExamples.Notebook), as the keys game and step
+  # of a fork.
+  defp check_args(:game, Notebook, :game, [world, game, steps]) do
+    case Process.get(key()) do
+      %{notebook: _, world: nil} ->
+        {:refused,
+         "Notebook.game/3 needs the world, and the notebook has no world yet: run the cell with boids:start_world/1 first."}
+
+      %{notebook: _, world: ^world} ->
+        game_args(game, steps)
+
+      %{notebook: _, server: ^world} ->
+        game_args(game, steps)
+
+      %{notebook: _} ->
+        {:refused, "Notebook.game/3 gets only the world of this notebook."}
+
+      _session ->
+        {:refused, "Notebook.game/3 is only for a notebook."}
     end
   end
 
@@ -643,6 +670,20 @@ defmodule BoidsExamples.Fork.Allow do
       true -> :ets.insert(table, {{:names, kind}, MapSet.put(names, name)}) && :ok
     end
   end
+
+  @game "Notebook.game/3 takes the world, the game (a map), and a step fun(Tick, Game) -> Game, or a list of 16 steps at most."
+
+  # The game and the steps of Notebook.game/3.
+  defp game_args(game, steps) do
+    steps = List.wrap(steps)
+
+    if is_map(game) and steps != [] and length(steps) <= 16 and Enum.all?(steps, &is_function(&1, 2)),
+      do: {:instead, fn _world, game, _steps -> started(Fork.Eval.request({:game, game, steps})) end},
+      else: {:refused, @game}
+  end
+
+  defp started(:ok), do: :ok
+  defp started({:error, text}), do: :erlang.error({:fork_refused, text})
 
   # Mix.install/1,2 in a notebook: the list must have the library boids.
   defp install(deps), do: install(deps, [])

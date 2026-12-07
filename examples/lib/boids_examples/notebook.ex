@@ -12,8 +12,9 @@ defmodule BoidsExamples.Notebook do
       <!-- notebook: {"language": "elixir", "ground": "snow",
            "kinds": [{"name": "penguins", "shape": "penguin", "color": "ink"}]} -->
 
-  The keys `ground` and `kinds` are those of the spec of a fork
-  (`BoidsExamples.Fork`). A boid has the kind of its group, else the
+  The keys `ground`, `kinds` and `draw` are those of the spec of a fork
+  (`BoidsExamples.Fork`): `"draw": {"sea": "none"}`, for example, does
+  not draw the grid `sea`. A boid has the kind of its group, else the
   first kind. With `"keys": true`, the page shows the arrows when the
   world starts, and a rule of a boid gets the arrows that are down in
   `Seen` (`Map.get(seen, :keys, [])`), as in a fork.
@@ -43,6 +44,11 @@ defmodule BoidsExamples.Notebook do
     `bounds: {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`.
     It gives `{:ok, World}`, the process of the world. A second call
     stops the world before it. The page then draws the new world.
+  - `Notebook.game(World, Game, Steps)` starts the game of that world, as
+    the keys `game` and `step` of a fork: at each tick, each step
+    `fun(Tick, Game) -> Game` gets the game and gives it back, and the
+    page shows its `readings`, `message`, `marks` and `zones`. The boids
+    see the game in `Seen`. A second call stops the game before it.
   - The other functions of the library for a world work as in a fork, on
     that world only. `:boids.add/2` starts a boid with the budgets of a
     boid of a fork, also with `decide` and `act` (`BoidsExamples.Fork.Boid`).
@@ -105,7 +111,8 @@ defmodule BoidsExamples.Notebook do
           do:
             Map.new(kind, fn {key, value} -> {String.to_atom(key), if(key == "size", do: value, else: atom.(value))} end)
 
-    look = %{ground: atom.(Map.get(header, "ground", "none")), kinds: kinds}
+    draw = Map.new(Map.get(header, "draw", %{}), fn {name, color} -> {String.to_atom(name), color} end)
+    look = %{ground: atom.(Map.get(header, "ground", "none")), kinds: kinds, draw: draw}
 
     case Fork.spec(Map.merge(look, %{box: {160, 90}, boids: []})) do
       {:ok, _spec} -> :ok
@@ -284,7 +291,7 @@ defmodule BoidsExamples.Notebook do
         bindings = before(session.bindings, above)
         free = free?()
         own = Map.put(if(scene, do: scene.session, else: %{world: nil}), :free, free)
-        serve = {fn {:start_world, options}, now -> world(notebook.look, options, now) end, scene}
+        serve = {&serve(notebook, &1, &2), scene}
 
         case Eval.evaluate_cell(notebook.language, code, bindings, own, serve) do
           {{:ok, value, variables}, output, scene} ->
@@ -415,6 +422,38 @@ defmodule BoidsExamples.Notebook do
   # The value of a cell as a text, as IEx or the Erlang shell shows it.
   defp value("elixir", value), do: inspect(value, pretty: true, width: 64, limit: 25, printable_limit: 400)
   defp value("erlang", value), do: IO.chardata_to_string(:io_lib.format(~c"~tP", [value, 25]))
+
+  # A request of a cell, in the process of the socket: the scene now
+  # gives the reply and the new scene.
+  defp serve(notebook, {:start_world, options}, now), do: world(notebook.look, options, now)
+  defp serve(_notebook, {:game, game, steps}, now), do: game(now, game, steps)
+
+  # The game of the world of the notebook: the game before it stops,
+  # with no error, and the Director of a fork runs the new steps.
+  defp game(nil, _game, _steps), do: {{:error, "The notebook has no world yet."}, nil}
+
+  defp game(%{session: %{table: table} = session} = scene, game, steps) do
+    stop_game(scene.director)
+    :ets.insert(table, [{:game, game}, {:error, nil}])
+    Fork.Warden.view(table, game)
+    {:ok, %{scene | director: Fork.Director.start(session, steps, game)}}
+  end
+
+  defp stop_game(nil), do: :ok
+
+  defp stop_game(director) do
+    ref = Process.monitor(director)
+    send(director, :stop)
+
+    receive do
+      {:DOWN, ^ref, :process, _pid, _reason} -> :ok
+    after
+      1000 ->
+        Process.demonitor(ref, [:flush])
+        Process.exit(director, :kill)
+        :ok
+    end
+  end
 
   # The start of the world of the notebook, in the process of the socket
   # (a request of the cell): the scene before it stops.

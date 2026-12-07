@@ -2627,10 +2627,12 @@ but the reductions are the same.
 
 A notebook is a page of text with cells of code, and one live world
 beside the text. The reader runs a cell, changes it, and runs it again:
-the world changes while it moves. The first notebooks are the chapters
-1 to 3 of the tutorial (`/notebooks/penguin-trek-1`,
-`/notebooks/penguin-trek-2` and `/notebooks/penguin-trek-3`). The list of the examples (`/examples`)
-links to each notebook.
+the world changes while it moves. The notebooks are the 12 chapters of
+the tutorial (`/notebooks/penguin-trek-1` to
+`/notebooks/penguin-trek-12`). The list of the examples (`/examples`)
+links to each notebook. The notebook of chapter 12 makes modules and
+processes (`gen_boid`, a `GenServer`): it runs only in the VM of the
+browser (free cells, below).
 
 A notebook is a Markdown file of [`notebooks/`](notebooks): its name
 gives its address (`penguin_trek_1.md` is `/notebooks/penguin-trek-1`).
@@ -2654,6 +2656,7 @@ The first paragraph is the summary of the notebook in the list.
 | `language` | `"elixir"` | The language of the cells: `"elixir"` or `"erlang"`. |
 | `ground` | `"none"` | The ground of the world, as in the spec of a fork. |
 | `kinds` | | How the page draws the boids, as in the spec of a fork. A boid has the kind of its group, else the first kind. |
+| `draw` | `{}` | The color of the blocked cells of each grid, as in the spec of a fork: `{"sea": "none"}` does not draw the grid `sea`. |
 | `keys` | `false` | `true`: the page shows the arrows when the world starts. A rule of a boid gets the arrows that are down in `Seen`, as in a fork: `Map.get(seen, :keys, [])` (on a computer, `Seen` has no keys). |
 
 **A cell.** A cell runs as the code of a fork (the allowlist, and the
@@ -2702,6 +2705,15 @@ do it.
 - `:boids.start_world/1` starts the world of the page, with `bounds:
   {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`. It gives
   `{:ok, World}`. A second call stops the world before it.
+- `Notebook.game(World, Game, Steps)` starts the game of the world, as
+  the keys `game` and `step` of a fork. `Steps` is a fun
+  `fun(Tick, Game) -> Game`, or a list of 16 funs at most. At each tick,
+  each step gets the game and gives it back; the page shows its
+  `readings`, `message`, `marks` and `zones`, and the boids see it in
+  `Seen`. A second call stops the game before it, with no error. A
+  step with an error stops the game, and the page shows the error.
+  `Notebook` is a part of the page only: on a computer, a game is a
+  process of your own (chapter 12 of the tutorial).
 - The other functions of the library for a world work as in a fork, on
   the world of the page only. `:boids.boid/2` gives all the options of a
   boid.
@@ -2730,12 +2742,19 @@ the reply of a cell that started a world, the socket sends the header
 of the scene (`start`), and then its moments. `{"reset": true}` stops
 the world.
 
+**The page.** The page draws the world as the playground does
+(`priv/assets/scene.js`): the boids, the rocks, the zones and the marks
+of the game, and the grids that the cells set (`Boids.grids()`, the
+same layer as the playground).
+
 **Add a notebook.** Write the file in `notebooks/`, with the comment at
 its top. `test/notebook_test.exs` runs each cell of the notebooks of
-Penguin Trek, and checks what the text tells (also the arrows of
-chapter 2, and the group that follows the leader in chapter 3): add a
-test like it for a new notebook. The check of the pages on a phone opens each notebook in
-the list of the examples.
+Penguin Trek, and checks what the text tells (the arrows, the leader
+and its group, the rocks, the map, the seals, the storm, the chicks,
+the bodies and the skuas, the turn of the reader of each chapter, and
+the modules of chapter 12 in the VM of the browser): add a test like
+it for a new notebook. The check of the pages on a phone opens each
+notebook in the list of the examples.
 
 ## The settings
 

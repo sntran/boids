@@ -28,9 +28,10 @@ defmodule BoidsExamples.Fork.Eval do
 
   A cell of a notebook (`evaluate_cell/5`) goes the same way, with the
   variables of the cells before it. In Erlang, they are the bindings of
-  `erl_eval`. In Elixir, the cell is the body of a fun, with a parameter
-  for each variable before it, and the fun gives the value of the cell
-  and its variables (`binding/0`). The text that a cell writes
+  `erl_eval`. In Elixir, the cell is the body of a fun with one
+  parameter, a map of the variables before it (`erl_eval` takes a fun
+  of 20 parameters at most, and a cell can have more variables), and
+  the fun gives the value of the cell and its variables (`binding/0`). The text that a cell writes
   (`IO.puts/1`, `io:format/2`) goes to a group leader of the cell
   (`BoidsExamples.Fork.Output`), which keeps the first 64 KB.
 
@@ -229,8 +230,9 @@ defmodule BoidsExamples.Fork.Eval do
   defp parse_cell("erlang", code, bindings, _free), do: parse_erlang(code, bindings)
   defp parse_cell(language, code, _bindings, _free), do: parse(language, code)
 
-  # The cell as a fun: a parameter for each variable of the cells before
-  # it, and the value of the cell with its variables at the end. The
+  # The cell as a fun: one parameter, the map of the variables of the
+  # cells before it, and the value of the cell with its variables at the
+  # end. The
   # variable of the value is not in the context of the cell, so
   # binding/0 does not give it.
   defp cell_fun(quoted, bindings) do
@@ -249,7 +251,7 @@ defmodule BoidsExamples.Fork.Eval do
 
         {before, [last]} = Enum.split(exprs, -1)
         value = Macro.var(:value, __MODULE__)
-        params = for {name, _value} <- bindings, do: Macro.var(name, nil)
+        params = [{:%{}, [], for({name, _value} <- bindings, do: {name, Macro.var(name, nil)})}]
         body = before ++ [quote(do: unquote(value) = unquote(last)), quote(do: {unquote(value), binding()})]
         {:ok, {:fn, [], [{:->, [], [params, {:__block__, [], body}]}]}}
     end
@@ -273,7 +275,7 @@ defmodule BoidsExamples.Fork.Eval do
   end
 
   defp call_cell(fun, bindings) do
-    {value, variables} = apply(fun, Enum.map(bindings, &elem(&1, 1)))
+    {value, variables} = fun.(Map.new(bindings))
     {:ok, value, variables}
   catch
     class, reason -> {:error, [error(class, reason, __STACKTRACE__)]}

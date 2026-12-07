@@ -74,6 +74,8 @@
   var queue = [];      // the numbers of the cells to run, in order
   var busy = null;     // the number of the cell that runs
   var marks = [];      // the marks of the game
+  var grids = Boids.grids(); // the grids of the world (scene.js)
+  var width = 160;     // the width of the world
   var store = "boids-notebook:" + data.slug;
   var stale = "A value above changed";
 
@@ -315,6 +317,7 @@
     keys: data.keys ? { into: el("keys"), pad: true, actions: [] } : null,
     canvas: el("field"), readings: el("readings"), source: el("source"), shapes: Boids.shapes,
     beneath: function (ctx, scale, height, c) {
+      grids.draw(ctx, width, scale, height, c);
       marks.forEach(function (m) {
         ctx.fillStyle = c[m[2]] || c.ink;
         ctx.beginPath();
@@ -322,7 +325,12 @@
         ctx.fill();
       });
     },
-    onStart: function () { marks = []; if (data.keys) { scene.showKeys(true); } },
+    onStart: function (h) {
+      marks = [];
+      width = h.box[0];
+      grids.set(h.grids);
+      if (data.keys) { scene.showKeys(true); }
+    },
     onMore: function (x) {
       marks = x.marks || [];
       say("message", x.message);
@@ -348,6 +356,8 @@
   };
   var scene = Boids.scene(options);
   scene.clear();
+  // A cell that sets a grid: the page gets the new grids with a moment.
+  scene.onMoment(function (moment) { if (moment.h && moment.h.grids) { grids.set(moment.h.grids); } });
   el("keys").hidden = !data.keys || !on;
 
   Array.prototype.forEach.call(document.querySelectorAll(".cell"), function (cell, n) {

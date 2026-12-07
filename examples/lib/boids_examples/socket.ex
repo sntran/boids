@@ -124,13 +124,14 @@ defmodule BoidsExamples.Socket do
     end
   end
 
-  # A cell of a notebook. A cell that started a world gives a new scene:
-  # its header goes first, and its ticks start.
+  # A cell of a notebook. A cell that started a world gives a new scene
+  # (with a new guard): its header goes first, and its ticks start. A cell
+  # that started a game changes the scene, not its world.
   defp cell(%{scene: before} = state, cell) do
     {reply, notebook, scene} = BoidsExamples.Notebook.cell(state.notebook, before, cell)
     state = %{state | notebook: notebook, scene: scene}
 
-    if scene != nil and scene != before do
+    if scene != nil and (before == nil or scene.guard != before.guard) do
       send(self(), {:tick, scene.guard})
       {[text(%{start: BoidsExamples.Scene.header(scene)}), text(%{cell: reply})], %{state | number: 0}}
     else

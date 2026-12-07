@@ -10,7 +10,8 @@ defmodule BoidsExamples.Fork.Director do
   The budget of a step of the game: 2,000,000 reductions and 500 ms, and
   32 MB of memory. A step that goes over, or that gives an error, stops
   the game: the boids continue, and the page shows the error with its
-  line.
+  line. The message `:stop` stops the game with no error: a notebook
+  (`BoidsExamples.Notebook`) gives its world a new game.
   """
 
   alias BoidsExamples.Fork.{Allow, Eval, Sense, Warden}
@@ -36,6 +37,9 @@ defmodule BoidsExamples.Fork.Director do
         state |> step() |> loop()
 
       {:DOWN, _ref, :process, ^owner, _reason} ->
+        :ok
+
+      :stop ->
         :ok
 
       _other ->

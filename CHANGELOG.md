@@ -523,3 +523,10 @@ loads as before.
   In the VM of the browser (GitHub Pages), a cell has no allowlist: it
   can use all of Erlang and Elixir, with the same budget. On a
   computer, the cells keep the allowlist.
+- All the 12 chapters of the tutorial are notebooks. A cell starts the
+  game of its world with `Notebook.game(World, Game, Steps)`: the steps
+  of a fork, with the readings, the message, the marks and the zones
+  on the page. The header of a notebook can have `draw`, as a fork, and
+  the page draws the grids of the world. The notebook of chapter 12
+  makes the modules of the boids and the process of the game, in the
+  VM of the browser.

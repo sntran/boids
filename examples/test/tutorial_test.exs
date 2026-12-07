@@ -99,6 +99,13 @@ defmodule BoidsExamples.TutorialTest do
     for %{number: n} <- Tutorial.all() do
       assert page =~ "(https://sntran.github.io/boids/#/examples/playground?fork=tutorial-#{n})"
     end
+
+    # Each chapter, and the project of chapter 12, is a notebook, with its
+    # link.
+    for n <- 1..(length(Tutorial.all()) + 1) do
+      assert is_map_key(BoidsExamples.Notebook.all(), "penguin-trek-#{n}")
+      assert page =~ "(https://sntran.github.io/boids/#/notebooks/penguin-trek-#{n})"
+    end
   end
 
   for chapter <- Tutorial.all() do
