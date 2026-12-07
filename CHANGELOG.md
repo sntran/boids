@@ -507,3 +507,26 @@ loads as before.
 - The examples draw animals (birds, sheep, dogs, wolves, fish, deer,
   foxes, bees, beetles, ants, ducks, fireflies and people) on a ground
   of grass, water, sand, a floor or night.
+- Notebooks on the site (`examples/notebooks/`, `/notebooks/NAME`): a
+  page of text with cells of Elixir or Erlang code, and one live world
+  beside the text. A cell keeps its variables for the cells below it,
+  `:boids.start_world/1` starts the world of the page, and the first
+  cell, `Mix.install([{:boids, "~> 0.1"}])`, makes the notebook a
+  complete script for a computer too. The first notebooks are the
+  chapters 1, 2 and 3 of the tutorial. The code of the site uses the font FIFO Code, which
+  colors Elixir, Erlang and shell by itself, also while the reader
+  types.
+- The reader of a notebook can change each cell and add cells. The
+  changes stay in the browser, with a button that puts back the code of
+  the file. A cell that uses a variable that changed above it says so,
+  and the text that a cell writes (`IO.puts/1`) shows above its value.
+  In the VM of the browser (GitHub Pages), a cell has no allowlist: it
+  can use all of Erlang and Elixir, with the same budget. On a
+  computer, the cells keep the allowlist.
+- All the 12 chapters of the tutorial are notebooks. A cell starts the
+  game of its world with `Notebook.game(World, Game, Steps)`: the steps
+  of a fork, with the readings, the message, the marks and the zones
+  on the page. The header of a notebook can have `draw`, as a fork, and
+  the page draws the grids of the world. The notebook of chapter 12
+  makes the modules of the boids and the process of the game, in the
+  VM of the browser.

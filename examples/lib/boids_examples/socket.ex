@@ -27,6 +27,11 @@ defmodule BoidsExamples.Socket do
   - The socket of a shared scene (`BoidsExamples.World`) joins the world
     of all the visitors of the page. The scene checks each message of
     the page, and the socket closes (code 1008) after a bad message.
+  - The socket of a notebook (`BoidsExamples.Notebook`) gets `{"cell":
+    CELL}` and sends `{"cell": REPLY}`, after `{"start": HEADER}` when the
+    cell started the world of the notebook. `{"reset": true}` stops the
+    world and clears the variables of the cells, and the server sends
+    `{"reset": true}`.
   """
   @behaviour :cowboy_websocket
 
@@ -34,7 +39,8 @@ defmodule BoidsExamples.Socket do
   # (BoidsExamples.Game.find/1).
   @scenes %{
     "words" => BoidsExamples.Scenes.Words,
-    "playground" => BoidsExamples.Scenes.Playground
+    "playground" => BoidsExamples.Scenes.Playground,
+    "notebook" => BoidsExamples.Notebook
   }
 
   @impl true
@@ -57,7 +63,7 @@ defmodule BoidsExamples.Socket do
         {[{:close, 1008, "no such scene"}], nil}
 
       module ->
-        state = %{module: module, scene: nil, number: 0, definition: nil}
+        state = %{module: module, scene: nil, number: 0, definition: nil, notebook: BoidsExamples.Notebook.session()}
 
         # A scene that waits starts with the definition of the visitor.
         if BoidsExamples.Scene.waits?(module), do: {[], state}, else: start(state, nil)
@@ -70,6 +76,13 @@ defmodule BoidsExamples.Socket do
       %{"bye" => true} ->
         if scene, do: BoidsExamples.Scene.stop(scene)
         {[{:close, 1000, "bye"}], %{state | scene: nil}}
+
+      %{"cell" => cell} when module == BoidsExamples.Notebook ->
+        cell(state, cell)
+
+      %{"reset" => true} when module == BoidsExamples.Notebook ->
+        notebook = BoidsExamples.Notebook.reset(state.notebook, scene)
+        {[text(%{reset: true})], %{state | scene: nil, notebook: notebook}}
 
       # Stop: the scene of a page with a definition stops, and the page
       # keeps its socket for its next definition.
@@ -108,6 +121,21 @@ defmodule BoidsExamples.Socket do
       {:close, reason} ->
         BoidsExamples.Scene.stop(scene)
         {[{:close, 1008, reason}], %{state | scene: nil}}
+    end
+  end
+
+  # A cell of a notebook. A cell that started a world gives a new scene
+  # (with a new guard): its header goes first, and its ticks start. A cell
+  # that started a game changes the scene, not its world.
+  defp cell(%{scene: before} = state, cell) do
+    {reply, notebook, scene} = BoidsExamples.Notebook.cell(state.notebook, before, cell)
+    state = %{state | notebook: notebook, scene: scene}
+
+    if scene != nil and (before == nil or scene.guard != before.guard) do
+      send(self(), {:tick, scene.guard})
+      {[text(%{start: BoidsExamples.Scene.header(scene)}), text(%{cell: reply})], %{state | number: 0}}
+    else
+      {[text(%{cell: reply})], state}
     end
   end
 

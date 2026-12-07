@@ -47,7 +47,23 @@ defmodule BoidsExamples.Fork.Allow do
   - from Elixir: `Enum`, `Map`, `List`, `Keyword`, `Tuple`, `Integer`,
     `Float`, `MapSet`, `Range`, a part of `String`, `Access.get`,
     `Kernel.inspect/1`, `String.Chars.to_string/1`, and the exceptions
-    of `raise`.
+    of `raise`;
+  - the text of the code: `IO.puts/1`, `IO.inspect/1,2` and
+    `io:format/1,2`, with no device. In a cell of a notebook, the group
+    leader of the cell keeps the text (`BoidsExamples.Fork.Output`).
+
+  A cell of a notebook (`BoidsExamples.Notebook`) has the same list, and
+  three more functions, only in a notebook: `boids:start_world/1` starts
+  the world of the notebook (one world: a second call replaces it),
+  `Notebook.game/3` starts the game of that world (as the keys `game`
+  and `step` of a fork: a second call replaces the game), and
+  `Mix.install/1,2` with the library `boids` does nothing, because the
+  page has the library already. The world of a notebook is the process
+  of the world (as `boids:start_world/1` gives it) or its space.
+
+  A free cell of a notebook (in the VM of the browser of the visitor)
+  has no list: `free_call/3` runs each call, but the functions of the
+  world of the notebook go as above.
   """
 
   alias BoidsExamples.Fork
@@ -120,6 +136,14 @@ defmodule BoidsExamples.Fork.Allow do
                [
                  {:io_lib, :format, 2},
                  {:io_lib, :fwrite, 2},
+                 # The text of a cell of a notebook: its group leader keeps
+                 # it (BoidsExamples.Fork.Output). Not the arities with a
+                 # device: a device is a process.
+                 {:io, :format, 1},
+                 {:io, :format, 2},
+                 {IO, :puts, 1},
+                 {IO, :inspect, 1},
+                 {IO, :inspect, 2},
                  {Kernel, :inspect, 1},
                  {Kernel, :**, 2},
                  {String.Chars, :to_string, 1},
@@ -228,6 +252,7 @@ defmodule BoidsExamples.Fork.Allow do
              {:field, 2},
              {:obstacles, 1},
              {:which_rules, 2},
+             {:boid, 2},
              {:set_field, 3},
              {:remove_field, 2},
              {:set_grid, 3},
@@ -249,7 +274,7 @@ defmodule BoidsExamples.Fork.Allow do
 
   # The modules that the code can name as a value, and not call:
   # `raise` of Elixir names Exception.
-  @names [Exception]
+  @names [Exception, Mix]
 
   # The structs that the code can write: a range (a..b in Elixir).
   @structs [Range]
@@ -298,6 +323,33 @@ defmodule BoidsExamples.Fork.Allow do
   end
 
   @doc """
+  The handler of the other calls for `erl_eval` in a free cell of a
+  notebook (the VM of the browser of the visitor,
+  `BoidsExamples.Notebook.free?/0`): each call runs. The functions of the
+  world of the notebook (`boids` with the world, `boids:start_world/1`,
+  `Notebook.game/3`, `Mix.install/1,2`) go as in a notebook with the
+  allowlist, so that the
+  page draws the world and its boids, with the budgets of a boid. A
+  process that the cell starts (`spawn/1`, `Task.async/1`) has no
+  session: its calls of the world run directly, as in the code of a
+  module of the cell.
+  """
+  def free_call(anno, {module, function}, args) when is_atom(module) and is_atom(function) do
+    case rule(module, function, length(args)) do
+      {:check, kind} when kind in [:start_world, :game, :install] ->
+        call(anno, {module, function}, args)
+
+      {:check, :world} ->
+        if Process.get(key()), do: call(anno, {module, function}, args), else: run(anno, module, function, args)
+
+      _rule ->
+        run(anno, module, function, args)
+    end
+  end
+
+  def free_call(anno, fun, args) when is_function(fun), do: run(anno, fun, args)
+
+  @doc """
   The check of a call with its arguments: `:ok`, `{:refused, TEXT}`, or
   `{:instead, FUN}` for a call that the fork does in its own way
   (`boids:add/2`).
@@ -323,6 +375,9 @@ defmodule BoidsExamples.Fork.Allow do
   end
 
   defp rule(:boids, function, arity) when is_map_key(@world, {function, arity}), do: {:check, :world}
+  defp rule(:boids, :start_world, 1), do: {:check, :start_world}
+  defp rule(Mix, :install, arity) when arity in [1, 2], do: {:check, :install}
+  defp rule(Notebook, :game, 3), do: {:check, :game}
 
   defp rule(:elixir_erl_pass, :no_parens_remote, 2), do: {:check, :field}
 
@@ -401,8 +456,15 @@ defmodule BoidsExamples.Fork.Allow do
 
   defp check_args(:world, :boids, function, [world | rest] = args) do
     case Process.get(key()) do
-      %{world: ^world} = session ->
+      %{world: ^world} = session when world != nil ->
         world_args(session, function, rest)
+
+      %{server: ^world} = session when world != nil ->
+        world_args(session, function, rest)
+
+      %{notebook: _, world: nil} ->
+        {:refused,
+         "boids:#{function}/#{length(args)} needs the world, and the notebook has no world yet: run the cell with boids:start_world/1 first."}
 
       nil ->
         {:refused,
@@ -410,6 +472,60 @@ defmodule BoidsExamples.Fork.Allow do
 
       _session ->
         {:refused, "boids:#{function}/#{length(args)} gets only the world of this fork."}
+    end
+  end
+
+  # The world of a notebook: the process of the notebook starts it
+  # (BoidsExamples.Notebook), and the session of the cell becomes the
+  # session of that world.
+  defp check_args(:start_world, :boids, :start_world, _args) do
+    case Process.get(key()) do
+      %{notebook: notebook} ->
+        {:instead,
+         fn options ->
+           case Fork.Eval.request({:start_world, options}) do
+             {:ok, server, session} ->
+               Process.put(key(), Map.put(session, :notebook, notebook))
+               {:ok, server}
+
+             {:error, text} ->
+               :erlang.error({:fork_refused, text})
+           end
+         end}
+
+      _session ->
+        {:refused, "boids:start_world/1 is not allowed in a fork: the box of the spec makes the world of the fork."}
+    end
+  end
+
+  # The game of the world of a notebook: the process of the notebook
+  # starts the steps (BoidsExamples.Notebook), as the keys game and step
+  # of a fork.
+  defp check_args(:game, Notebook, :game, [world, game, steps]) do
+    case Process.get(key()) do
+      %{notebook: _, world: nil} ->
+        {:refused,
+         "Notebook.game/3 needs the world, and the notebook has no world yet: run the cell with boids:start_world/1 first."}
+
+      %{notebook: _, world: ^world} ->
+        game_args(game, steps)
+
+      %{notebook: _, server: ^world} ->
+        game_args(game, steps)
+
+      %{notebook: _} ->
+        {:refused, "Notebook.game/3 gets only the world of this notebook."}
+
+      _session ->
+        {:refused, "Notebook.game/3 is only for a notebook."}
+    end
+  end
+
+  # Mix.install in a notebook: the page has the library boids already.
+  defp check_args(:install, Mix, :install, args) do
+    case Process.get(key()) do
+      %{notebook: _} -> {:instead, if(length(args) == 1, do: &install/1, else: &install/2)}
+      _session -> {:refused, "Mix.install is only for a notebook."}
     end
   end
 
@@ -526,8 +642,7 @@ defmodule BoidsExamples.Fork.Allow do
   # small grid, and a limit of the names of the fields, the grids, the
   # obstacles and the labels of the relations. Their data is out of the
   # memory of the processes of the fork, so a limit keeps it small.
-  defp world_args(session, :add, _rest),
-    do: {:instead, fn world, options when world == session.world -> Fork.Boid.add(session, options) end}
+  defp world_args(session, :add, _rest), do: {:instead, fn _world, options -> Fork.Boid.add(session, options) end}
 
   defp world_args(session, :set_grid, [name, grid]) do
     if :boids_grid.is_grid(grid) and small_grid?(grid),
@@ -554,6 +669,29 @@ defmodule BoidsExamples.Fork.Allow do
       MapSet.size(names) >= @most_names[kind] -> {:refused, "A fork has #{@most_names[kind]} #{kind} at most (names)."}
       true -> :ets.insert(table, {{:names, kind}, MapSet.put(names, name)}) && :ok
     end
+  end
+
+  @game "Notebook.game/3 takes the world, the game (a map), and a step fun(Tick, Game) -> Game, or a list of 16 steps at most."
+
+  # The game and the steps of Notebook.game/3.
+  defp game_args(game, steps) do
+    steps = List.wrap(steps)
+
+    if is_map(game) and steps != [] and length(steps) <= 16 and Enum.all?(steps, &is_function(&1, 2)),
+      do: {:instead, fn _world, game, _steps -> started(Fork.Eval.request({:game, game, steps})) end},
+      else: {:refused, @game}
+  end
+
+  defp started(:ok), do: :ok
+  defp started({:error, text}), do: :erlang.error({:fork_refused, text})
+
+  # Mix.install/1,2 in a notebook: the list must have the library boids.
+  defp install(deps), do: install(deps, [])
+
+  defp install(deps, _options) do
+    if is_list(deps) and Enum.any?(deps, &(&1 == :boids or (is_tuple(&1) and elem(&1, 0) == :boids))),
+      do: :ok,
+      else: :erlang.error({:fork_refused, "This page has the library boids only: Mix.install([{:boids, \"~> 0.1\"}])."})
   end
 
   # --- The call, with the line of the code ------------------------------

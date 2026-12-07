@@ -12,6 +12,10 @@
 // draw)`, which draws at a point with no turn (for a text, or a thing
 // with a top and a bottom).
 //
+// `Boids.grids()` gives a layer of the grids of a world (a fork, a
+// notebook) for the option `beneath`: `layer.set(header.grids)`, then
+// `layer.draw(ctx, width, scale, height, c)`.
+//
 // The option `shapes` gives shapes of the page, by their names. The scene
 // draws a boid of a kind with such a shape with the function of the page:
 //     shapes: {piece: function (ctx, boid, size, c, now, view) { ... }}
@@ -28,6 +32,10 @@
 // - `turn: "down"`: the +x of the world is down on the screen.
 //   `turn: false`: no turn (the playground: its definitions have
 //   coordinates).
+// - `height: 0.28`: on a phone, the field takes this part of the height
+//   of the screen at most (1 by default: all of it). The keys go in a bar
+//   below the canvas only when that part has room for the bar (a
+//   notebook: the text of the page is below the field).
 // - `crop: {shape: 4 / 3, follow: ["hawk"]}`: no turn. The field shows
 //   all the height of the world and a part of its width, and follows the
 //   boids of these kinds (the home page: its flock is only a picture).
@@ -238,11 +246,12 @@
       // the canvas at its full width and the bar. If not, they are on the
       // canvas: a bar then makes the field small. A field with only copies
       // of buttons of the page has no bar: a copy shows only for a time.
-      var room = probe.offsetHeight - hud.offsetHeight - below - 4;
+      var part = options.height || 1;
+      var room = probe.offsetHeight * part - hud.offsetHeight - below - 4;
       var full = field.clientWidth * canvas.height / canvas.width;
       var inBar = portrait.matches && all.length > 0 && room - thumbs.offsetHeight >= full;
       field.classList.toggle("bar", inBar);
-      var most = "calc(100svh - " + (hud.offsetHeight + below + (inBar ? thumbs.offsetHeight : 0) + 4) + "px)";
+      var most = "calc(" + part * 100 + "svh - " + (hud.offsetHeight + below + (inBar ? thumbs.offsetHeight : 0) + 4) + "px)";
       if (canvas.style.maxHeight !== most) { canvas.style.maxHeight = most; }
     }
 
@@ -1116,6 +1125,8 @@
           note("No scene");
           if (options.onError) { options.onError(message.error); }
         }
+        // The other messages of the server: the cells of a notebook.
+        if (options.onMessage) { options.onMessage(message); }
       };
       ws.onclose = function (event) {
         if (ws !== socket) { return; }
@@ -1193,6 +1204,14 @@
         thumbs.hidden = !keysOn || field === false;
         if (!keysOn) { Object.keys(down).forEach(function (id) { setKey(id, false); }); }
       },
+      // No world: the field is empty, until the next start (a notebook
+      // after its button Reset).
+      clear: function () {
+        run = null;
+        last = null;
+        canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+        note("No world");
+      },
       // A new label for the key of an action.
       label: function (id, text) { if (buttons[id]) { buttons[id].textContent = text; } },
       // The view now: the turn, the pixels of the screen for one unit of
@@ -1237,5 +1256,83 @@
     });
   }
 
-  window.Boids = { scene: scene, toggle: toggle, scenes: scenes };
+  // --- The grids of a fork or of a notebook ----------------------------
+
+  var SQRT3 = Math.sqrt(3);
+
+  // The center of the hexagon {i, j} of a grid, in units of the world: the
+  // same point as boids_grid:center/2 for the four layouts.
+  function hexCenter(grid, i, j) {
+    var pointy = grid.shape === "pointy", w = grid.cell, even = grid.offset === "even" ? 1 : 0;
+    var a = pointy ? i : j, b = pointy ? j : i;
+    var u = w * (a + 0.5 + 0.5 * ((b & 1) ^ even)), v = w / SQRT3 * (1 + 1.5 * b);
+    return pointy ? [grid.origin[0] + u, grid.origin[1] + v] : [grid.origin[0] + v, grid.origin[1] + u];
+  }
+
+  function hexagon(gx, x, y, r, pointy) {
+    gx.beginPath();
+    for (var k = 0; k < 6; k++) {
+      var a = (pointy ? Math.PI / 6 : 0) + k * Math.PI / 3;
+      gx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
+    }
+    gx.closePath();
+  }
+
+  // Draw the grids: a blocked cell (#) in the color of its grid, a cost of
+  // 2 to 9 as a shade of that color, and the lines of the hexagons. A
+  // letter is a cell with a color of its terrain (`grid.paints`): A for
+  // the first color, a capital letter for a blocked cell, and a small
+  // letter for an open cell.
+  function drawGrids(list, width, scale, height, c) {
+    var g = document.createElement("canvas");
+    g.width = Math.ceil(width * scale);
+    g.height = Math.ceil(height * scale);
+    var gx = g.getContext("2d");
+    list.forEach(function (grid) {
+      var n = grid.rows.length, side = grid.cell * scale, pointy = grid.shape === "pointy", r = grid.cell / SQRT3 * scale;
+      var color = c[grid.color] || c.leaf, paints = grid.paints || [];
+      grid.rows.forEach(function (row, k) {
+        var j = n - 1 - k;
+        for (var i = 0; i < row.length; i++) {
+          var ch = row.charAt(i), shade = ch === "#" ? 0.85 : (ch === "." ? 0 : 0.07 * (Number(ch) - 1));
+          var code = ch.charCodeAt(0), paint = null;
+          if (code >= 65 && code < 65 + paints.length) { paint = paints[code - 65]; shade = 0.55; }
+          if (code >= 97 && code < 97 + paints.length) { paint = paints[code - 97]; shade = 0.22; }
+          gx.fillStyle = paint ? (c[paint] || color) : color;
+          if (grid.shape === "square") {
+            if (!shade) { continue; }
+            var x = (grid.origin[0] + i * grid.cell) * scale, y = (height - grid.origin[1] - (j + 1) * grid.cell) * scale;
+            gx.globalAlpha = shade;
+            if (ch === "#") { gx.fillRect(x + side * 0.06, y + side * 0.06, side * 0.88, side * 0.88); } else { gx.fillRect(x, y, side, side); }
+          } else {
+            var p = hexCenter(grid, i, j), px = p[0] * scale, py = (height - p[1]) * scale;
+            if (shade) { gx.globalAlpha = shade; hexagon(gx, px, py, ch === "#" ? r * 0.94 : r, pointy); gx.fill(); }
+            gx.strokeStyle = c.edge; gx.globalAlpha = 0.14; gx.lineWidth = 1;
+            hexagon(gx, px, py, r, pointy); gx.stroke();
+          }
+        }
+      });
+    });
+    gx.globalAlpha = 1;
+    return g;
+  }
+
+  // A layer of grids for the option beneath of a page: a canvas of its
+  // own, made again only when the grids, the scale or the colors change.
+  // `set(grids)` gives the grids of the header of a fork (or of `h.grids`
+  // of a moment), and `draw(ctx, width, scale, height, c)` draws them.
+  function grids() {
+    var list = [], version = 0, key = "", canvas = null;
+    return {
+      set: function (some) { list = some || []; version++; },
+      draw: function (ctx, width, scale, height, c) {
+        if (list.length === 0) { return; }
+        var now = version + "|" + scale + "|" + c.leaf + c.rock + c.edge + c.cool + c.ink;
+        if (now !== key) { canvas = drawGrids(list, width, scale, height, c); key = now; }
+        ctx.drawImage(canvas, 0, 0);
+      }
+    };
+  }
+
+  window.Boids = { scene: scene, toggle: toggle, scenes: scenes, grids: grids };
 })();

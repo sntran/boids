@@ -2201,8 +2201,9 @@ The list:
 | The data modules of `worker_shell.erl` | `lists`, `maps`, `string`, `binary`, `unicode`, `math`, `proplists`, `sets`, `gb_sets`, `gb_trees`, `orddict`, `ordsets`, `dict`, `queue`, `array`, `calendar`, `base64`, `uri_string`, `json`, `rand`; from `io_lib` only `format/2` and `fwrite/2` |
 | `erlang` | The operators, the guard functions, and the functions of data (`element`, `setelement`, `tuple_to_list`, `integer_to_binary`, `error`, `throw`, `exit/1`, ...) |
 | The library | `boids_vec`, `boids_steer`, `boids_grid`, `boids_field`, `boids_hex`, `boids_hex_field` and `boids_boid`: values only, with no process |
-| The boids API | `snapshot`, `lookup`, `near`, `count`, `related`, `related_to`, `relations`, `flocks`, `graph`, `grid`, `field`, `obstacles`, `which_rules`, `set_field`, `remove_field`, `set_grid`, `remove_grid`, `relate`, `unrelate`, `remove`, `update`, `add_rule`, `delete_rule`, `set_obstacle`, `remove_obstacle`, `set_time_scale` and `add`: each one only for the world of the fork |
+| The boids API | `snapshot`, `lookup`, `near`, `count`, `related`, `related_to`, `relations`, `flocks`, `graph`, `grid`, `field`, `obstacles`, `which_rules`, `boid`, `set_field`, `remove_field`, `set_grid`, `remove_grid`, `relate`, `unrelate`, `remove`, `update`, `add_rule`, `delete_rule`, `set_obstacle`, `remove_obstacle`, `set_time_scale` and `add`: each one only for the world of the fork |
 | Elixir | `Enum`, `Map`, `List`, `Keyword`, `Tuple`, `Integer`, `Float`, `MapSet`, `Range`, a part of `String`, `Access.get/2,3`, `Kernel.inspect/1`, `Kernel.**/2`, `String.Chars.to_string/1`, and the exceptions of `raise` |
+| The text of the code | `IO.puts/1`, `IO.inspect/1,2` and `io:format/1,2`, with no device (a device is a process). A cell of a notebook shows the text; elsewhere, it goes to the output of the VM |
 
 - **The world of the session.** The process of each boid and of the game
   has the world of its fork in its process dictionary, which the code
@@ -2622,6 +2623,139 @@ thus the numbers are approximate):
 The VM in WebAssembly has no JIT: there, each number of time is larger,
 but the reductions are the same.
 
+## Notebooks
+
+A notebook is a page of text with cells of code, and one live world
+beside the text. The reader runs a cell, changes it, and runs it again:
+the world changes while it moves. The notebooks are the 12 chapters of
+the tutorial (`/notebooks/penguin-trek-1` to
+`/notebooks/penguin-trek-12`). The list of the examples (`/examples`)
+links to each notebook. The notebook of chapter 12 makes modules and
+processes (`gen_boid`, a `GenServer`): it runs only in the VM of the
+browser (free cells, below).
+
+A notebook is a Markdown file of [`notebooks/`](notebooks): its name
+gives its address (`penguin_trek_1.md` is `/notebooks/penguin-trek-1`).
+`BoidsExamples.Notebook` reads the files when the app compiles. Each
+block of Elixir or Erlang code at the top of the file is a cell
+(`BoidsExamples.Markdown`, with `cells: true`), and a notebook has one
+language. The file starts with a comment that tells how the page draws
+the world:
+
+```markdown
+<!-- notebook: {"language": "elixir", "ground": "snow",
+     "kinds": [{"name": "penguins", "shape": "penguin", "color": "ink", "size": 2.5}]} -->
+
+# The title
+
+The first paragraph is the summary of the notebook in the list.
+```
+
+| Key | Default | What |
+|---|---|---|
+| `language` | `"elixir"` | The language of the cells: `"elixir"` or `"erlang"`. |
+| `ground` | `"none"` | The ground of the world, as in the spec of a fork. |
+| `kinds` | | How the page draws the boids, as in the spec of a fork. A boid has the kind of its group, else the first kind. |
+| `draw` | `{}` | The color of the blocked cells of each grid, as in the spec of a fork: `{"sea": "none"}` does not draw the grid `sea`. |
+| `keys` | `false` | `true`: the page shows the arrows when the world starts. A rule of a boid gets the arrows that are down in `Seen`, as in a fork: `Map.get(seen, :keys, [])` (on a computer, `Seen` has no keys). |
+
+**A cell.** A cell runs as the code of a fork (the allowlist, and the
+budget of 5 seconds and 32 MB), in the process of the socket of the
+page. A cell gets the variables of the nearest cell above it that ran
+with no error, and the value of its last line shows below it, after the
+text that the cell wrote (`IO.puts/1`, `IO.inspect/1,2`,
+`io:format/1,2`: the first 64 KB). When a cell runs, the variables
+that it changes also go to the cells below it that ran: the last run
+wins, as in a shell, and a change of a cell does not run the cells
+below it again (they can add a boid, for example). The cells below it
+that use a changed variable say "A value above changed": run them
+again to use the new value. **Run** on a cell first runs the cells
+above it that did not run, or that changed after they ran (their note
+says "Changed").
+
+**The changes of the reader.** The reader can change each cell, and add
+a cell below each cell (**Add a cell**). The changes stay in the
+browser (`localStorage`, with the key `boids-notebook:SLUG`), so a
+reload keeps them. A changed cell of the file has the button
+**Original**, which puts back its code, and a cell of the reader has
+the button **Remove**. **Remove all my changes**, at the end of the
+text, removes all of them. When the file changes the code of a cell,
+the change of the reader to that cell goes.
+
+**Free cells.** In the VM of the browser of the visitor (GitHub Pages,
+`BEAM_HOST=browser`), a cell has no allowlist: it can use all of Erlang
+and Elixir (a module, a process, a message, a struct, `require`), with
+the same budget, and the world of the page as above (a process that
+the cell starts calls the world directly, as the code of a module of
+the cell does: with no budget of a boid). That VM is the
+visitor's own: it has no file and no secret of the visitor, and no TCP.
+The code of a notebook comes only from its file and from the reader: a
+notebook has no link that gives code (Share of the playground gives
+code, so the playground keeps the allowlist). A cell with all of the VM
+can change the pages that the VM serves, on the address of the site: so
+a notebook must not get a link that gives code without the allowlist,
+and the page tells the reader to run only code that they trust.
+
+On a computer (`BOIDS_FORKS=code`), the cells keep the allowlist: the
+socket of the notebook does not check the origin of the page, so any
+page that the browser opens can send a cell to it. The text of a call
+that the allowlist refuses tells that the notebook in the browser can
+do it.
+
+- `:boids.start_world/1` starts the world of the page, with `bounds:
+  {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`. It gives
+  `{:ok, World}`. A second call stops the world before it.
+- `Notebook.game(World, Game, Steps)` starts the game of the world, as
+  the keys `game` and `step` of a fork. `Steps` is a fun
+  `fun(Tick, Game) -> Game`, or a list of 16 funs at most. At each tick,
+  each step gets the game and gives it back; the page shows its
+  `readings`, `message`, `marks` and `zones`, and the boids see it in
+  `Seen`. A second call stops the game before it, with no error. A
+  step with an error stops the game, and the page shows the error.
+  `Notebook` is a part of the page only: on a computer, a game is a
+  process of your own (chapter 12 of the tutorial).
+- The other functions of the library for a world work as in a fork, on
+  the world of the page only. `:boids.boid/2` gives all the options of a
+  boid.
+- `Mix.install([{:boids, "~> 0.1"}])` does nothing: the page has the
+  library. The same first cell gets the library on a computer, so a
+  notebook is also a complete script for `iex` or Livebook. A cell that
+  uses the parts that only a fork has (`decide` and `act` with the
+  budgets of a fork) runs only on the site.
+- **Reset** stops the world, and clears the variables of the cells.
+
+**Where it runs.** The cells run only where code forks run: in the
+browser of the visitor (GitHub Pages), and on a computer with
+`BOIDS_FORKS=code`. On Workers, the page shows the cells as text, with
+a link to the same page on GitHub Pages.
+
+**The protocol.** The page opens the socket of the scene `notebook`,
+and sends `{"cell": {"notebook": SLUG, "index": N, "code": TEXT,
+"order": [N, ...]}}`. `index` is the number of the cell: the cells of
+the file are 0, 1, 2, ..., and a cell of the reader gets the next free
+number. `order` is the numbers of all the cells, from the top (at most
+200). The reply is `{"cell": {"index": N, "ok": true, "value": TEXT,
+"output": TEXT, "stale": [N, ...]}}`, or `"ok": false` with `"errors"`
+(each with its line) and `"output"`. `stale` is the cells below that
+ran and use a changed variable (or a variable of a stale cell). Before
+the reply of a cell that started a world, the socket sends the header
+of the scene (`start`), and then its moments. `{"reset": true}` stops
+the world.
+
+**The page.** The page draws the world as the playground does
+(`priv/assets/scene.js`): the boids, the rocks, the zones and the marks
+of the game, and the grids that the cells set (`Boids.grids()`, the
+same layer as the playground).
+
+**Add a notebook.** Write the file in `notebooks/`, with the comment at
+its top. `test/notebook_test.exs` runs each cell of the notebooks of
+Penguin Trek, and checks what the text tells (the arrows, the leader
+and its group, the rocks, the map, the seals, the storm, the chicks,
+the bodies and the skuas, the turn of the reader of each chapter, and
+the modules of chapter 12 in the VM of the browser): add a test like
+it for a new notebook. The check of the pages on a phone opens each
+notebook in the list of the examples.
+
 ## The settings
 
 | Variable | Default | On Workers | What |
@@ -2713,6 +2847,20 @@ the text.
 The code is one step smaller than the text around it:
 `--step(-1, 1em)`. A text that a game draws on its canvas does not use
 the scale.
+
+**The font of the code.** The code of a page (Elixir, Erlang and shell)
+uses [FIFO Code](https://mkfifo.com/blog/2026-10-06-fonts-and-colors)
+(OFL), from mkfifo.com. Its files are in
+[`priv/assets/fonts/`](priv/assets/fonts), with the license (`OFL.txt`):
+the site has the font, so a page does not ask another site for it (in
+CI, that site once gave the font with no header for CORS, and the
+browser refused it). The font colors the code by itself, also while
+the reader types in a cell: each language is a stylistic set (`ss01`
+Elixir, `ss02` Erlang, `ss08` shell), and the colors are its two
+palettes (`font-palette: light`, and `dark` in the dark mode). So the
+site has no script for the colors of the code. The rules of the font
+see one line at a time. The classes `elixir`, `erlang` and `sh` of a
+`code`, a `pre` or a `textarea` choose the set.
 
 **The components** (mixins, and the classes or elements that apply
 them). One list of selectors applies each mixin, one time. The other

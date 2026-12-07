@@ -384,77 +384,14 @@
 
   // --- The drawings of a fork -----------------------------------------
 
-  var SQRT3 = Math.sqrt(3);
-  // The grids in a canvas of their own, made again only when a grid, the
-  // scale or the colors change.
-  var grids = { version: 0, key: "", canvas: null };
-
-  // The center of the hexagon {i, j} of a grid, in units of the world: the
-  // same point as boids_grid:center/2 for the four layouts.
-  function hexCenter(grid, i, j) {
-    var pointy = grid.shape === "pointy", w = grid.cell, even = grid.offset === "even" ? 1 : 0;
-    var a = pointy ? i : j, b = pointy ? j : i;
-    var u = w * (a + 0.5 + 0.5 * ((b & 1) ^ even)), v = w / SQRT3 * (1 + 1.5 * b);
-    return pointy ? [grid.origin[0] + u, grid.origin[1] + v] : [grid.origin[0] + v, grid.origin[1] + u];
-  }
-
-  function hexagon(gx, x, y, r, pointy) {
-    gx.beginPath();
-    for (var k = 0; k < 6; k++) {
-      var a = (pointy ? Math.PI / 6 : 0) + k * Math.PI / 3;
-      gx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
-    }
-    gx.closePath();
-  }
-
-  // Draw the grids: a blocked cell (#) in the color of its grid, a cost of
-  // 2 to 9 as a shade of that color, and the lines of the hexagons. A
-  // letter is a cell with a color of its terrain (`grid.paints`): A for
-  // the first color, a capital letter for a blocked cell, and a small
-  // letter for an open cell.
-  function gridLayer(scale, height, c) {
-    var key = grids.version + "|" + scale + "|" + c.leaf + c.rock + c.edge + c.cool + c.ink;
-    if (grids.key === key) { return grids.canvas; }
-    var g = document.createElement("canvas");
-    g.width = Math.ceil(header.box[0] * scale);
-    g.height = Math.ceil(height * scale);
-    var gx = g.getContext("2d");
-    (header.grids || []).forEach(function (grid) {
-      var n = grid.rows.length, side = grid.cell * scale, pointy = grid.shape === "pointy", r = grid.cell / SQRT3 * scale;
-      var color = c[grid.color] || c.leaf, paints = grid.paints || [];
-      grid.rows.forEach(function (row, k) {
-        var j = n - 1 - k;
-        for (var i = 0; i < row.length; i++) {
-          var ch = row.charAt(i), shade = ch === "#" ? 0.85 : (ch === "." ? 0 : 0.07 * (Number(ch) - 1));
-          var code = ch.charCodeAt(0), paint = null;
-          if (code >= 65 && code < 65 + paints.length) { paint = paints[code - 65]; shade = 0.55; }
-          if (code >= 97 && code < 97 + paints.length) { paint = paints[code - 97]; shade = 0.22; }
-          gx.fillStyle = paint ? (c[paint] || color) : color;
-          if (grid.shape === "square") {
-            if (!shade) { continue; }
-            var x = (grid.origin[0] + i * grid.cell) * scale, y = (height - grid.origin[1] - (j + 1) * grid.cell) * scale;
-            gx.globalAlpha = shade;
-            if (ch === "#") { gx.fillRect(x + side * 0.06, y + side * 0.06, side * 0.88, side * 0.88); } else { gx.fillRect(x, y, side, side); }
-          } else {
-            var p = hexCenter(grid, i, j), px = p[0] * scale, py = (height - p[1]) * scale;
-            if (shade) { gx.globalAlpha = shade; hexagon(gx, px, py, ch === "#" ? r * 0.94 : r, pointy); gx.fill(); }
-            gx.strokeStyle = c.edge; gx.globalAlpha = 0.14; gx.lineWidth = 1;
-            hexagon(gx, px, py, r, pointy); gx.stroke();
-          }
-        }
-      });
-    });
-    gx.globalAlpha = 1;
-    grids.key = key;
-    grids.canvas = g;
-    return g;
-  }
+  // The grids in a canvas of their own (scene.js).
+  var grids = Boids.grids();
 
   // The grids of the fork, its paths, and the marks of its game, under
   // the boids.
   function beneath(ctx, scale, height, c) {
     if (mode !== "code" || !header) { return; }
-    if ((header.grids || []).length > 0) { ctx.drawImage(gridLayer(scale, height, c), 0, 0); }
+    grids.draw(ctx, header.box[0], scale, height, c);
     ctx.strokeStyle = c.cool;
     ctx.lineWidth = 2;
     ctx.globalAlpha = 0.45;
@@ -588,7 +525,7 @@
       if (layer !== null && want !== layer && reload()) { return; }
       if (want && layer === null) { attach(h.sense); }
       header = h;
-      grids.version++;
+      grids.set(h.grids);
       queue = [];
       sent = null;
       marks = [];
@@ -613,7 +550,7 @@
   // At each moment: the grids that a step changed, and the message of the
   // gestures and the motion.
   scene.onMoment(function (moment) {
-    if (moment.h && moment.h.grids && header) { header.grids = moment.h.grids; grids.version++; }
+    if (moment.h && moment.h.grids && header) { header.grids = moment.h.grids; grids.set(header.grids); }
     if (mode !== "code" || !header || !header.sense || !scene.sense || !scene.sense.ready) { return; }
     var v = values(scene.sense, header.sense.use), text = JSON.stringify(v), message = {};
     if (text !== sent) { message.sense = v; }

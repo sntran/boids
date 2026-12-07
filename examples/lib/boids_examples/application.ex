@@ -26,13 +26,16 @@ defmodule BoidsExamples.Application do
            {"/examples/:game", BoidsExamples.Showcase, []},
            # The scripts of the fork of a game (BoidsExamples.Fork), as JSON.
            {"/examples/:game/fork", BoidsExamples.Showcase, :fork},
+           {"/notebooks/:notebook", BoidsExamples.Notebook, []},
            # The addresses of the versions of the site before.
            {"/showcases", BoidsExamples.Showcase, {:moved, "/examples"}},
            {"/showcases/:game", BoidsExamples.Showcase, {:moved, "/examples/:game"}},
            {"/playground", BoidsExamples.Showcase, {:moved, "/examples/playground"}},
            {"/game", BoidsExamples.Showcase, {:moved, "/examples/rock-patrol"}},
            {"/flight", BoidsExamples.Showcase, {:moved, "/examples/long-flight"}},
-           {"/assets/[...]", :cowboy_static, {:priv_dir, :boids_examples, "assets"}},
+           # All the MIME types: the short list has no font (fonts/*.woff2).
+           {"/assets/[...]", :cowboy_static,
+            {:priv_dir, :boids_examples, "assets", [{:mimetypes, :cow_mimetypes, :all}]}},
            # The icon of the site: a browser asks for it with no link to it.
            {"/favicon.ico", :cowboy_static, {:priv_file, :boids_examples, "assets/icon.svg"}},
            {"/ws/:scene", BoidsExamples.Socket, []}

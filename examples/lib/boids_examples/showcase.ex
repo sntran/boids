@@ -112,12 +112,27 @@ defmodule BoidsExamples.Showcase do
   @doc """
   The page of the list of the games: a grid of cards (`BoidsExamples.Card`),
   one for each game, and the last card "Create your own", for the
-  playground.
+  playground. Below the cards, a list of the notebooks
+  (`BoidsExamples.Notebook`).
   """
   def index do
     template = File.read!(Path.join(:code.priv_dir(:boids_examples), "examples.html"))
     cards = Enum.map(BoidsExamples.Game.all(), &game/1) ++ [own()]
-    String.replace(template, "<!-- games -->", Card.grid(cards))
+
+    template
+    |> String.replace("<!-- games -->", Card.grid(cards))
+    |> String.replace("<!-- notebooks -->", notebooks())
+  end
+
+  defp notebooks do
+    escape = &BoidsExamples.Markdown.escape/1
+
+    items =
+      for {slug, notebook} <- Enum.sort(BoidsExamples.Notebook.all()) do
+        ~s(<li><a href="/notebooks/#{slug}">#{escape.(notebook.title)}</a>: #{escape.(notebook.summary)}</li>)
+      end
+
+    ~s(<ul class="max-w-[66ch]">) <> Enum.join(items) <> "</ul>"
   end
 
   defp game(module) do
