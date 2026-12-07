@@ -233,6 +233,10 @@ defmodule BoidsExamples.NotebookTest do
         )
 
       assert within(2000, fn -> elem(value(state, 2, ":boids.count(world)"), 0) == "1" end)
+
+      # A process of the cell has no session: its calls of the world run
+      # directly, as in the code of a module.
+      assert {"1", _state} = value(state, 3, "Task.async(fn -> :boids.count(world) end) |> Task.await()")
       stop(state)
     end
 

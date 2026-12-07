@@ -2682,7 +2682,9 @@ the change of the reader to that cell goes.
 **Free cells.** In the VM of the browser of the visitor (GitHub Pages,
 `BEAM_HOST=browser`), a cell has no allowlist: it can use all of Erlang
 and Elixir (a module, a process, a message, a struct, `require`), with
-the same budget, and the world of the page as above. That VM is the
+the same budget, and the world of the page as above (a process that
+the cell starts calls the world directly, as the code of a module of
+the cell does: with no budget of a boid). That VM is the
 visitor's own: it has no file and no secret of the visitor, and no TCP.
 The code of a notebook comes only from its file and from the reader: a
 notebook has no link that gives code (Share of the playground gives

@@ -326,12 +326,21 @@ defmodule BoidsExamples.Fork.Allow do
   `BoidsExamples.Notebook.free?/0`): each call runs. The functions of the
   world of the notebook (`boids` with the world, `boids:start_world/1`,
   `Mix.install/1,2`) go as in a notebook with the allowlist, so that the
-  page draws the world and its boids, with the budgets of a boid.
+  page draws the world and its boids, with the budgets of a boid. A
+  process that the cell starts (`spawn/1`, `Task.async/1`) has no
+  session: its calls of the world run directly, as in the code of a
+  module of the cell.
   """
   def free_call(anno, {module, function}, args) when is_atom(module) and is_atom(function) do
     case rule(module, function, length(args)) do
-      {:check, kind} when kind in [:world, :start_world, :install] -> call(anno, {module, function}, args)
-      _rule -> run(anno, module, function, args)
+      {:check, kind} when kind in [:start_world, :install] ->
+        call(anno, {module, function}, args)
+
+      {:check, :world} ->
+        if Process.get(key()), do: call(anno, {module, function}, args), else: run(anno, module, function, args)
+
+      _rule ->
+        run(anno, module, function, args)
     end
   end
 
