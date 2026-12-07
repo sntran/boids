@@ -8,6 +8,7 @@ defmodule BoidsExamples.NotebookTest do
   alias BoidsExamples.Fork.Eval
 
   @slug "penguin-trek-1"
+  @two "penguin-trek-2"
 
   setup do
     before = System.get_env("BOIDS_FORKS")
@@ -35,9 +36,12 @@ defmodule BoidsExamples.NotebookTest do
     {for({:text, text} <- frames, do: :json.decode(IO.iodata_to_binary(text))), state}
   end
 
+  # True when the test is true in the time, at most.
+  defp within(ms, test), do: Enum.any?(1..div(ms, 20), fn _ -> test.() or (Process.sleep(20) && false) end)
+
   # The value of a cell that ran, as a text.
-  defp value(state, index, code) do
-    {replies, state} = run(state, index, code)
+  defp value(state, index, code, slug \\ @slug) do
+    {replies, state} = run(state, index, code, slug)
     assert %{"cell" => %{"index" => ^index, "ok" => true, "value" => value}} = List.last(replies), inspect(replies)
     {value, state}
   end
@@ -67,6 +71,23 @@ defmodule BoidsExamples.NotebookTest do
       assert text == ~s(undefined variable "z")
     end
 
+    test "the variables that a cell changes go to the cells below it that ran, not to the cells above it" do
+      state = page()
+      {"1", state} = value(state, 0, "a = 1")
+      {"2", state} = value(state, 1, "b = 2")
+      {"3", state} = value(state, 2, "a + b")
+      # Cell 0 again, with a new a: cell 2 gets it, and cell 1 does not run again.
+      {"10", state} = value(state, 0, "a = 10")
+      {"12", state} = value(state, 2, "a + b")
+      # Cell 1 does not set b any more: cell 2 gets the variables of cell 1, with no b.
+      {"10", state} = value(state, 1, "a")
+      {text, state} = error(state, 2, "b")
+      assert text == ~s(undefined variable "b")
+      # A cell above does not see the variables of the cells below it.
+      {text, _state} = error(state, 0, "b")
+      assert text == ~s(undefined variable "b")
+    end
+
     test "in Erlang, a cell gets the bindings of the cells before it" do
       session = %{world: nil}
       none = {fn _request, acc -> {:no, acc} end, nil}
@@ -77,6 +98,12 @@ defmodule BoidsExamples.NotebookTest do
       assert text =~ "no match"
       assert {{:error, [%{text: text}]}, nil} = Eval.evaluate_cell("erlang", "Q + 1.", [], session, none)
       assert text =~ "unbound"
+    end
+
+    test "a cell of one list gives the list" do
+      state = page()
+      {"[1, 2]", state} = value(state, 0, "[\n  1,\n  2\n]")
+      {"[3]", _state} = value(state, 1, "x = 3\n[x]")
     end
 
     test "an empty cell, a cell that does not parse, and a cell that is too slow give a text" do
@@ -241,6 +268,55 @@ defmodule BoidsExamples.NotebookTest do
       {_value, state} = value(state, 7, solution)
       {check, state} = value(state, 8, Enum.at(cells, 8).code)
       assert check == ~s("Well done! All the penguins walk slowly.")
+      _ = stop(state)
+    end
+  end
+
+  describe "the notebook of Penguin Trek, chapter 2" do
+    test "each cell runs, the arrows move the leader, and the rule of the reader makes a circle" do
+      state = page()
+      notebook = Notebook.all()[@two]
+      assert notebook.keys == true
+      cells = notebook.cells
+
+      {values, state} =
+        cells
+        |> Enum.with_index()
+        |> Enum.map_reduce(state, fn {%{code: code}, index}, state -> value(state, index, code, @two) end)
+
+      assert Enum.at(values, 0) == "10"
+      assert Enum.at(values, 2) == "[{24.0, 0.0}, {-24.0, 0.0}]"
+      assert Enum.at(values, 3) == "{:ok, :leader}"
+      assert Enum.at(values, 6) =~ "your push is {0.0, 0.0}"
+
+      # The right arrow: the leader walks to the right at the speed 6.
+      server = state.scene.session.server
+      leader = fn -> elem(:boids.lookup(server, :leader), 1).vel end
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": ["right"]})}, state)
+      assert within(3000, fn -> elem(leader.(), 0) > 5.5 end)
+      # No arrow: the leader stops.
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": []})}, state)
+      assert within(3000, fn -> :boids_vec.norm(leader.()) < 0.5 end)
+
+      # Try this: a speed of 12 in the cell of walk, then the cell that
+      # gives the leader the new rule (the cell of the leader does not run
+      # again).
+      faster = String.replace(Enum.at(cells, 1).code, "speed = 6.0", "speed = 12.0")
+      {_value, state} = value(state, 1, faster, @two)
+      {":ok", state} = value(state, 4, Enum.at(cells, 4).code, @two)
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": ["up"]})}, state)
+      assert within(3000, fn -> elem(leader.(), 1) > 11 end)
+
+      # The turn of the reader: the push to the left of the velocity.
+      {_value, state} = value(state, 5, "circle = fn %{vel: {vx, vy}}, _near, _seen -> {-vy, vx} end", @two)
+      {check, state} = value(state, 6, Enum.at(cells, 6).code, @two)
+      assert check == ~s("Well done! The penguin {:penguin, 1} walks in a circle.")
+      # The penguin keeps its speed, and its velocity turns left.
+      {:ok, %{vel: {x1, y1}}} = :boids.lookup(server, {:penguin, 1})
+      Process.sleep(1000)
+      {:ok, %{vel: {x2, y2} = vel}} = :boids.lookup(server, {:penguin, 1})
+      assert abs(:boids_vec.norm(vel) - 4.0) < 0.3
+      assert x1 * y2 - y1 * x2 > 1.0
       _ = stop(state)
     end
   end

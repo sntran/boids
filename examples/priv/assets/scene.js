@@ -28,6 +28,10 @@
 // - `turn: "down"`: the +x of the world is down on the screen.
 //   `turn: false`: no turn (the playground: its definitions have
 //   coordinates).
+// - `height: 0.28`: on a phone, the field takes this part of the height
+//   of the screen at most (1 by default: all of it). The keys go in a bar
+//   below the canvas only when that part has room for the bar (a
+//   notebook: the text of the page is below the field).
 // - `crop: {shape: 4 / 3, follow: ["hawk"]}`: no turn. The field shows
 //   all the height of the world and a part of its width, and follows the
 //   boids of these kinds (the home page: its flock is only a picture).
@@ -238,11 +242,12 @@
       // the canvas at its full width and the bar. If not, they are on the
       // canvas: a bar then makes the field small. A field with only copies
       // of buttons of the page has no bar: a copy shows only for a time.
-      var room = probe.offsetHeight - hud.offsetHeight - below - 4;
+      var part = options.height || 1;
+      var room = probe.offsetHeight * part - hud.offsetHeight - below - 4;
       var full = field.clientWidth * canvas.height / canvas.width;
       var inBar = portrait.matches && all.length > 0 && room - thumbs.offsetHeight >= full;
       field.classList.toggle("bar", inBar);
-      var most = "calc(100svh - " + (hud.offsetHeight + below + (inBar ? thumbs.offsetHeight : 0) + 4) + "px)";
+      var most = "calc(" + part * 100 + "svh - " + (hud.offsetHeight + below + (inBar ? thumbs.offsetHeight : 0) + 4) + "px)";
       if (canvas.style.maxHeight !== most) { canvas.style.maxHeight = most; }
     }
 

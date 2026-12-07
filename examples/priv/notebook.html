@@ -44,7 +44,7 @@
       <p class="text-md text-muted view-note" id="note">Run the cells from the top. Change a cell, and run it again: the world changes while it moves.</p>
       <div class="flex flex-col items-start gap-1 text-md text-warm" id="stops" role="status"></div>
       <div class="keys" id="keys">
-        <p>Click the field, then use the arrows (or W, A, S and D), Space for A and K for B.</p>
+        <p>Use the arrows (or W, A, S and D) when the cursor is not in a cell. On a phone, use the arrows on the world.</p>
       </div>
     </div>
   </div>
@@ -118,9 +118,10 @@
   }
 
   var options = {
-    name: "notebook", turn: false, message: el("message"),
-    // The keys only for a notebook with "keys": true in its header.
-    keys: data.keys ? { into: el("keys"), pad: true, actions: [{key: "a", label: "A", codes: ["Space", "KeyJ"]}, {key: "b", label: "B", codes: ["KeyK"]}] } : null,
+    // On a phone, the world stays at the top of the screen, above the text.
+    name: "notebook", turn: false, height: 0.3, message: el("message"),
+    // The arrows only for a notebook with "keys": true in its header.
+    keys: data.keys ? { into: el("keys"), pad: true, actions: [] } : null,
     canvas: el("field"), readings: el("readings"), source: el("source"), shapes: Boids.shapes,
     beneath: function (ctx, scale, height, c) {
       marks.forEach(function (m) {
@@ -155,12 +156,18 @@
   };
   var scene = Boids.scene(options);
   scene.clear();
-  el("keys").hidden = !data.keys;
+  el("keys").hidden = !data.keys || !on;
 
   cells.forEach(function (cell, n) {
     var area = cell.querySelector("textarea");
     fit(area);
-    area.addEventListener("input", function () { fit(area); ran = ran.slice(0, n); });
+    // A changed cell runs again before a cell below it. The cells below
+    // it do not run again: when it runs, its variables go to them (the
+    // last run wins, as in a shell).
+    area.addEventListener("input", function () {
+      fit(area);
+      if (ran[n]) { ran[n] = false; state(n, "Changed"); }
+    });
     area.addEventListener("keydown", function (event) {
       // Shift and Enter, or Control (Command) and Enter, run the cell.
       if (event.key === "Enter" && (event.shiftKey || event.ctrlKey || event.metaKey)) { event.preventDefault(); run(n); }

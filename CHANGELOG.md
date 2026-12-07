@@ -512,7 +512,7 @@ loads as before.
   beside the text. A cell keeps its variables for the cells below it,
   `:boids.start_world/1` starts the world of the page, and the first
   cell, `Mix.install([{:boids, "~> 0.1"}])`, makes the notebook a
-  complete script for a computer too. The first notebook is chapter 1 of
-  the tutorial. The code of the site uses the font FIFO Code, which
+  complete script for a computer too. The first notebooks are the
+  chapters 1 and 2 of the tutorial. The code of the site uses the font FIFO Code, which
   colors Elixir, Erlang and shell by itself, also while the reader
   types.

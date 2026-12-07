@@ -14,8 +14,9 @@ defmodule BoidsExamples.Notebook do
 
   The keys `ground` and `kinds` are those of the spec of a fork
   (`BoidsExamples.Fork`). A boid has the kind of its group, else the
-  first kind. With `"keys": true`, the page shows the keys of a game (the
-  arrows, A and B) when the world starts.
+  first kind. With `"keys": true`, the page shows the arrows when the
+  world starts, and a rule of a boid gets the arrows that are down in
+  `Seen` (`Map.get(seen, :keys, [])`), as in a fork.
 
   ## A cell
 
@@ -27,7 +28,9 @@ defmodule BoidsExamples.Notebook do
   - A cell runs as the code of a fork (`BoidsExamples.Fork.Eval`, with
     the allowlist and the budget of 5 seconds and 32 MB), with the
     variables of the cells before it: a cell gets the variables of the
-    nearest cell above it that ran with no error.
+    nearest cell above it that ran with no error. When a cell runs, the
+    variables that it changes also go to the cells below it that ran:
+    the last run wins, as in a shell.
   - `:boids.start_world/1` in a cell starts the world of the page, with
     `bounds: {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`.
     It gives `{:ok, World}`, the process of the world. A second call
@@ -184,6 +187,11 @@ defmodule BoidsExamples.Notebook do
   @impl BoidsExamples.Scene
   defdelegate look(scene, row), to: Fork
 
+  # The keys and the pointer of the page, for a rule of a boid
+  # (`Map.get(seen, :keys, [])`), as in a fork.
+  @impl BoidsExamples.Scene
+  defdelegate input(scene, message), to: Fork
+
   # --- The cells ----------------------------------------------------------
 
   @typedoc "The variables of a notebook of a socket: the notebook, and the variables after each cell that ran."
@@ -221,7 +229,7 @@ defmodule BoidsExamples.Notebook do
         case Eval.evaluate_cell(notebook.language, code, bindings, own, serve) do
           {{:ok, value, variables}, scene} ->
             reply = %{index: index, ok: true, value: value(notebook.language, value)}
-            {reply, %{session | bindings: Map.put(session.bindings, index, variables)}, scene}
+            {reply, %{session | bindings: ran(session.bindings, index, bindings, variables)}, scene}
 
           # A cell with an error keeps no variables, also not those of its
           # run before: the cells below it get the variables above it.
@@ -255,6 +263,19 @@ defmodule BoidsExamples.Notebook do
   defp same(%{slug: slug} = session, scene, slug), do: {session, scene}
 
   defp same(session, scene, slug), do: {%{reset(session, scene) | slug: slug}, nil}
+
+  # A cell ran: its variables, and the variables that it changed (from
+  # its run before, else from its input) go to the cells below it that
+  # ran: the last run wins, as in a shell. The cells above it do not see
+  # them.
+  defp ran(bindings, index, input, variables) do
+    before = Map.get(bindings, index, input)
+    changed = for {name, value} <- variables, List.keyfind(before, name, 0) != {name, value}, do: {name, value}
+
+    bindings
+    |> Map.new(fn {n, list} -> if n > index, do: {n, Keyword.merge(list, changed)}, else: {n, list} end)
+    |> Map.put(index, variables)
+  end
 
   # The variables of the nearest cell above this one that ran.
   defp before(bindings, index) do

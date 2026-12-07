@@ -540,13 +540,15 @@
   .notebook.off .view :is(.field, .strip) { display: none; }
   @media (max-width: 900px) {
     /* On a small screen, the world stays small: the help text of the
-       world goes (the text of the page tells the same), but not the link
-       of a page where the cells do not run. */
+       world and of the keys goes (the text of the page tells the same),
+       but not the link of a page where the cells do not run. */
     .notebook { grid-template-columns: minmax(0, 1fr); }
     .notebook .view { order: -1; top: 0; z-index: 2; padding: 8px 0; gap: 6px; background: var(--color-panel); }
-    .notebook .view .field { max-height: 28vh; }
-    .notebook .view canvas { width: auto; max-width: 100%; max-height: 28vh; margin: 0 auto; }
+    /* On a phone, scene.js gives the canvas its height (the option height). */
+    .notebook .view .field:not(.phone) canvas { width: auto; max-width: 100%; max-height: 28vh; margin: 0 auto; }
     .notebook:not(.off) .view-note { display: none; }
+    /* The arrows are on the world (scene.js). */
+    .notebook .view .keys { display: none; }
   }
 
   /* Two columns that become one on a phone (the playground, Flock Lab). */

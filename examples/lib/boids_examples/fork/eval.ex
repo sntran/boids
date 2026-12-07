@@ -218,8 +218,15 @@ defmodule BoidsExamples.Fork.Eval do
         fail("The cell is empty.")
 
       _ ->
-        exprs = with {:__block__, _meta, list} <- quoted, do: list
-        {before, [last]} = Enum.split(List.wrap(exprs), -1)
+        # A cell of one expression is not a block. A list is one
+        # expression too: not the lines of a cell.
+        exprs =
+          case quoted do
+            {:__block__, _meta, list} -> list
+            expr -> [expr]
+          end
+
+        {before, [last]} = Enum.split(exprs, -1)
         value = Macro.var(:value, __MODULE__)
         params = for {name, _value} <- bindings, do: Macro.var(name, nil)
         body = before ++ [quote(do: unquote(value) = unquote(last)), quote(do: {unquote(value), binding()})]

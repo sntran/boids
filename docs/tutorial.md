@@ -30,8 +30,9 @@ A script that has an error does not start. The playground shows the
 line of the error. Read the text of the error, correct the line, and
 press **Run** again.
 
-Chapter 1 is also a notebook:
-[open the notebook of chapter 1](https://sntran.github.io/boids/#/notebooks/penguin-trek-1).
+The chapters 1 and 2 are also notebooks: open the notebook of
+[chapter 1](https://sntran.github.io/boids/#/notebooks/penguin-trek-1) or of
+[chapter 2](https://sntran.github.io/boids/#/notebooks/penguin-trek-2).
 In a notebook, the text and the code are on one page, beside the world,
 and you run the code one small cell at a time.
 

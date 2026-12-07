@@ -2626,9 +2626,10 @@ but the reductions are the same.
 
 A notebook is a page of text with cells of code, and one live world
 beside the text. The reader runs a cell, changes it, and runs it again:
-the world changes while it moves. The first notebook is chapter 1 of the
-tutorial, `/notebooks/penguin-trek-1`. The list of the examples
-(`/examples`) links to each notebook.
+the world changes while it moves. The first notebooks are the chapters
+1 and 2 of the tutorial (`/notebooks/penguin-trek-1` and
+`/notebooks/penguin-trek-2`). The list of the examples (`/examples`)
+links to each notebook.
 
 A notebook is a Markdown file of [`notebooks/`](notebooks): its name
 gives its address (`penguin_trek_1.md` is `/notebooks/penguin-trek-1`).
@@ -2652,13 +2653,17 @@ The first paragraph is the summary of the notebook in the list.
 | `language` | `"elixir"` | The language of the cells: `"elixir"` or `"erlang"`. |
 | `ground` | `"none"` | The ground of the world, as in the spec of a fork. |
 | `kinds` | | How the page draws the boids, as in the spec of a fork. A boid has the kind of its group, else the first kind. |
-| `keys` | `false` | `true`: the page shows the keys of a game (the arrows, A and B) when the world starts. |
+| `keys` | `false` | `true`: the page shows the arrows when the world starts. A rule of a boid gets the arrows that are down in `Seen`, as in a fork: `Map.get(seen, :keys, [])` (on a computer, `Seen` has no keys). |
 
 **A cell.** A cell runs as the code of a fork (the allowlist, and the
 budget of 5 seconds and 32 MB), in the process of the socket of the
 page. A cell gets the variables of the nearest cell above it that ran
-with no error, and the value of its last line shows below it. **Run**
-on a cell first runs the cells above it that did not run.
+with no error, and the value of its last line shows below it. When a
+cell runs, the variables that it changes also go to the cells below it
+that ran: the last run wins, as in a shell, and a change of a cell does
+not run the cells below it again (they can add a boid, for example).
+**Run** on a cell first runs the cells above it that did not run, or
+that changed after they ran (their note says "Changed").
 
 - `:boids.start_world/1` starts the world of the page, with `bounds:
   {{0, 0}, {Width, Height}}` (each from 40 to 400) and `wrap`. It gives
@@ -2686,9 +2691,9 @@ a cell that started a world, the socket sends the header of the scene
 (`start`), and then its moments. `{"reset": true}` stops the world.
 
 **Add a notebook.** Write the file in `notebooks/`, with the comment at
-its top. `test/notebook_test.exs` runs each cell of the notebook of
-Penguin Trek, and checks what the text tells: add a test like it for a
-new notebook. The check of the pages on a phone opens each notebook in
+its top. `test/notebook_test.exs` runs each cell of the notebooks of
+Penguin Trek, and checks what the text tells (also the arrows of
+chapter 2): add a test like it for a new notebook. The check of the pages on a phone opens each notebook in
 the list of the examples.
 
 ## The settings
