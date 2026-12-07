@@ -71,17 +71,23 @@ defmodule BoidsExamples.Fork.FireflyFieldTest do
 
           Process.sleep(300)
           Fork.input(scene, %{"keys" => [if(x > 80, do: "left", else: "right")]})
-          Process.sleep(6000)
-          far = :boids_vec.dist(center(scene), lantern(scene))
+          Process.sleep(10_000)
+          # The distance from the fireflies to the lantern, as a part of
+          # the distance that the lantern went.
+          lantern = lantern(scene)
+          far = :boids_vec.dist(center(scene), lantern) / :boids_vec.dist({x, y}, lantern)
           :boids.stop_world(scene.space)
           far
         end
 
-      # In 6 seconds the lantern goes about 30 units: the fireflies that
-      # follow it are near it (12 to 15 away). The others stay farther
-      # behind, but not at one distance (21 to 32 away: they wander, and
-      # Home moves them), so the test compares the two distances.
-      assert follow < 18.0 and stay > follow + 5.0, "#{@language}: #{follow} and #{stay}"
+      # In 10 seconds the lantern goes about 50 units. The fireflies that
+      # follow it stay in its light, 0.31 to 0.36 of that distance from it
+      # (16 to 18 units). The others stay behind, but not at one distance:
+      # in the light, the home of a firefly goes with it, so a group that
+      # wanders in the direction of the lantern goes with it until the
+      # light leaves it (0.53 to 1.16 of that distance). In 6 seconds the
+      # two distances were too near: a group 15.7 away failed in CI.
+      assert follow < 0.45 and stay > follow + 0.1, "#{@language}: #{follow} and #{stay}"
     end
 
     test "#{language}: the arrows move the lantern, A makes it fast, and a new point of the pointer takes it there" do
