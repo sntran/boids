@@ -43,7 +43,9 @@
 @source not inline("absolute blur filter fixed grow hidden inline resize ring shadow table transform visible");
 
 /* The font of the code with colors: FIFO Code, of mkfifo.com (from IBM
-   Plex Mono, under the SIL Open Font License). Each glyph has a copy in
+   Plex Mono, under the SIL Open Font License). Its files are in
+   priv/assets/fonts/, with the license (OFL.txt): the site has the font,
+   so a page does not ask another site for it. Each glyph has a copy in
    each color, and the rules of the font give the color of each word, in
    a block of code and in a cell of a notebook, also while you type. Each
    language is a stylistic set: ss01 Elixir, ss02 Erlang, ss08 the shell.
@@ -53,13 +55,13 @@
   font-family: "FIFO Code";
   font-weight: 400;
   font-display: swap;
-  src: url("https://mkfifo.com/fonts?file=fifo-code-latin-400-normal.woff2") format("woff2");
+  src: url("fonts/fifo-code-400.woff2") format("woff2");
 }
 @font-face {
   font-family: "FIFO Code";
   font-weight: 600;
   font-display: swap;
-  src: url("https://mkfifo.com/fonts?file=fifo-code-latin-600-normal.woff2") format("woff2");
+  src: url("fonts/fifo-code-600.woff2") format("woff2");
 }
 
 /* A phone in portrait, as in scene.js. */

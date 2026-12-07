@@ -2785,7 +2785,11 @@ the scale.
 
 **The font of the code.** The code of a page (Elixir, Erlang and shell)
 uses [FIFO Code](https://mkfifo.com/blog/2026-10-06-fonts-and-colors)
-(OFL), from mkfifo.com. The font colors the code by itself, also while
+(OFL), from mkfifo.com. Its files are in
+[`priv/assets/fonts/`](priv/assets/fonts), with the license (`OFL.txt`):
+the site has the font, so a page does not ask another site for it (in
+CI, that site once gave the font with no header for CORS, and the
+browser refused it). The font colors the code by itself, also while
 the reader types in a cell: each language is a stylistic set (`ss01`
 Elixir, `ss02` Erlang, `ss08` shell), and the colors are its two
 palettes (`font-palette: light`, and `dark` in the dark mode). So the

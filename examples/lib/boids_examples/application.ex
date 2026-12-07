@@ -33,7 +33,9 @@ defmodule BoidsExamples.Application do
            {"/playground", BoidsExamples.Showcase, {:moved, "/examples/playground"}},
            {"/game", BoidsExamples.Showcase, {:moved, "/examples/rock-patrol"}},
            {"/flight", BoidsExamples.Showcase, {:moved, "/examples/long-flight"}},
-           {"/assets/[...]", :cowboy_static, {:priv_dir, :boids_examples, "assets"}},
+           # All the MIME types: the short list has no font (fonts/*.woff2).
+           {"/assets/[...]", :cowboy_static,
+            {:priv_dir, :boids_examples, "assets", [{:mimetypes, :cow_mimetypes, :all}]}},
            # The icon of the site: a browser asks for it with no link to it.
            {"/favicon.ico", :cowboy_static, {:priv_file, :boids_examples, "assets/icon.svg"}},
            {"/ws/:scene", BoidsExamples.Socket, []}
