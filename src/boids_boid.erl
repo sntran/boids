@@ -308,7 +308,7 @@ The terrain of the cell of a boid also changes its movement
 - **The traction** of the terrain multiplies the force of the rules:
   0.1 for ice. The boid keeps its velocity, and it turns, starts and
   stops slowly. With the traction 0, no rule changes the velocity.
-- **The walls act as before:** a boid on ice slides along a wall, and
+- **The walls continue to act:** a boid on ice slides along a wall, and
   does not go into a blocked cell.
 - **The ways:** the cost of a terrain is `1 / speed` when you give no
   cost. A field of directions (`boids_field`) then goes around the mud
@@ -511,8 +511,7 @@ true = boids_grid:walkable(Yard, {4.5, 1.5}, boids_body:span(Bird)).
 - **`boids:populate/3`** puts a boid only in a place where its body can
   be: not in a low wall, but below a bridge.
 - **The cost.** A step in which nothing that dims has heights makes
-  one line for each neighbor, as before: the measurements of such a
-  step did not change. With heights, a boid makes a second line for
+  one line for each neighbor. With heights, a boid makes a second line for
   each neighbor that a thing dims. For one boid with 14 neighbors, the
   sight and the rules took 9.0 microseconds when each boid has a radius
   and the opacity 0.3, and 10.1 microseconds when each boid also has a

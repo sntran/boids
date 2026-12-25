@@ -1196,11 +1196,11 @@ defmodule BoidsHexFieldTest do
       assert places.(new) == places.(straight)
     end
 
-    test "the scene of issue 19, shorter: boids come to their goals, and no position is in a hexagon of water" do
+    test "the scene of examples/hexes.exs, shorter: boids come to their goals, and no position is in a hexagon of water" do
       # 60 boids for 30 s, each to one of 4 goals, and to the next goal when
       # it comes to its goal (examples/hexes.exs has the scene of 350 boids
       # for 60 s).
-      grid = issue_map()
+      grid = river_map()
       goals = [{5, 5}, {55, 8}, {5, 40}, {56, 52}]
       world = world(bounds: :boids_grid.bounds(grid), defaults: %{grid: :land, tick: :manual})
       :ok = :boids.set_grid(world, :land, grid)
@@ -1248,10 +1248,10 @@ defmodule BoidsHexFieldTest do
   end
 
   describe "the time" do
-    # The map of issue 19: 61 x 59 pointy hexagons (odd-r), with a river
+    # The map of examples/hexes.exs: 61 x 59 pointy hexagons (odd-r), with a river
     # across it and three bridges, two rivers with a bridge each, and a
     # lake.
-    defp issue_map do
+    defp river_map do
       axial = fn {i, j} -> {i - div(j - Bitwise.band(j, 1), 2), j} end
 
       hex_distance = fn a, b ->
@@ -1278,8 +1278,8 @@ defmodule BoidsHexFieldTest do
       {later - before, value}
     end
 
-    test "on the map of issue 19, a field on hexagons takes less work than on the squares of the workaround" do
-      hexes = issue_map()
+    test "on the map with rivers, a field on hexagons takes less work than on the squares of the workaround" do
+      hexes = river_map()
       {_, {width, height}} = :boids_grid.bounds(hexes)
 
       squares =

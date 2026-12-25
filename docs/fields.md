@@ -79,8 +79,8 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
   same corners. With `#{margin => [3, 2]}`, the cost of an open cell at
   1 cell from a wall is multiplied by 3, and at 2 cells by 2 (the
   distance is in 8 directions, and the sides of the grid are walls). A
-  way then keeps away from the walls where it has room, and goes
-  through a door of one cell as before. In a measurement, the ways are
+  way then keeps away from the walls where it has room, and still goes
+  through a door of one cell. In a measurement, the ways are
   4.5 % longer on average. `examples/bridge.exs` has this margin for
   its water.
 - **`boids_field:distance/2`** gives the cost of the way from a place to
@@ -201,16 +201,18 @@ ok = boids:set_field(World, exit, boids_field:new(Map, [{10, 4}])),
   3,799 ways, by 2.3 cells) (see
   [The measurements of the field on hexagons](#the-measurements-of-the-field-on-hexagons)).
 - **A field on hexagons is small:** on the map of 61 x 59 hexagons of
-  `examples/hexes.exs`, a field takes about 3 milliseconds. On the
-  squares of 0.25 of the width of a hexagon of the workaround (246 x 206
-  squares), it takes 46 milliseconds. A field of 200 x 200 hexagons
-  takes about 1.3 times the time of a field of 200 x 200 squares.
+  `examples/hexes.exs`, a field takes about 3 milliseconds. The
+  workaround for such a map is a grid of small squares: with squares of
+  0.25 of the width of a hexagon (246 x 206 squares), a field takes 46
+  milliseconds. A field of 200 x 200 hexagons takes about 1.3 times the
+  time of a field of 200 x 200 squares.
 
-`examples/hexes.exs` has the scene of issue 19 with a field for each of
-12 goals: `mix run examples/hexes.exs`. 350 boids with the option `grid` walk
-for 60 s, and 83 % of them come to a goal. On the grid of hexagons, no
-position is in a hexagon of water. On the squares of the workaround,
-with fields on the squares, 0.19 % of the positions are.
+`examples/hexes.exs` has a map of hexagons with rivers and a lake, and a
+field for each of 12 goals: `mix run examples/hexes.exs`. 350 boids with
+the option `grid` walk for 60 s, and 83 % of them come to a goal. On the
+grid of hexagons, no position is in a hexagon of water. On the squares
+of the workaround, with fields on the squares, 0.19 % of the positions
+are.
 
 ## What a field is for
 
@@ -438,13 +440,12 @@ that moves. The option `limit` of `new/3` stops the march at a cost:
   each other.
 - **A large cost near the goals makes the march go farther:** `Most`
   counts 2 times, and the margin multiplies it. Walls that stop the
-  march keep the window small. On the map of issue 18, a field with
-  `limit => 40` and `margin => [3, 2]` takes 4.6 ms. When the banks of
-  the water have the cost 96, the march goes to 616, and a straight line
-  of the cost 1 goes 616 cells: a window of 250 x 631 cells and 122 ms
-  with the rule before. But the bank of the next band of water stops
-  the march: 2 marches (103 x 61 cells, then 250 x 231 cells), a field
-  of 250 x 124 cells, and 58 ms (see "A large map and a door"). In open
+  march keep the window small. On the map of "A large map and a door", a
+  field with `limit => 40` and `margin => [3, 2]` takes 4.6 ms. When the
+  banks of the water have the cost 96, the march goes to the cost 616,
+  which is 616 cells in a straight line of the cost 1. But the bank of
+  the next band of water stops the march: 2 marches (103 x 61 cells,
+  then 250 x 231 cells), a field of 250 x 124 cells, and 58 ms. In open
   land, nothing stops the march: give the cells near the goals a small
   cost for a fast field.
 
@@ -547,14 +548,14 @@ computer.
 
 ### A large map and a door
 
-The map of issue 18: 250 x 3,300 cells (825,000 cells) of 0.25, with a
-band of water of 20 rows each 100 rows, and a bridge of 4 cells in each
-band. A door is a second bridge of 4 cells: 80 cells change. The
-computer had a load of 13 to 27 (other work on 4 processors), so each
-time is the least of 5 to 9 runs, with the reductions. The rows of
-`limit` were measured again with a load of less than 1.5: each time is
-the least of 3 times 9 runs. The windows are those of the marches (in
-their order), and of the field when it is smaller.
+The map: 250 x 3,300 cells (825,000 cells) of 0.25, with a band of water
+of 20 rows each 100 rows, and a bridge of 4 cells in each band. A door
+is a second bridge of 4 cells: 80 cells change. The computer had a load
+of 13 to 27 (other work on 4 processors), so each time is the least of 5
+to 9 runs, with the reductions. The rows of `limit` were measured again
+with a load of less than 1.5: each time is the least of 3 times 9 runs.
+The windows are those of the marches (in their order), and of the field
+when it is smaller.
 
 | Work | Time | Reductions |
 |---|---|---|
@@ -569,23 +570,19 @@ their order), and of the field when it is smaller.
 | the same, with `margin => [3, 2]` (2 marches, 103 x 61 and 250 x 231 cells; a field of 250 x 124 cells) | 58 ms | 3.2 million |
 
 The banks are the open row on each side of each band of water: 16,500
-cells with the cost 96. With the margin, a bank beside the water costs
-3 times 96. With the rule before (a window from a straight line of the
-least cost), the same rows took 3.0 ms, 4.7 ms, 16 ms, 10 ms, 26 ms
-(250 x 247 cells) and 122 ms (250 x 631 cells). With banks of the cost
-16: 5.6 ms (1 march, 155 x 87 cells) and 23 ms (2 marches, 103 x 61
-and 250 x 112 cells), and before, 6.3 ms and 27 ms. The time follows
-the cells of the windows of the marches.
+cells with the cost 96. With the margin, a bank beside the water costs 3
+times 96. With banks of the cost 16: 5.6 ms (1 march, 155 x 87 cells),
+and 23 ms with the margin (2 marches, 103 x 61 and 250 x 112 cells). The
+time follows the cells of the windows of the marches.
 
-The worst scene for this rule is a cell of a larger cost beside the
+The worst scene for a window is a cell of a larger cost beside the
 goal in open land, when the straight line of the least cost goes a
 little more than 2 times as far as the first window: the first march
 comes near all its sides, and it is lost. With a cell of the cost 25
 beside the goal on this map, the field with `limit => 40` takes 14 ms
-(2 marches, 95 x 57 and 191 x 105 cells), and 12 ms with the rule
-before. In open land of 400 x 400 cells: 36 ms, and 34 ms before. With
-the cost 24, the first window goes to the straight line before the
-march: 1 march, and 29 ms in the open land (31 ms before).
+(2 marches, 95 x 57 and 191 x 105 cells). In open land of 400 x 400
+cells, it takes 36 ms. With the cost 24, the first window goes to the
+straight line before the march: 1 march, and 29 ms in the open land.
 
 Of the 1.1 s of a field with no limit, the march is 344 ms of processor
 time, the two binaries of the field 177 ms, and the costs of the grid
@@ -593,13 +590,12 @@ as a tuple 101 ms; the margin adds 123 ms. On grids of 250 x 200, 800,
 3,300 and 13,200 cells, a field with `limit => 40` has the same
 reductions: its time does not change with the size of the grid.
 
-Before, `set_cost/3` counted the open cells of all the grid again: 63
-ms and 1.67 million reductions for the door. Now it counts only the
-cells that change. A grid in tiles (a binary for each tile of 32 x 32
-cells) changes in 0.16 ms, but each boid that reads the grid again
-after a change then copies a reference for each tile: 34 microseconds
-and 7,495 words for 832 tiles, against 0.6 microsecond and 25 words for
-one binary. So a grid stays one binary.
+`set_cost/3` counts only the cells that change, and not all the cells of
+the grid. A grid in tiles (a binary for each tile of 32 x 32 cells)
+changes in 0.16 ms, but each boid that reads the grid again after a
+change then copies a reference for each tile: 34 microseconds and 7,495
+words for 832 tiles, against 0.6 microsecond and 25 words for one
+binary. So a grid is one binary.
 
 ### The read
 
@@ -626,9 +622,9 @@ one binary. So a grid stays one binary.
 ### The example of the bridge
 
 `examples/bridge.exs` has 30 boids that go across a river on a bridge,
-there and back, for 120 seconds. Before this module, the script had a
-search of 8 directions of its own. The script now makes its two fields
-with `margin => [3, 2]`.
+there and back, for 120 seconds. The script makes its two fields with
+`margin => [3, 2]`. The table compares them with a search of 8
+directions that a script makes with no `boids_field`.
 
 The scene is chaotic: a change of 0.000000001 in the start of the boids
 gives other numbers. So the table has the trips as the mean of 10 runs
@@ -799,11 +795,10 @@ fields and their time are 4 times larger for each half of the side.
 
 - **A record of its own.** A grid of hexagons is the record `boids_hex`
   of `boids_grid`, and not a new field of the record of a grid of
-  squares. Thus a grid of squares keeps its form, a save of a world
-  with a grid of squares loads as before, and the code of the squares
-  does not change. Each function of `boids_grid` has a clause for
-  squares, and after it a clause for hexagons. The calculations of the
-  hexagons are in the internal module `boids_hex`.
+  squares. Thus the code of the squares does no work for the hexagons.
+  Each function of `boids_grid` has a clause for squares, and after it a
+  clause for hexagons. The calculations of the hexagons are in the
+  internal module `boids_hex`.
 - **The cells are in offset coordinates:** `{I, J}`, the column and the
   row. The calculations change them to axial coordinates (the cube
   coordinates of Red Blob Games, with no third number) and back. The
@@ -870,7 +865,7 @@ fields and their time are 4 times larger for each half of the side.
 
 ### The measurements on hexagons
 
-The map of issue 19: pointy hexagons of the width 1 with the odd rows
+The map: pointy hexagons of the width 1 with the odd rows
 in offset, 61 hexagons wide and 59 rows high (3,599 hexagons). The
 water is 491 hexagons: a river of 5 rows across the map with three
 bridges of 1 to 3 hexagons, a river of 3 columns in the upper part and
@@ -889,21 +884,13 @@ that are in a hexagon of water (5 runs, 210,000 positions each):
 
 The time: a computer with 4 virtual processors (Intel Xeon, 2.3 GHz),
 Erlang/OTP 29 with the JIT, and a load of 2.0 to 3.7 (other work). The
-step is `boids:step/2` of 1,000 boids with the option `grid` on the map above,
-with the rules `separation`, `alignment`, `cohesion` and `wander`, and
-then also with `walls`. The squares have the side 1, the width of a
-hexagon: a square is blocked when its center is in a hexagon of water.
-Each time is the least of 8 measurements, each of 15 runs of 20 steps.
-"Before" is the commit before the hexagons, and a measurement of it and
-a measurement of this version were one after the other.
-
-| Step of 1,000 boids | Squares, before | Squares |
-|---|---|---|
-| `grid` | 9.94 ms | 9.28 ms |
-| `grid` and `walls` | 9.57 ms | 9.91 ms |
-
-The two shapes, with a world of each in the same node, and their runs
-one after the other:
+step is `boids:step/2` of 1,000 boids with the option `grid` on the map
+above, with the rules `separation`, `alignment`, `cohesion` and
+`wander`, and then also with `walls`. The squares have the side 1, the
+width of a hexagon: a square is blocked when its center is in a hexagon
+of water. Each time is the least of 8 measurements, each of 15 runs of
+20 steps. A world of each of the two shapes was in the same node, and
+their runs were one after the other:
 
 | Step of 1,000 boids | Squares | Hexagons |
 |---|---|---|
@@ -913,25 +900,23 @@ one after the other:
 `boids_grid:hit/4` in open cells (the least of 8 measurements, each of
 100,000 calls):
 
-| `hit/4` | Squares, before | Squares | Hexagons |
-|---|---|---|---|
-| A step in one cell | 113 ns | 116 ns | 210 ns |
-| A step across 3 cells | 380 ns | 378 ns | 998 ns |
+| `hit/4` | Squares | Hexagons |
+|---|---|---|
+| A step in one cell | 116 ns | 210 ns |
+| A step across 3 cells | 378 ns | 998 ns |
 
-For squares, the code does not change, and the differences are in the
-spread of the measurements. A hexagon costs more than a square: its
-cell is the rounding of 3 cube coordinates and not two `floor/1`, and a
-line goes out of a hexagon at the first of 3 slabs, and not of 2 axes.
-But a step of a boid has much more work than its grid (its neighbors and
-its rules), so the step of 1,000 boids takes 4 to 6 % more time on
-hexagons.
+A hexagon costs more than a square: its cell is the rounding of 3 cube
+coordinates and not two `floor/1`, and a line goes out of a hexagon at
+the first of 3 slabs, and not of 2 axes. But a step of a boid has much
+more work than its grid (its neighbors and its rules), so the step of
+1,000 boids takes 4 to 6 % more time on hexagons.
 
 ## The field on hexagons
 
 A field on a grid of hexagons has a solver of its own, in the internal
 module `boids_hex_field`. `boids_field` has the public functions, and in
-each of them the clause of squares comes first. A field on squares, its
-record, its saves and its march did not change.
+each of them the clause of squares comes first. A field on squares has a
+record and a march of its own.
 
 ### The march on triangles
 
@@ -1258,14 +1243,14 @@ their own; the library does not have this, as on squares.
 
 **The time.** `boids_field:new/3`, the least of 54 runs (6 times 9),
 with no unfolding and with the unfolding one after the other (a load
-of 1.4 to 2.6). The map of issue 19 is the map of "The measurements on
+of 1.4 to 2.6). The map with rivers is the map of "The measurements on
 hexagons", with the goal `{5, 5}`. On the squares of the workaround,
 `limit => 40` is 40 squares (10 widths), and `limit => 160` is 40
 widths, the same distance in the world as `limit => 40` on hexagons.
 
 | Field | Hexagons, no unfolding | Hexagons | Squares |
 |---|---|---|---|
-| The map of issue 19 (3,599 hexagons, and 246 x 206 squares of 0.25) | 2.7 ms (324,000 reductions) | 3.0 ms (362,000) | 46 ms (2.9 million) |
+| The map with rivers (3,599 hexagons, and 246 x 206 squares of 0.25) | 2.7 ms (324,000 reductions) | 3.0 ms (362,000) | 46 ms (2.9 million) |
 | the same, `limit => 40` | 1.6 ms (196,000) | 1.9 ms (221,000) | 3.5 ms (287,000); `limit => 160`: 23 ms (1.6 million) |
 | the same, `margin => [3, 2]` | 3.3 ms (371,000) | 3.7 ms (409,000) | 57 ms (3.4 million) |
 | 200 x 200 cells, 7 to 10 % blocked | 44 ms (4.0 million) | 52 ms (4.5 million) | 40 ms (2.5 million) |
@@ -1274,33 +1259,22 @@ widths, the same distance in the world as `limit => 40` on hexagons.
 The unfolded triangles take 10 to 21 % more time, and 10 to 13 % more
 reductions: a cell with a blocked neighbor has more triangles, and the
 march updates the cells across its corners. A cell with no blocked
-neighbor has the same work with no unfolding. On the map of issue 19,
-a field on hexagons is 14 times smaller (3,599 cells against 50,676) and
+neighbor has the same work with no unfolding. On the map with rivers, a
+field on hexagons is 14 times smaller (3,599 cells against 50,676) and
 15 times faster. With the same number of cells, a field on hexagons
 takes 1.3 times the time of a field on squares: a cell has 6 neighbors
 and 2 triangles for each, and the direction of a cell needs its 6
-triangles. A field on squares has the same code and the same
-reductions as before the field on hexagons: 200 x 200 squares took 40
-ms (2.5 million reductions), and the map of issue 18 with
-`limit => 40` took 2.5 ms (199,525 reductions). The rows of "A large
-map and a door" with and without the field on hexagons, one after the
-other (the least of 27 runs, and of 36 for some rows), were 0.89 to
-0.92 s with no limit, 1.17 to 1.24 s with the margin, 2.4 to 2.7 ms
-for `limit => 40`, 4.1 ms with the margin, 14 ms for `limit => 100`,
-8.5 to 8.9 ms for the 10 goals, 9.5 to 9.9 ms for the banks and 58 to
-62 ms for the banks with the margin. The differences go in the two
-directions, in the spread of the measurements.
+triangles.
 
 ### The example of hexagons
 
-`examples/hexes.exs` has the scene of issue 19 with fields: 350 boids
-with the option `grid` walk for 60 s (10 steps each second) on the map
-above.
-Each boid goes to one of 12 goals on all the parts of the land, with a
-field for each goal, and to another goal when it comes to its goal (1.5
-or nearer). Its rules are `wander`, `flow`, `separation` and `walls`.
-Two modes: the grid of hexagons with the fields on it, and the squares of
-the workaround with the fields on them. 5 runs, with the seeds 1 to 5:
+In `examples/hexes.exs`, 350 boids with the option `grid` walk for 60 s
+(10 steps each second) on the map above. Each boid goes to one of 12
+goals on all the parts of the land, with a field for each goal, and to
+another goal when it comes to its goal (1.5 or nearer). Its rules are
+`wander`, `flow`, `separation` and `walls`. Two modes: the grid of
+hexagons with the fields on it, and the squares of the workaround with
+the fields on them. 5 runs, with the seeds 1 to 5:
 
 | Grid | In a hexagon of water | The boids that came to a goal | Trips |
 |---|---|---|---|

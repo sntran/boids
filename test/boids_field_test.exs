@@ -1027,7 +1027,7 @@ defmodule BoidsFieldTest do
       assert Enum.max(work) < 700_000
     end
 
-    test "on the map of 250 x 3,300 cells of issue 18, a door and a field with limit 40 are fast" do
+    test "on a map of 250 x 3,300 cells, a door and a field with limit 40 are fast" do
       # A band of water each 100 rows, with a bridge of 4 cells.
       water = for j <- 0..3299, rem(j, 100) in 60..79, i <- 0..249, i not in 120..123, do: {i, j}
       grid = :boids_grid.new(%{size: {250, 3300}, cell_size: 0.25, blocked: water})
@@ -1049,7 +1049,7 @@ defmodule BoidsFieldTest do
       assert time < 200_000
     end
 
-    test "on the map of issue 18, banks of a large cost near the goal do not give a large window" do
+    test "on a map of 250 x 3,300 cells, banks of a large cost near the goal do not give a large window" do
       water = for j <- 0..3299, rem(j, 100) in 60..79, i <- 0..249, i not in 120..123, do: {i, j}
       # The banks: the open row on each side of each band of water.
       banks = for j <- 0..3299, rem(j, 100) in [59, 80], i <- 0..249, do: {i, j}
