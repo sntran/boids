@@ -264,14 +264,19 @@ defmodule BoidsExamples.LandTest do
 
   @tag timeout: 120_000
   test "a land with the first settings lives with the two species for 60 seconds" do
-    scene = land(%{scale: 3.0})
+    # Three lands at one time. A species can die out by chance: in 1 land
+    # of 40, only one hunter was left. So two of the three must live.
+    scenes = for _ <- 1..3, do: land(%{scale: 3.0})
     # 60 seconds of the land in 20 seconds of the clock.
     Process.sleep(20_000)
-    status = status(scene, div(1000, Scene.tick()))
-    assert reading(status, "Grazers") > 0
-    assert reading(status, "Hunters") > 0
-    assert reading(status, "Generation") >= 1
-    assert status.x.born > 0
-    assert length(status.x.history) >= 15
+    lands = for scene <- scenes, do: status(scene, div(1000, Scene.tick()))
+    lives = for status <- lands, do: reading(status, "Grazers") > 0 and reading(status, "Hunters") > 0
+    assert Enum.count(lives, & &1) >= 2
+
+    for status <- lands do
+      assert reading(status, "Generation") >= 1
+      assert status.x.born > 0
+      assert length(status.x.history) >= 15
+    end
   end
 end

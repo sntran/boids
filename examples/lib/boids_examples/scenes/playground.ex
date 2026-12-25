@@ -57,6 +57,9 @@ defmodule BoidsExamples.Scenes.Playground do
   # becomes an atom.
   @rules ~w(separation alignment cohesion seek flee arrive pursue evade wander avoid contain follow cruise leader dodge flow)
   @options ~w(radius groups target lookahead clearance margin speed distance slow_radius max_time horizon jitter path loop ahead predict field)
+  # The atoms of these names. They are in this module, so they exist also
+  # before the first world loads the module of the rules.
+  @atoms Map.new(@rules ++ @options, &{&1, String.to_atom(&1)})
   @shapes ~w(bird sheep dog wolf fish shark deer fox bee beetle ant duck duckling firefly person child penguin chick seal leaf spark dart dot hex rock)
   @colors ~w(ink warm cool rock wool fur gold leaf plum)
   @grounds ~w(none grass water sand floor night snow)
@@ -199,7 +202,7 @@ defmodule BoidsExamples.Scenes.Playground do
 
   defp rule(name, [rule, weight, options]) when is_binary(rule) and is_number(weight) and is_map(options) do
     check(nil, rule in @rules, "The kind #{name} has the rule #{rule}, which is not a rule of the library.")
-    {String.to_existing_atom(rule), weight, Map.new(options, &option(name, rule, &1))}
+    {@atoms[rule], weight, Map.new(options, &option(name, rule, &1))}
   end
 
   defp rule(name, _other), do: throw({:bad, "A rule of the kind #{name} is [NAME, WEIGHT] or [NAME, WEIGHT, OPTIONS]."})
@@ -211,7 +214,7 @@ defmodule BoidsExamples.Scenes.Playground do
       "The rule #{rule} of the kind #{name} has the option #{key}, which is not an option of the library."
     )
 
-    {String.to_existing_atom(key), value(key, value)}
+    {@atoms[key], value(key, value)}
   end
 
   defp value("target", "leader"), do: {:related, :follows}

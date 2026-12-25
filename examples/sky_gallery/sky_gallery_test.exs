@@ -321,7 +321,8 @@ defmodule BoidsExamples.Games.SkyGalleryTest do
   # arrive and leader: the leader holds its place, and calls its drones
   # back.
   test "after a scatter, the leader holds its place (arrive) and its drones come back to it (leader)" do
-    %{space: space} = scene = scene(%{rounds: [test_round()]})
+    # 6 drones: with 4, one drone changes the mean distance too much.
+    %{space: space} = scene = scene(%{rounds: [test_round(%{size: 6})]})
     {leader, drones} = flock(scene)
     rows = found(space, drones)
     {x, _y} = middle(rows)

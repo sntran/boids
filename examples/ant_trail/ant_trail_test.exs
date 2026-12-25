@@ -160,8 +160,17 @@ defmodule BoidsExamples.Games.AntTrailTest do
     [trip | _] = state.trips
     assert trip >= 10
 
-    # The scent near the food is stronger than the scent near the nest.
-    assert strongest(state.land, {40.0, 45.0}, 4.0) > strongest(state.land, {30.0, 45.0}, 3.0)
+    # The scent near the food is stronger than the scent near the nest,
+    # which is at {20, 45} and has the radius 5. The means of 10 moments:
+    # the scent of a place falls until the next ant comes.
+    moments =
+      for _ <- 1..10 do
+        Process.sleep(200)
+        {strongest(state.land, {40.0, 45.0}, 4.0), strongest(state.land, {24.0, 45.0}, 3.0)}
+      end
+
+    {food, nest} = Enum.unzip(moments)
+    assert Enum.sum(food) > Enum.sum(nest)
 
     # The readings show the food at the nest, and the length of the trips.
     %{r: readings} = AntTrail.more(scene, 1)
@@ -172,10 +181,12 @@ defmodule BoidsExamples.Games.AntTrailTest do
   end
 
   test "the ants bring more food from the near pile than from the far pile" do
-    scene = game(%{layout: "piles", scale: 3.0})
-    state = until(scene, &(&1.home >= 20))
-    left = pieces(state)
-    assert Map.get(left, 0, 0) < Map.get(left, 1, 0)
+    # Three lands at one time: in one land, some ants can find the far
+    # pile first, by chance.
+    scenes = for _ <- 1..3, do: game(%{layout: "piles", scale: 3.0})
+    left = for scene <- scenes, do: pieces(until(scene, &(&1.home >= 20)))
+    [near, far] = for pile <- [0, 1], do: Enum.sum(for pieces <- left, do: Map.get(pieces, pile, 0))
+    assert near < far
   end
 
   test "the person places food and rocks in the land, with limits" do

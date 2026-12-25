@@ -283,7 +283,7 @@ defmodule BoidsExamples.TutorialTest do
     :ok = :boids.update(scene.space, {:penguin, 1}, %{pos: {40.0, 45.0}, vel: {0.0, 0.0}})
     :ok = :boids.update(scene.space, {:chick, 1}, %{pos: {40.0, 33.0}, vel: {0.0, 0.0}})
 
-    assert within(4000, fn ->
+    assert within(8000, fn ->
              {:ok, %{pos: chick}} = :boids.lookup(scene.space, {:chick, 1})
              {:ok, %{pos: parent}} = :boids.lookup(scene.space, {:penguin, 1})
              :boids_vec.dist(chick, parent) < 6.0

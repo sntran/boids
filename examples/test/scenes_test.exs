@@ -296,9 +296,15 @@ defmodule BoidsExamples.ScenesTest do
     test "a title moves less than the prose near the same danger, and goes back first" do
       words = [[40, 20, 10, 4, 0, "title", 0], [40, 28, 10, 3, 1, "prose", 1]]
       definition = %{"box" => [80, 50], "words" => words, "sections" => [0, 1], "hawk" => false}
-      {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
       places = places(definition)
-      :ok = Scene.input(scene, %{"scare" => [40, 24]})
+      # Six pages at one time, and the means: in one page of 46, the title
+      # and the prose were at their places at the same time.
+      spaces =
+        for _ <- 1..6 do
+          {_pid, {:ok, %{space: space} = scene}} = scene(Words, definition)
+          :ok = Scene.input(scene, %{"scare" => [40, 24]})
+          space
+        end
 
       # The largest distance of each word from its place, and the time at
       # which it is at its place again.
@@ -306,17 +312,21 @@ defmodule BoidsExamples.ScenesTest do
         Enum.reduce(1..300, {%{}, %{}}, fn step, {most, home} ->
           Process.sleep(20)
 
-          Enum.reduce(away(space, places), {most, home}, fn {id, far}, {most, home} ->
-            home = if far <= @exact and Map.get(most, id, 0) > 0.3, do: Map.put_new(home, id, step), else: home
-            {Map.update(most, id, far, &max(&1, far)), home}
-          end)
+          for {space, page} <- Enum.with_index(spaces),
+              {{:word, word}, far} <- away(space, places),
+              reduce: {most, home} do
+            {most, home} ->
+              id = {word, page}
+              home = if far <= @exact and Map.get(most, id, 0) > 0.3, do: Map.put_new(home, id, step), else: home
+              {Map.update(most, id, far, &max(&1, far)), home}
+          end
         end)
 
-      title = {:word, 0}
-      prose = {:word, 1}
-      assert most[title] > 0.3 and most[prose] > 1
-      assert most[title] < most[prose] / 2
-      assert home[title] < home[prose]
+      mean = fn values, word -> Enum.sum(for page <- 0..5, do: values[{word, page}]) / 6 end
+      {title, prose} = {0, 1}
+      assert Enum.all?(0..5, &(most[{title, &1}] > 0.3 and most[{prose, &1}] > 1))
+      assert mean.(most, title) < mean.(most, prose) / 2
+      assert mean.(home, title) < mean.(home, prose)
     end
 
     test "a bad definition gets a text for the visitor" do

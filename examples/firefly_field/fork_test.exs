@@ -59,8 +59,12 @@ defmodule BoidsExamples.Fork.FireflyFieldTest do
     @lantern if language == "erlang", do: "{Lantern, 1.6}", else: "{lantern, 1.6}"
 
     test "#{language}: an edit of a weight changes the fireflies: with lantern 0, they do not follow the lantern" do
-      [follow, stay] =
-        for code <- [script(@language), edit(script(@language), @lantern, String.replace(@lantern, "1.6", "0.0"))] do
+      still = edit(script(@language), @lantern, String.replace(@lantern, "1.6", "0.0"))
+
+      # Four fields at one time: one with the lantern, and three with no
+      # lantern.
+      tasks =
+        for code <- [script(@language), still, still, still] do
           scene = started(@language, code)
           # All the fireflies come into the light of the lantern.
           {x, y} = lantern(scene)
@@ -69,24 +73,30 @@ defmodule BoidsExamples.Fork.FireflyFieldTest do
             :boids.update(scene.space, id, %{pos: {x + rem(n, 4) * 1.5 - 2, y + div(n, 4) * 1.5 - 2}, vel: {0.0, 0.0}})
           end
 
-          Process.sleep(300)
-          Fork.input(scene, %{"keys" => [if(x > 80, do: "left", else: "right")]})
-          Process.sleep(10_000)
-          # The distance from the fireflies to the lantern, as a part of
-          # the distance that the lantern went.
-          lantern = lantern(scene)
-          far = :boids_vec.dist(center(scene), lantern) / :boids_vec.dist({x, y}, lantern)
-          :boids.stop_world(scene.space)
-          far
+          Task.async(fn ->
+            Process.sleep(300)
+            Fork.input(scene, %{"keys" => [if(x > 80, do: "left", else: "right")]})
+            Process.sleep(10_000)
+            # The distance from the fireflies to the lantern, as a part of
+            # the distance that the lantern went.
+            lantern = lantern(scene)
+            far = :boids_vec.dist(center(scene), lantern) / :boids_vec.dist({x, y}, lantern)
+            :boids.stop_world(scene.space)
+            far
+          end)
         end
+
+      [follow | others] = Task.await_many(tasks, 20_000)
+      stay = Enum.sum(others) / 3
 
       # In 10 seconds the lantern goes about 50 units. The fireflies that
       # follow it stay in its light, 0.31 to 0.36 of that distance from it
       # (16 to 18 units). The others stay behind, but not at one distance:
       # in the light, the home of a firefly goes with it, so a group that
       # wanders in the direction of the lantern goes with it until the
-      # light leaves it (0.53 to 1.16 of that distance). In 6 seconds the
-      # two distances were too near: a group 15.7 away failed in CI.
+      # light leaves it (0.53 to 1.21 of that distance). So the test takes
+      # the mean of three fields. In 6 seconds the two distances were too
+      # near: a group 15.7 away failed in CI.
       assert follow < 0.45 and stay > follow + 0.1, "#{@language}: #{follow} and #{stay}"
     end
 

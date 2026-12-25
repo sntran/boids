@@ -61,13 +61,24 @@ defmodule BoidsExamples.Fork.LongFlightTest do
           {"erlang", "rules => [{flow, 1.0,", "rules => [{flow, 0.0,"},
           {"elixir", "    {:flow, 1.0,", "    {:flow, 0.0,"}
         ] do
+      # The means of three flocks at one time: with no force to the exit,
+      # each flock takes a direction of its own.
       [fast, slow] =
         for code <- [code(language), edit(code(language), from, to)] do
-          scene = started(language, code)
-          Process.sleep(1500)
-          speeds = for %{vel: {vx, _}} <- birds(scene), do: vx
-          :boids.stop_world(scene.space)
-          Enum.sum(speeds) / length(speeds)
+          tasks =
+            for _ <- 1..3 do
+              scene = started(language, code)
+
+              Task.async(fn ->
+                Process.sleep(1500)
+                speeds = for %{vel: {vx, _}} <- birds(scene), do: vx
+                # The site has a limit of the scenes at one time.
+                :ok = Scene.stop(scene)
+                Enum.sum(speeds) / length(speeds)
+              end)
+            end
+
+          Enum.sum(Task.await_many(tasks)) / 3
         end
 
       # The birds start at 5 to the exit. With the rule to the exit, they
