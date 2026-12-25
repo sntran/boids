@@ -824,10 +824,22 @@ result({stop, Reason, Boid}, State) -> {stop, Reason, State#{boid := Boid}}.
 %% its row, and a step that the boid calculated before is not good.
 keep(Boid, State = #{boid := Boid}) ->
     State;
-keep(Boid = #{id := Id}, State = #{space := Space, boid := #{id := Id}}) ->
+keep(Boid = #{id := Id}, State = #{space := Space, boid := Old = #{id := Id}, pending := Pending}) ->
     _ = boids_space:put(Space, Boid),
     _ = boids_world:settle(Space, Boid, moves(State)),
-    State#{boid := Boid, pending := undefined}.
+    State#{boid := Boid, pending := pending(Boid, Old, Pending)}.
+
+%% The state is only for the module: the library does not read it for a
+%% step. So a step stays good when only the state changed after its
+%% calculation, and its boid gets the new state. A step that changed the
+%% state too is not good: one of the two changes would be lost.
+pending(Boid = #{state := New}, Old = #{state := Was}, Moved = #{state := Was}) ->
+    case Old#{state := New} of
+        Boid -> Moved#{state := New};
+        _ -> undefined
+    end;
+pending(_Boid, _Old, _Pending) ->
+    undefined.
 
 %% --- The clock -------------------------------------------------------
 

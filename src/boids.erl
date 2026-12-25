@@ -905,6 +905,13 @@ those of `add/2` too. First each boid calculates its step, and the
 world does not change. Then each boid moves. The function returns
 after the two parts.
 
+A message can come to a boid between its two parts. When a callback, or
+`update/3`, then changes the boid, the boid does not move in that step.
+A change of only the key `state` is not such a change: the boid moves,
+with the new state. But when `handle_sense/2` or `handle_decide/2` of
+that step changed the state too, the boid does not move, and the change
+of the message stays.
+
 The scale of the time of the world applies to `Dt`. Use it with
 boids that have `tick => manual`: for a test, or for a simulation that
 is faster than the clock.

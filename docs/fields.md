@@ -53,10 +53,15 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
   last change of a field wins on all the nodes (see
   [A world on several nodes](nodes.md)). A boid that moves to another node goes on to its goal there.
 - **A new field for the same name changes the ways** for all the boids,
-  from their next step: after a door opens, or when the goal moves. The
+  from their next step: after a door opens, for example. The
   calculation is not in the process of the world: `boids_field:new/2`
   runs in the process that calls it, so a large field does not stop the
   world.
+- **For a goal that moves, use a trail** (`boids_trail`): the ways to a
+  player, or to the last sheep. Give it the places of the goals at each
+  tick of your game. It makes a new field of the world only when a goal
+  is in another cell, or when the grid changed: see
+  [A goal that moves](#a-goal-that-moves).
 - **The directions are at each angle.** A search from cell to cell gives
   only 8 directions, and all the boids then go on the same 8 lines. The
   library solves the eikonal equation on the grid. In the measurements,
@@ -111,6 +116,45 @@ ok = boids:set_field(World, exit, boids_field:new(Land2, [{35, 5}], #{margin => 
   takes about 1 second of one processor, and a field with
   `limit => 40` some milliseconds. A door (`boids_grid:set_cost/3`)
   takes about 1 millisecond there.
+
+### A goal that moves
+
+A field has cells as its goals, so a goal that moves needs a new field
+in each new cell. A trail (`boids_trail`) makes these fields:
+
+```erlang
+Land = boids_grid:from_rows([
+    ".........",
+    "....#....",
+    "....#....",
+    "....#...."
+], #{}),
+{ok, World} = boids:start_world(#{bounds => {{0, 0}, {9, 4}}, defaults => #{grid => land}}),
+ok = boids:set_grid(World, land, Land),
+{ok, cat} = boids:add(World, #{id => cat, pos => {7.5, 3.5}, rules => [{wander, 1.0}]}),
+{ok, _Dog} = boids:add(World, #{pos => {1.5, 3.5}, rules => [
+    {flow, 1.0, #{field => {named, to_cat}}},
+    {pursue, 0.5, #{target => {boid, cat}}}
+]}),
+Trail0 = boids_trail:new(World, to_cat, #{grid => land, limit => 40}),
+%% At each tick of your game, with the trail of the last tick:
+{ok, #{pos := Pos}} = boids:lookup(World, cat),
+Trail1 = boids_trail:lead(Trail0, [Pos]).
+```
+
+- **A call with no change costs 2 microseconds,** on each grid: the
+  trail compares the cells of the goals and the grid with those of its
+  last field.
+- **Use the option `limit`.** With `limit => 40`, a new field takes 4
+  to 5 ms on a grid of 100 x 100, 200 x 200 or 250 x 3,300 cells (10 %
+  of them blocked). With no limit, it takes 7, 36 and 770 ms.
+- **In the cell of the goal, the field gives no direction.** The rule
+  `pursue` of the example leads the dog there.
+- **A goal in a wall** counts as the nearest walkable place. With an
+  empty list of goals, the world has no such field, and the rule `flow`
+  gives no force.
+- **In a world on several nodes,** the process that has the trail makes
+  the field, and each node gets it. Use one trail for one name.
 
 ### Ways on hexagons
 
