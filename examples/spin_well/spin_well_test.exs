@@ -461,25 +461,37 @@ defmodule BoidsExamples.Games.SpinWellTest do
     assert_in_delta dx, :math.cos(angle), 1.0e-9
     assert_in_delta dy, :math.sin(angle), 1.0e-9
 
-    # A swarm with the light over its lane, and a swarm with the light
-    # far from it: the lanes between each bat and the lane of the swarm.
-    lit = swarm(true)
-    dark = swarm(false)
+    # Six swarms at one time: three with the light over their lane, three
+    # with the light far from it. A bat starts in the lane of its swarm or
+    # in one next to it, by chance, so one swarm can have few bats in its
+    # lane.
+    scenes =
+      for light <- [true, false], _ <- 1..3 do
+        {light, scene(%{levels: [level(%{groups: [swarm: 8], bats: 6.0})], first: 100})}
+      end
 
-    # In the light, the bats go about 2 lanes away in 2 seconds (1.75 to
-    # 2.25 in 4 runs), and no bat stays in the lit lane. Far from the
-    # light, they climb near their lane: about 0.6 lanes away (0.4 to
-    # 0.75), with 2 to 5 of the 8 bats in it.
-    assert lit.apart > 1.4 and dark.apart < 1.0, inspect({lit, dark})
-    assert lit.apart > dark.apart + 0.8
-    assert lit.inside <= 1 and dark.inside >= 2
+    # The lanes between each bat and the lane of its swarm.
+    tasks = for {light, scene} <- scenes, do: {light, Task.async(fn -> swarm(scene, light) end)}
+    swarms = for {light, task} <- tasks, do: {light, Task.await(task, 15_000)}
+    [lit, dark] = for light <- [true, false], do: for({^light, lanes} <- swarms, lane <- lanes, do: lane)
+    [lit_inside, dark_inside] = for lanes <- [lit, dark], do: Enum.count(lanes, &(&1 == 0))
+
+    # The swarms of a simulation with the manual clock. In the light (6,100
+    # swarms), the bats go about 2 lanes away in 2 seconds (1.4 to 2.5 for
+    # a swarm), and no bat stays in the lit lane. Far from the light
+    # (12,200 swarms), they climb near their lane: about 0.55 lanes away,
+    # and usually 2 to 6 of the 8 bats are in it. In 1 swarm of 2,000,
+    # only 1 bat is in it.
+    assert length(lit) == 24 and length(dark) == 24
+    assert mean(lit) > 1.4 and mean(dark) < 1.0, inspect({lit, dark})
+    assert mean(lit) > mean(dark) + 0.8, inspect({lit, dark})
+    assert lit_inside <= 3 and dark_inside >= 6, inspect({lit, dark})
   end
 
   # A swarm of 8 bats, and the lantern over its lane (`light`) or at the
-  # other side of the well. After 2 seconds: the mean number of lanes
-  # between each bat and the lane of the swarm, and the bats in that lane.
-  defp swarm(light) do
-    %{space: space} = scene = scene(%{levels: [level(%{groups: [swarm: 8], bats: 6.0})], first: 100})
+  # other side of the well. After 2 seconds, for each bat: the number of
+  # lanes between it and the lane of the swarm.
+  defp swarm(%{space: space} = scene, light) do
     assert eventually(fn -> length(rows(space, :bats)) == 8 end, 60)
     # The lane of the swarm: the bats start in it and next to it.
     lane = elem(:boids.boid(space, hd(rows(space, :bats)).id), 1).state.lane
@@ -499,8 +511,7 @@ defmodule BoidsExamples.Games.SpinWellTest do
 
     assert Enum.all?(rows(space, :bats), &(:flow in :gen_boid.which_rules(&1.pid)))
     Process.sleep(1600)
-    lanes = for %{pos: pos} <- rows(space, :bats), do: SpinWell.lane_of(pos)
-    %{apart: mean(for l <- lanes, do: SpinWell.apart(l, lane)), inside: Enum.count(lanes, &(&1 == lane))}
+    for %{pos: pos} <- rows(space, :bats), do: SpinWell.apart(SpinWell.lane_of(pos), lane)
   end
 
   # separation: the bats of a swarm keep apart.
