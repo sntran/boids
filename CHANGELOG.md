@@ -86,7 +86,9 @@ loads as before.
   body is in the row of the boid on all the nodes and in a save. With
   `blocked => true`, a body stops the other boids, as a blocked
   obstacle that moves (`boids_boid:blockers/2`): the bodies of a crowd
-  do not overlap. If not, a body does not stop another boid. A world
+  do not overlap. The walls of the grid come first: a body or an
+  obstacle pushes no boid into a blocked cell. If not `blocked`, a body
+  does not stop another boid. A world
   with no body has one test for each step of a boid
   (`boids_boid:bodies/2`), and a boid makes no line of sight after the
   last neighbor that `max_neighbors` keeps.
@@ -337,7 +339,9 @@ loads as before.
 - A process with another behavior as a boid (`boids:join/2`,
   `boids:advance/3`).
 - Steps of all the boids from one state of the world (`boids:step/2`),
-  for tests and for simulations that do not follow the clock.
+  for tests, for games with one clock and for simulations that do not
+  follow the clock. A step of 350 boids takes 2.5 ms on 4 processors,
+  and 7.8 ms on 1 processor.
 - A boid that stops with an error does not start again, so a boid with
   an error at each step cannot stop its world.
 - The obstacles are in an index of cells, as the boids. A boid gets only

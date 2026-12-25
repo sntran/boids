@@ -49,6 +49,31 @@ obstacle.
   boids. On a computer that other programs use, they change from run to
   run by about 10 %.
 
+### The manual clock
+
+With `tick => manual`, the boids make no steps on their own, and
+`boids:step/2` makes one step of all of them (see
+[The time](world.md#the-time)). These numbers are from the same
+computer, for boids with the three rules of a flock and about 16
+neighbors:
+
+| Boids | A step on 1 processor | On 4 processors |
+|---|---|---|
+| 350 | 7.8 ms | 2.5 ms |
+| 2,000 | 63 ms | 20 ms |
+
+- The numbers for 1 processor are from a node with one scheduler
+  (`+S 1:1`), as on a small server. A game with 350 boids and 10 steps
+  in a second then uses about 8 % of that processor for its boids.
+- For 350 boids on 1 processor, the calculation is about 60 % of the
+  step. The rest is the two messages to each process, and their answers.
+- Other messages of the process that calls `boids:step/2` cost nothing:
+  with 20,000 of them, a step takes the same time.
+- A process that ends with an error during a step, or that something
+  kills, gives no answer. The other boids make their step, and that step
+  takes about 6 ms more. A callback that stops its boid (`{stop, Reason,
+  Boid}`) has no such cost.
+
 ## The limits
 
 - The tables of a world are local to a node. A world on several nodes

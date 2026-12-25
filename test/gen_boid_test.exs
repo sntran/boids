@@ -306,6 +306,51 @@ defmodule GenBoidTest do
       end
     end
 
+    test "can end the process with no answer, and the step continues", %{world: world} do
+      defmodule Glass do
+        @behaviour :gen_boid
+        def init(options), do: {:ok, options}
+        def handle_sense(seen, boid), do: {:ok, break(boid, :sense) && seen, boid}
+        def handle_act(boid), do: {:ok, break(boid, :act)}
+        defp break(%{data: part}, part), do: Process.exit(self(), :kill)
+        defp break(boid, _part), do: boid
+      end
+
+      for part <- [:sense, :act] do
+        {:ok, glass} = :gen_boid.start(world, Glass, %{id: :glass, pos: {0, 0}, data: part})
+        {:ok, other} = :boids.add(world, pos: {5, 5}, vel: {1, 0}, rules: [])
+        assert :boids.step(world, 1) == :ok
+        refute Process.alive?(glass)
+        assert row(world, other).pos == {6.0, 5.0}
+        assert eventually(fn -> :boids.whereis(world, :glass) == :undefined end)
+        :ok = :boids.remove(world, other)
+      end
+    end
+
+    test "can take a long time: the step waits for each boid", %{world: world} do
+      defmodule Snail do
+        @behaviour :gen_boid
+        def init(options), do: {:ok, options}
+
+        # Longer than the time after which the step looks for processes
+        # that ended.
+        def handle_sense(seen, boid) do
+          Process.sleep(boid.data)
+          {:ok, seen, boid}
+        end
+      end
+
+      for {id, ms} <- [slow: 60, slower: 90, fast: 0] do
+        {:ok, _} = :gen_boid.start(world, Snail, %{id: id, pos: {0, 0}, vel: {1, 0}, rules: [], data: ms})
+      end
+
+      send(self(), :mine)
+      assert :boids.step(world, 1) == :ok
+      for id <- [:slow, :slower, :fast], do: assert(row(world, id).pos == {1.0, 0.0})
+      # The step takes its answers, and no other message of the caller.
+      assert Process.info(self(), :messages) == {:messages, [:mine]}
+    end
+
     test "can stop the boid at a tick", %{world: world} do
       for stage <- [:sense, :decide, :act] do
         pid = hawk(world, owner: self(), stop_at: 2, stop_in: stage, boid: %{id: stage, tick: 5})

@@ -214,7 +214,9 @@ rules = [{:separation, 1.5, %{radius: 1.0}}, {:cohesion, 1.0}]
 - **A blocked body is hard.** With `blocked => true` in its body, a
   boid is a blocked obstacle that moves: each other boid stops with the
   edge of its body at the edge of this body, and slides along it. Give
-  it to all the boids of a crowd, and no two of them overlap.
+  it to all the boids of a crowd, and no two of them overlap, but for
+  some steps (see the measurements below). Do not use it in a way that
+  is as narrow as one or two boids: the boids jam there.
 - **The heights.** A body starts at its `bottom` and ends at its
   `top`, and the boid looks from the height `eye`: a person with
   `top => 1.8` sees over a low wall, and goes below a bridge. A bird
@@ -259,6 +261,27 @@ the boids before the door, while 80 % of the crowd goes through it:
 - Blocked bodies with no rule `separation` touch (the median 0.60), and
   the crowd jams at the door: 91 of the 200 boids went through it in
   60 s.
+
+A narrow way is the worst place for blocked bodies. 40 boids go in two
+streams through a corridor one cell wide, with the rules `flow`,
+`separation`, `dodge` and `walls`. The radius of a body is 0.15 cell.
+The numbers are for 3,000 steps of 0.1 s. An overlap is a pair of boids
+whose centers are nearer than 90 % of the sum of the two radii:
+
+| The boids | Trips, squares | Trips, hexagons | Overlaps in one step, squares | Overlaps in one step, hexagons |
+|---|---|---|---|---|
+| Points | 3,102 | 2,861 | 3.6 | 4.5 |
+| Bodies | 2,316 | 1,921 | 2.2 | 3.0 |
+| Blocked bodies | 1,122 | 678 | 2.1 | 4.5 |
+
+- In a narrow way, blocked bodies make half of the trips or less, and
+  they do not prevent the overlaps: a boid that a wall keeps in a body
+  stays in it. Use bodies that are not blocked there.
+- A boid that goes out of a body can go farther in that step than its
+  `max_speed` permits. With the radius 0.3, the largest speed was 13.0,
+  with the `max_speed` 12.0.
+- No boid goes into a wall: the walls of the grid come before the
+  bodies.
 
 The cost of a body is in the step of each boid. For one boid with 14
 neighbors, the sight and the rules took 2.1 microseconds with no body

@@ -114,6 +114,10 @@ and a force is in units for each second for each second.
 %% The number of the format of an export.
 -define(FORMAT, 1).
 
+%% The milliseconds with no answer of a boid in a step, after which the
+%% caller looks for processes that ended.
+-define(QUIET, 5).
+
 %% The random positions that populate/3 tries for one boid, to find a
 %% place where the boid can walk.
 -define(SPOTS, 1000).
@@ -941,25 +945,32 @@ step(World, Dt, local) when is_number(Dt), Dt >= 0 ->
 part(World, Request) ->
     request(boids_space:servers(space(World)), Request).
 
-%% The two parts of a step are in specs/Step.tla. A boid that stops
-%% during the step gives an error, which changes nothing for the other
-%% boids. The answers come in each order: the caller takes them as they
-%% come, with no search in its messages.
+%% The two parts of a step are in specs/Step.tla. Each process gets the
+%% request before the caller reads an answer, and the answers come in each
+%% order. The request is a call of gen_server with no monitor: the
+%% monitors of a part cost more than its messages. The reference Part is
+%% new, so the caller does not search its older messages for an answer.
 request(Pids, Request) ->
-    collect(send(Pids, Request)).
+    Part = make_ref(),
+    Self = self(),
+    lists:foreach(fun(Pid) -> Pid ! {'$gen_call', {Self, {Part, Pid}}, Request} end, Pids),
+    collect(Part, length(Pids), Pids, []).
 
-%% Each process gets the request before the caller reads an answer.
-send(Pids, Request) ->
-    lists:foldl(
-        fun(Pid, Acc) -> gen_server:send_request(Pid, Request, Pid, Acc) end,
-        gen_server:reqids_new(),
-        Pids
-    ).
-
-collect(Sent) ->
-    case gen_server:receive_response(Sent, infinity, true) of
-        {_Response, _Pid, Rest} -> collect(Rest);
-        no_request -> ok
+%% Wait for the answers of the Count processes of Pids that are not in
+%% Done. A boid that stops during the step changes nothing for the other
+%% boids: a process that ended gives no answer, and the caller looks for
+%% such processes only when no answer comes for some time. An answer from
+%% before the end of a process is in the messages of the caller when the
+%% process is not alive.
+collect(_Part, 0, _Pids, _Done) ->
+    ok;
+collect(Part, Count, Pids, Done) ->
+    receive
+        {{Part, Pid}, _Answer} -> collect(Part, Count - 1, Pids, [Pid | Done])
+    after ?QUIET ->
+        {Running, Ended} = lists:partition(fun is_process_alive/1, Pids -- Done),
+        lists:foreach(fun(Pid) -> receive {{Part, Pid}, _Answer} -> ok after 0 -> ok end end, Ended),
+        collect(Part, length(Running), Running, [])
     end.
 
 %% --- Save and load ---------------------------------------------------
@@ -1072,6 +1083,14 @@ saved(World, local) ->
     Rows = boids_space:ordered(Space),
     Answers = answers(send([Pid || {_, _, _, server, #{pid := Pid}} <- Rows], save), #{}),
     [{Number, Node, Id, saved(Kind, Pid, Answers)} || {Number, Node, Id, Kind, #{pid := Pid}} <- Rows].
+
+%% Each process gets the request before the caller reads an answer.
+send(Pids, Request) ->
+    lists:foldl(
+        fun(Pid, Acc) -> gen_server:send_request(Pid, Request, Pid, Acc) end,
+        gen_server:reqids_new(),
+        Pids
+    ).
 
 answers(Sent, Answers) ->
     case gen_server:receive_response(Sent, infinity, true) of
