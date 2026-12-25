@@ -514,7 +514,7 @@ true = boids_grid:walkable(Yard, {4.5, 1.5}, boids_body:span(Bird)).
   measurements.
 """.
 
--export([new/1, update/2, options/1, entry/1, to_map/1]).
+-export([new/1, update/2, options/1, options/2, entry/1, to_map/1]).
 -export([add_rule/2, delete_rule/2, which_rules/1]).
 -export([perceive/2, perceive/3, perceive/4, bodies/2, blockers/2]).
 -export([reach/1, named/1, forces/3, force/3, integrate/4, step/4, walkable/2]).
@@ -662,6 +662,26 @@ options(Opts) ->
     maps:map(fun check/2, to_map(Opts)).
 
 -doc """
+As `options/1`, for a boid of a world with `Dim` dimensions, and also
+the values together: the vectors have `Dim` numbers, and `min_speed` is
+not more than `max_speed`. A key that the options do not have is not
+checked. Use it for options that come from a file or from a player,
+before there is a boid:
+
+```erlang
+Rules = [{seek, 1.0, #{target => {8, 5}}}, {separation, 1.5}],
+#{rules := [_, {separation, 1.5, #{}}]} = boids_boid:options(#{max_speed => 4, rules => Rules}, 2),
+%% The target has three numbers, and the world has two dimensions.
+Bad = {seek, 1.0, #{target => {8, 5, 0}}},
+{bad_option, {rules, {seek, 1.0, _}}} =
+    try boids_boid:options(#{rules => [Bad]}, 2) catch error:Reason -> Reason end.
+```
+""".
+-spec options(map() | [{atom(), term()}], 2 | 3) -> map().
+options(Opts, Dim) when Dim =:= 2; Dim =:= 3 ->
+    together(options(Opts), Dim).
+
+-doc """
 The part of a boid that the other boids see: the row of `boids_space`.
 Only a boid with a body has the key `body`.
 """.
@@ -679,17 +699,21 @@ to_map(Opts) when is_list(Opts) ->
     end;
 to_map(Opts) -> error({bad_option, Opts}).
 
-validate(Boid0) ->
-    Checked = #{pos := Pos, vel := Vel, rules := Rules} = maps:map(fun check/2, Boid0),
-    Dim = tuple_size(Pos),
-    %% The vectors of a rule have the size of the position.
+validate(Boid) ->
+    Checked = #{pos := Pos} = options(Boid),
+    together(Checked, tuple_size(Pos)).
+
+%% The options that agree only together. Each vector has the size Dim.
+together(Checked, Dim) ->
+    Rules = maps:get(rules, Checked, []),
     [error({bad_option, {rules, Rule}}) || Rule = {Name, _, Opts} <- Rules, not is_function(Name), not sized(Opts, Dim)],
-    case {Dim =:= tuple_size(Vel), Checked} of
-        {false, _} -> error({bad_option, {vel, Vel}});
-        {true, #{min_speed := Min, max_speed := Max}} when Min > Max -> error({bad_option, {min_speed, Min}});
+    case Checked of
+        #{pos := Pos} when tuple_size(Pos) =/= Dim -> error({bad_option, {pos, Pos}});
+        #{vel := Vel} when tuple_size(Vel) =/= Dim -> error({bad_option, {vel, Vel}});
+        #{min_speed := Min, max_speed := Max} when Min > Max -> error({bad_option, {min_speed, Min}});
         %% A grid has two dimensions.
-        {true, #{grid := Name}} when Dim =:= 3, Name =/= none -> error({bad_option, {grid, Name}});
-        {true, _} -> Checked
+        #{grid := Name} when Dim =:= 3, Name =/= none -> error({bad_option, {grid, Name}});
+        _ -> Checked
     end.
 
 sized(Opts, Dim) ->

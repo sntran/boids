@@ -199,6 +199,12 @@ true = abs(Clarity - 0.5) < 1.0e-9.
   sight. With an opacity, the water has a depth: across 1 cell of water
   with the opacity 0.2, 80 % of the sight stays, and across 4 cells
   41 %.
+- **A blocked terrain with no key `opacity` stops the sight.** Give
+  `opacity => 0.0` to each blocked cell that a boid sees across: water,
+  a hole, a low fence. It is also faster, because the boid then
+  examines no line to its neighbors: for 350 boids on a land with 14 %
+  of its cells blocked, a step took 12.7 ms with walls, and 9.1 ms with
+  water (1 processor).
 - **Glass** (blocked, with an opacity) has a tint. A line at an angle
   is longer in the glass, and keeps less of the sight.
 - **A bush, smoke, a curtain** (open, with an opacity): a boid walks

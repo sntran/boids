@@ -189,7 +189,7 @@ true = boids_field:distance(Ways, Start) > 7.0,
   times the time of 200 x 200 squares.
 """.
 
--export([new/2, new/3, is_field/1]).
+-export([new/2, new/3, options/1, is_field/1]).
 -export([size/1, cell_size/1, origin/1, goals/1]).
 -export([direction/2, distance/2, has_way/2, path/2]).
 -export([straight/2]).
@@ -282,6 +282,19 @@ small costs. A large cost near the goals makes the march go farther
 -spec new(boids_grid:grid(), [cell()], map() | [{atom(), term()}]) -> field().
 new(Grid, Goals0, Opts0) ->
     boids_grid:is_grid(Grid) orelse error(badarg),
+    {Exact, Margin, Limit} = options(Opts0),
+    is_list(Goals0) andalso Goals0 =/= [] orelse error({bad_option, {goals, Goals0}}),
+    [error({bad_option, {goals, Goal}}) || Goal <- Goals0, not open(Grid, Goal)],
+    Goals = lists:usort(Goals0),
+    Reach = min(Exact, (trunc(math:sqrt(?START div length(Goals))) - 1) div 2),
+    case boids_grid:shape(Grid) of
+        square -> new(Grid, Goals, Limit, Margin, Reach);
+        _Hex -> boids_hex_field:new(Grid, Goals, Limit, Margin, Reach)
+    end.
+
+-doc false.
+%% Check the options of new/3.
+options(Opts0) ->
     Opts = boids_boid:to_map(Opts0),
     [error({bad_option, {Key, Value}}) || Key := Value <- Opts, not lists:member(Key, [exact, margin, limit])],
     Exact = maps:get(exact, Opts, 8),
@@ -292,14 +305,7 @@ new(Grid, Goals0, Opts0) ->
     Limit = maps:get(limit, Opts, infinity),
     Limit =:= infinity orelse (boids_vec:is_size(Limit) andalso Limit > 0) orelse
         error({bad_option, {limit, Limit}}),
-    is_list(Goals0) andalso Goals0 =/= [] orelse error({bad_option, {goals, Goals0}}),
-    [error({bad_option, {goals, Goal}}) || Goal <- Goals0, not open(Grid, Goal)],
-    Goals = lists:usort(Goals0),
-    Reach = min(Exact, (trunc(math:sqrt(?START div length(Goals))) - 1) div 2),
-    case boids_grid:shape(Grid) of
-        square -> new(Grid, Goals, Limit, Margin, Reach);
-        _Hex -> boids_hex_field:new(Grid, Goals, Limit, Margin, Reach)
-    end.
+    {Exact, Margin, Limit}.
 
 new(Grid, Goals, Limit, Margin, Reach) ->
     {Corner, {Cols, Rows}, Ix, Field = {_, _, _, _, _, Least, _}} = window(Grid, Goals, Limit, Margin, Reach),

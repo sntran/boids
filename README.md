@@ -39,7 +39,7 @@ the steering rules in 1999.
 | `cruise` | keeps a speed |
 | `leader` | stays behind a leader, and moves out of its way |
 | `dodge` | moves away from a neighbor that will come too near |
-| `flow` | moves in the direction of a field: to a goal around the walls (`boids_field`) |
+| `flow` | moves in the direction of a field: to a goal around the walls (`boids_field`), also to a goal that moves (`boids_trail`) |
 | `walls` | moves away from the walls of its grid |
 | a function of yours | gets the force that the function gives |
 

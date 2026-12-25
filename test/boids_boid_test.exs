@@ -256,6 +256,44 @@ defmodule BoidsBoidTest do
     end
   end
 
+  describe "options/2" do
+    test "checks the options together, with no boid" do
+      # The code of its docs.
+      rules = [{:seek, 1.0, %{target: {8, 5}}}, {:separation, 1.5}]
+
+      assert :boids_boid.options(%{max_speed: 4, rules: rules}, 2) ==
+               %{max_speed: 4, rules: [{:seek, 1.0, %{target: {8, 5}}}, {:separation, 1.5, %{}}]}
+
+      bad = {:seek, 1.0, %{target: {8, 5, 0}}}
+      assert catch_error(:boids_boid.options(%{rules: [bad]}, 2)) == {:bad_option, {:rules, bad}}
+      assert %{rules: [^bad]} = :boids_boid.options(%{rules: [bad]}, 3)
+    end
+
+    test "does not check a key that the options do not have" do
+      assert :boids_boid.options([], 2) == %{}
+      # new/1 has the default max_speed of 10.0, and refuses this one.
+      assert :boids_boid.options(%{min_speed: 12}, 3) == %{min_speed: 12}
+      assert catch_error(:boids_boid.new(%{pos: {0, 0}, min_speed: 12})) == {:bad_option, {:min_speed, 12}}
+    end
+
+    test "refuses what new/1 refuses" do
+      for {opts, dim, reason} <- [
+            {%{pos: {1, 2, 3}}, 2, {:pos, {1, 2, 3}}},
+            {%{vel: {1, 2}}, 3, {:vel, {1, 2}}},
+            {%{min_speed: 5, max_speed: 4}, 2, {:min_speed, 5}},
+            {%{grid: :land}, 3, {:grid, :land}},
+            {%{rules: [{:seek, 1.0}]}, 2, {:rules, {:seek, 1.0, %{}}}},
+            {%{wings: 2}, 2, {:wings, 2}}
+          ] do
+        assert catch_error(:boids_boid.options(opts, dim)) == {:bad_option, reason}
+        pos = if dim == 2, do: {0, 0}, else: {0, 0, 0}
+        boid = Map.put_new(opts, :pos, pos)
+        # The velocity of a boid has the size of its position.
+        if not is_map_key(opts, :pos), do: assert(catch_error(:boids_boid.new(boid)) == {:bad_option, reason})
+      end
+    end
+  end
+
   describe "update/2" do
     test "changes options, and keeps the others" do
       boid = boid(id: :a, max_speed: 5)

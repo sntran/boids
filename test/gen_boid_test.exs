@@ -511,6 +511,59 @@ defmodule GenBoidTest do
       end
     end
 
+    test "a change of only the state keeps the step, with the new state", %{world: world} do
+      defmodule Purse do
+        @behaviour :gen_boid
+        def init(options), do: {:ok, options}
+        def handle_decide(_seen, %{data: :spends} = boid), do: {:ok, %{boid | state: boid.state - 1}}
+        def handle_decide(_seen, boid), do: {:ok, boid}
+        def handle_act(boid), do: {:ok, %{boid | state: boid.state * 2}}
+        def handle_call(:state, _from, boid), do: {:reply, boid.state, boid}
+        def handle_cast({:add, coins}, boid), do: {:noreply, %{boid | state: boid.state + coins}}
+
+        def handle_cast({:add, coins, color}, boid),
+          do: {:noreply, %{boid | state: boid.state + coins, group: color}}
+      end
+
+      purse = fn options ->
+        {:ok, pid} =
+          :gen_boid.start(world, Purse, Map.merge(%{pos: {0, 0}, vel: {1, 0}, rules: [], state: 10}, options))
+
+        assert GenServer.call(pid, {:plan, 1}) == :ok
+        pid
+      end
+
+      # The boid moves, and handle_act/1 gets the new state.
+      pid = purse.(%{id: :saves})
+      :ok = :gen_boid.cast(pid, {:add, 5})
+      assert :gen_boid.call(pid, :state) == 15
+      assert row(world, :saves).pos == {0, 0}
+      assert GenServer.call(pid, :commit) == :ok
+      assert row(world, :saves).pos == {1.0, 0.0}
+      assert :gen_boid.call(pid, :state) == 30
+
+      # The same with update/3.
+      pid = purse.(%{id: :updated})
+      :ok = :boids.update(world, :updated, %{state: 3})
+      assert GenServer.call(pid, :commit) == :ok
+      assert row(world, :updated).pos == {1.0, 0.0}
+      assert :gen_boid.call(pid, :state) == 6
+
+      # The step changed the state too: the change of the message stays.
+      pid = purse.(%{id: :spends, data: :spends})
+      :ok = :gen_boid.cast(pid, {:add, 5})
+      assert GenServer.call(pid, :commit) == :ok
+      assert row(world, :spends).pos == {0, 0}
+      assert :gen_boid.call(pid, :state) == 15
+
+      # Another key changed too.
+      pid = purse.(%{id: :painted})
+      :ok = :gen_boid.cast(pid, {:add, 5, :red})
+      assert GenServer.call(pid, :commit) == :ok
+      assert %{pos: {0, 0}, group: :red} = row(world, :painted)
+      assert :gen_boid.call(pid, :state) == 15
+    end
+
     test "a callback that does not change the boid keeps the step", %{world: world, pid: pid} do
       # Before the second part, the boid is as it was before the step.
       assert :gen_boid.call(pid, :steps) == 0

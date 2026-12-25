@@ -648,6 +648,33 @@ defmodule BoidsReadmeTest do
     end
   end
 
+  # The code of docs/fields.md, "A goal that moves", with a manual clock.
+  test "a goal that moves" do
+    land = :boids_grid.from_rows([".........", "....#....", "....#....", "....#...."], %{})
+    defaults = %{grid: :land, tick: :manual, seed: 1}
+    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {9, 4}}, defaults: defaults})
+    on_exit(fn -> :boids.stop_world(world) end)
+    :ok = :boids.set_grid(world, :land, land)
+    {:ok, :cat} = :boids.add(world, %{id: :cat, pos: {7.5, 3.5}, rules: [{:wander, 1.0}]})
+    rules = [{:flow, 1.0, %{field: {:named, :to_cat}}}, {:pursue, 0.5, %{target: {:boid, :cat}}}]
+    {:ok, dog} = :boids.add(world, %{pos: {1.5, 3.5}, rules: rules})
+    place = fn id -> elem(:boids.lookup(world, id), 1).pos end
+    trail = :boids_trail.new(world, :to_cat, %{grid: :land, limit: 40})
+
+    # At each tick of the game, the dog gets the ways to the cat.
+    {_trail, distances} =
+      Enum.reduce(1..200, {trail, []}, fn _, {trail, distances} ->
+        trail = :boids_trail.lead(trail, [place.(:cat)])
+        {:ok, field} = :boids.field(world, :to_cat)
+        assert :boids_field.goals(field) == [:boids_grid.cell(land, place.(:cat))]
+        :ok = :boids.step(world, 0.05)
+        {trail, [:boids_vec.dist(place.(:cat), place.(dog)) | distances]}
+      end)
+
+    # The dog went around the wall, and came to the cat.
+    assert Enum.min(distances) < 1.0
+  end
+
   # The code of docs/fields.md, "Ways on hexagons".
   test "ways on hexagons" do
     map =

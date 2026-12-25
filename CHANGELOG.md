@@ -319,6 +319,14 @@ loads as before.
   the reason. An export of another format gives `{error, {format,
   Number}}`, and an export with a grid or a field that this version
   cannot read gives `{error, {fact, Key}}`.
+- The ways to a goal that moves (`boids_trail`): a field of the world
+  that follows a player. It is calculated again only when the goal is in
+  another cell, or when the grid of the world changed.
+- `boids_boid:options/2` checks the options of a boid that does not
+  exist, for example from a file: each option alone, and the options
+  together.
+- A message that changes only the key `state` of a boid between the two
+  parts of `boids:step/2` does not stop the movement of the boid.
 - The optional callback `handle_load/2` of `gen_boid`. It runs when a
   boid starts again from a save: it changes the state of a save of an
   older version of the module (the attribute `vsn`), and it makes again
