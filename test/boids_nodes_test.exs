@@ -726,9 +726,19 @@ defmodule BoidsClusterTest do
     end
 
     test "a boid that the other node refuses stays on its node", %{nodes: nodes} do
-      %{world: world, border: border, left: left, right: right, left_node: ln} = world(nodes)
-      # The right node has boids in three dimensions, so it refuses a boid in two dimensions.
-      {:ok, _} = call(right, :boids, :add, [world, still(pos: {border + 100, 80, 0})])
+      %{world: world, border: border, left: left, right: right, left_node: ln, right_node: rn} = world(nodes)
+      # The right node has boids in three dimensions, so it refuses a boid
+      # in two dimensions. In three dimensions, the tiles also have a
+      # height, and their nodes are others: the boid is in the center of a
+      # tile of the right node, so it does not go to the left node.
+      space = call(left, :boids, :space, [world])
+
+      far =
+        Enum.find(for(k <- 0..400, do: {border + 80, 80, k * @tile + 80}), fn pos ->
+          call(left, :boids_space, :home, [space, pos]) == rn
+        end)
+
+      {:ok, _} = call(right, :boids, :add, [world, still(pos: far)])
       {:ok, id} = call(left, :boids, :add, [world, mover(pos: {border - 10, 80})])
 
       assert eventually(fn ->

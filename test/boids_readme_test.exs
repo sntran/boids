@@ -613,19 +613,21 @@ defmodule BoidsReadmeTest do
   # The code of docs/fields.md, "The ways of a world".
   test "the ways of a world" do
     land = :boids_grid.new(%{size: {40, 30}, blocked: for(j <- 0..29, j != 14, j != 15, do: {20, j})})
-    {:ok, world} = :boids.start_world(%{bounds: {{0, 0}, {40, 30}}, defaults: %{grid: :land}})
+
+    # With the manual clock, a slow computer changes nothing.
+    {:ok, world} =
+      :boids.start_world(%{bounds: {{0, 0}, {40, 30}}, defaults: %{grid: :land, tick: :manual}})
+
     on_exit(fn -> :boids.stop_world(world) end)
     :ok = :boids.set_grid(world, :land, land)
     :ok = :boids.set_field(world, :exit, :boids_field.new(land, [{35, 5}], %{margin: [3, 2]}))
     rules = [{:flow, 1.0, %{field: {:named, :exit}}}, {:separation, 1.5, %{radius: 0.7}}]
     {:ok, people} = :boids.populate(world, 30, %{area: {{2, 2}, {15, 28}}, rules: rules})
     place = fn id -> elem(:boids.lookup(world, id), 1).pos end
-    # The people start at the left of the wall (x = 20). Each boid moves on
-    # its own clock from its start, so on a slow computer a person that
-    # starts near the edge of the area (x = 15) can be past it already.
-    assert Enum.all?(people, fn id -> elem(place.(id), 0) < 20 end)
+    # The people start at the left of the wall (x = 20).
+    assert Enum.all?(people, fn id -> elem(place.(id), 0) <= 15 end)
     # The people go around the wall, through the door.
-    assert eventually(fn -> Enum.any?(people, fn id -> elem(place.(id), 0) > 21 end) end, 500)
+    assert in_seconds?(world, 10, fn -> Enum.any?(people, fn id -> elem(place.(id), 0) > 21 end) end)
     assert Enum.all?(people, fn id -> :boids_grid.walkable(land, place.(id)) end)
 
     # The door closes, and another door opens: new walls, and new ways.
@@ -639,12 +641,9 @@ defmodule BoidsReadmeTest do
     assert dy < -0.9
     # A person in the door that closed goes out of it at its next step.
     # Then the people stay in the open cells of the new walls.
-    in_open_cells = fn -> Enum.all?(people, fn id -> :boids_grid.walkable(land2, place.(id)) end) end
-    assert eventually(in_open_cells)
-
-    for _ <- 1..10 do
-      Process.sleep(20)
-      assert in_open_cells.()
+    for _ <- 1..100 do
+      :ok = :boids.step(world, 0.05)
+      assert Enum.all?(people, fn id -> :boids_grid.walkable(land2, place.(id)) end)
     end
   end
 
@@ -683,8 +682,9 @@ defmodule BoidsReadmeTest do
         %{shape: {:hex, :pointy, :odd}}
       )
 
+    # With the manual clock, a slow computer changes nothing.
     {:ok, world} =
-      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{grid: :land}})
+      :boids.start_world(%{bounds: :boids_grid.bounds(map), defaults: %{grid: :land, tick: :manual}})
 
     on_exit(fn -> :boids.stop_world(world) end)
     :ok = :boids.set_grid(world, :land, map)
@@ -699,7 +699,7 @@ defmodule BoidsReadmeTest do
     place = fn id -> elem(:boids.lookup(world, id), 1).pos end
     goal = :boids_grid.center(map, {10, 4})
     # The people go over the bridge to the goal, and never into the river.
-    assert eventually(fn -> Enum.all?(people, &(:boids_vec.dist(place.(&1), goal) < 3.0)) end, 500)
+    assert in_seconds?(world, 10, fn -> Enum.all?(people, &(:boids_vec.dist(place.(&1), goal) < 3.0)) end)
     assert Enum.all?(people, &:boids_grid.walkable(map, place.(&1)))
   end
 
@@ -877,5 +877,14 @@ defmodule BoidsReadmeTest do
     assert {:ok, %{started: [^id]}} = :boids.import(new, %{save | boids: [older]})
     assert %{energy: 10.0, seen: seen} = :gen_boid.call(:boids.whereis(new, id), :state)
     assert seen != table and :ets.info(seen, :size) == 0
+  end
+
+  # Steps of the world with the manual clock, until the condition is true:
+  # true, or false after a number of seconds of the world.
+  defp in_seconds?(world, seconds, condition) do
+    Enum.any?(1..(20 * seconds), fn _ ->
+      :ok = :boids.step(world, 0.05)
+      condition.()
+    end)
   end
 end

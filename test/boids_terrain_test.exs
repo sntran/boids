@@ -632,10 +632,11 @@ defmodule BoidsTerrainTest do
 
   # --- The sight -------------------------------------------------------
 
-  # The corners of a cell, in the order of their angles.
-  defp polygon(grid, cell) do
+  # The corners of a cell, in the order of their angles. With a scale,
+  # the cell is larger or smaller around its center.
+  defp polygon(grid, cell, scale \\ 1.0) do
     {cx, cy} = :boids_grid.center(grid, cell)
-    size = :boids_grid.cell_size(grid)
+    size = scale * :boids_grid.cell_size(grid)
 
     case :boids_grid.shape(grid) do
       :square ->
@@ -679,26 +680,42 @@ defmodule BoidsTerrainTest do
   defp off_edge(u), do: 0.0013 + u * 0.9971
 
   # The clarity of a line from the lengths of the line in each cell:
-  # {Clarity, the length in walls or outside the grid}.
+  # {The least clarity, the largest clarity, the length in walls or
+  # outside the grid}. A line that goes along the edge between two cells
+  # is in one of the two. Thus the least clarity is that of cells a
+  # little larger, and the largest that of cells a little smaller.
   defp reference(grid, from, to) do
     {cols, rows} = :boids_grid.size(grid)
     size = :boids_grid.cell_size(grid)
 
-    lengths =
+    lengths = fn scale ->
       for j <- 0..(rows - 1),
           i <- 0..(cols - 1),
-          length = inside_length(polygon(grid, {i, j}), from, to),
+          length = inside_length(polygon(grid, {i, j}, scale), from, to),
           length > 0 do
         {:boids_grid.terrain(grid, {i, j}).opacity, length}
       end
+    end
 
-    outside = :boids_vec.dist(from, to) - Enum.sum(for {_, length} <- lengths, do: length)
-    walls = Enum.sum(for {1.0, length} <- lengths, do: length)
-
-    clarity =
+    clarity = fn lengths ->
       Enum.product(for {opacity, length} <- lengths, opacity < 1.0, do: :math.pow(1 - opacity, length / size))
+    end
 
-    {clarity, max(outside, walls)}
+    exact = lengths.(1.0)
+    outside = :boids_vec.dist(from, to) - Enum.sum(for {_, length} <- exact, do: length)
+    walls = Enum.sum(for {1.0, length} <- exact, do: length)
+    {clarity.(lengths.(1 + 1.0e-7)), clarity.(lengths.(1 - 1.0e-7)), max(outside, walls)}
+  end
+
+  # Tell if a line touches a cell with a property, also when it goes
+  # only through a corner of the cell: its length in the cell is then 0.
+  # The cells around the grid are the cells outside it.
+  defp touches?(grid, from, to, property) do
+    {cols, rows} = :boids_grid.size(grid)
+
+    Enum.any?(for(j <- -1..rows, i <- -1..cols, do: {i, j}), fn cell ->
+      property.(cell) and inside_length(polygon(grid, cell, 1 + 1.0e-6), from, to) > 0
+    end)
   end
 
   describe "clarity/3" do
@@ -857,7 +874,7 @@ defmodule BoidsTerrainTest do
         {from, to} = {:boids_grid.center(open, {20, 40}), :boids_grid.center(open, {70, 44})}
         cell = :boids_grid.cell(open, :boids_vec.lerp(from, to, 0.8))
         glass = :boids_grid.set_terrain(open, [cell], @glass)
-        {expected, _} = reference(glass, from, to)
+        {expected, _, _} = reference(glass, from, to)
         assert expected < 0.9
         assert :boids_grid.clarity(open, from, to) == 1.0
         assert_in_delta :boids_grid.clarity(glass, from, to), expected, 1.0e-6
@@ -943,17 +960,19 @@ defmodule BoidsTerrainTest do
         points = for {u, v} <- ends, do: {x0 + off_edge(u) * (x1 - x0), y0 + off_edge(v) * (y1 - y0)}
 
         for [from, to] <- Enum.chunk_every(points, 2) do
-          {clarity, stopped} = reference(grid, from, to)
-          opaque? = fn pos -> :boids_grid.terrain(grid, :boids_grid.cell(grid, pos)).opacity == 1.0 end
+          {least, most, stopped} = reference(grid, from, to)
+          wall? = fn cell -> :boids_grid.terrain(grid, cell).opacity == 1.0 end
+          opaque? = fn pos -> wall?.(:boids_grid.cell(grid, pos)) end
+          clarity = :boids_grid.clarity(grid, from, to)
 
           cond do
             # An end in a wall or outside the grid (a point on the last
             # edge of the grid is outside).
-            opaque?.(from) or opaque?.(to) -> assert :boids_grid.clarity(grid, from, to) == 0.0
-            stopped > 1.0e-6 * side -> assert :boids_grid.clarity(grid, from, to) == 0.0
-            # A line that only touches a wall: the two results are good.
-            stopped > 1.0e-9 * side -> :ok
-            true -> assert_in_delta :boids_grid.clarity(grid, from, to), clarity, 1.0e-6
+            opaque?.(from) or opaque?.(to) -> assert clarity == 0.0
+            stopped > 1.0e-6 * side -> assert clarity == 0.0
+            # A line that only touches a wall: it stops there, or it goes on.
+            clarity == 0.0 -> assert touches?(grid, from, to, wall?)
+            true -> assert clarity > least - 1.0e-6 and clarity < most + 1.0e-6
           end
         end
       end
@@ -984,8 +1003,9 @@ defmodule BoidsTerrainTest do
             # on the last edge of the grid is outside).
             not :boids_grid.walkable(grid, to) -> assert :boids_grid.hit(grid, from, to) != :none
             blocked > 1.0e-6 -> assert :boids_grid.hit(grid, from, to) != :none
-            blocked > 1.0e-9 -> :ok
-            true -> assert :boids_grid.hit(grid, from, to) == :none
+            # A line that only touches a blocked cell: it stops there, or it goes on.
+            :boids_grid.hit(grid, from, to) == :none -> :ok
+            true -> assert touches?(grid, from, to, &:boids_grid.blocked(grid, &1))
           end
         end
       end
