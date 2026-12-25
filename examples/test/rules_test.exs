@@ -77,8 +77,16 @@ defmodule BoidsExamples.RulesTest do
   # MARK}, with the position of the target that moves (or nil). The
   # result has the row with what the page draws (`data`), and the grid
   # and the field of the demo.
-  defp play(demo, definition \\ page()) do
-    scene = start(definition)
+  defp play(demo, definition \\ page()), do: sample(start(definition), demo)
+
+  # Three plays of a demo at one time: the words start with random
+  # directions, and one play can be an unusual one.
+  defp plays(demo) do
+    scenes = for _ <- 1..3, do: start(page())
+    Task.await_many(for(scene <- scenes, do: Task.async(fn -> sample(scene, demo) end)), 30_000)
+  end
+
+  defp sample(scene, demo) do
     row = row(scene, demo)
     :ok = Words.input(scene, %{"demo" => row.group})
     start = System.monotonic_time(:millisecond)
@@ -203,9 +211,8 @@ defmodule BoidsExamples.RulesTest do
     end
 
     test "cohesion: the words come together to their center" do
-      {_scene, _row, samples} = play(:cohesion)
-      before = spread(at(samples, 0.05))
-      later = spread(at(samples, 3.0))
+      plays = plays(:cohesion)
+      [before, later] = for time <- [0.05, 3.0], do: mean(for {_, _, samples} <- plays, do: spread(at(samples, time)))
       assert later < 0.4 * before, "the distance to the center: #{before} then #{later}"
     end
 
@@ -690,7 +697,9 @@ defmodule BoidsExamples.RulesTest do
       assert within(500, fn -> match?([%{pos: {^x, ^y}}], :boids.obstacles(scene.space)) end)
       :ok = aim(scene, row, {x + 20, y})
       assert within(500, fn -> match?([%{pos: {px, ^y}}] when px == x + 20, :boids.obstacles(scene.space)) end)
-      assert match?({:ok, %{pos: {px, _}}} when abs(px - x - 20) < 1, :boids.lookup(scene.space, :mark))
+      # The target is a boid that flies to the point.
+      near = fn -> match?({:ok, %{pos: {px, _}}} when abs(px - x - 20) < 1, :boids.lookup(scene.space, :mark)) end
+      assert within(500, near)
 
       # A point out of the stage of the row goes to its side.
       {_x0, _y0, sx1, _y1} = row.stage

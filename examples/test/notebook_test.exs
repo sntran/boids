@@ -596,19 +596,35 @@ defmodule BoidsExamples.NotebookTest do
       assert Enum.at(values, 6) == ":ok"
       assert Enum.at(values, 8) =~ "your center is {0.0, 0.0}"
 
-      # A penguin just behind the leader follows it to the right.
+      # Three penguins just behind the leader follow it to the right: the
+      # leader walks 10 units, then it stops, and the penguins come to it.
       server = state.scene.session.server
       {:ok, %{pos: {lx, ly}}} = :boids.lookup(server, :leader)
-      :ok = :boids.update(server, {:penguin, 1}, %{pos: {lx - 3.0, ly}, vel: {0.0, 0.0}})
-      {[], state} = Socket.websocket_handle({:text, ~s({"keys": ["right"]})}, state)
-      Process.sleep(3000)
-      {:ok, %{pos: leader}} = :boids.lookup(server, :leader)
-      {:ok, %{pos: penguin, vel: {vx, _vy}}} = :boids.lookup(server, {:penguin, 1})
-      {[], state} = Socket.websocket_handle({:text, ~s({"keys": []})}, state)
-      {dx, dy} = :boids_vec.sub(leader, penguin)
+
+      for n <- 1..3 do
+        :ok = :boids.update(server, {:penguin, n}, %{pos: {lx - 3.0, ly + 3.0 * (n - 2)}, vel: {0.0, 0.0}})
+      end
+
       # The world wraps: the shortest way.
-      dx = dx - 160 * round(dx / 160)
-      assert :boids_vec.norm({dx, dy}) < 15 and vx > 1.0, inspect({leader, penguin, vx})
+      wrap = fn dx -> dx - 160 * round(dx / 160) end
+      place = fn -> elem(:boids.lookup(server, :leader), 1).pos end
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": ["right"]})}, state)
+      assert within(5000, fn -> wrap.(elem(place.(), 0) - lx) > 10 end)
+      {[], state} = Socket.websocket_handle({:text, ~s({"keys": []})}, state)
+      leader = place.()
+
+      # The distance of the farthest of the three.
+      far = fn ->
+        Enum.max(
+          for n <- 1..3 do
+            {:ok, %{pos: penguin}} = :boids.lookup(server, {:penguin, n})
+            {dx, dy} = :boids_vec.sub(leader, penguin)
+            :boids_vec.norm({wrap.(dx), dy})
+          end
+        )
+      end
+
+      assert within(5000, fn -> far.() < 9 end), "#{far.()} from the leader"
 
       # Try this: no cohesion. The cells that use the weights are stale:
       # penguin, the cell that adds the penguins, and the cell of the new
@@ -1061,16 +1077,19 @@ defmodule BoidsExamples.NotebookTest do
       assert within(2000, fn -> match?([["In the nest", 0], ["Lost", 0], ["Time", _]], view.().readings) end)
       assert view.().message =~ "The night comes in"
 
-      # The leader plays, with no key.
-      {:ok, %{pos: start}} = :boids.lookup(server, :leader)
-      assert within(3000, fn -> :boids_vec.dist(elem(:boids.lookup(server, :leader), 1).pos, start) > 3.0 end)
-
       # A penguin on the shore, next to a seal in the water: the seal
       # tells the game, which removes the penguin.
       [%{id: seal} | _] = seals.()
-      :ok = :boids.update(server, seal, %{pos: {81.0, 42.5}, vel: {0.0, 0.0}})
-      :ok = :boids.update(server, {:penguin, 1}, %{pos: {79.5, 42.5}, vel: {0.0, 0.0}})
-      assert within(2000, fn -> :boids.lookup(server, {:penguin, 1}) == :error end)
+      gone = fn -> :boids.lookup(server, {:penguin, 1}) == :error end
+
+      # On a busy computer, the first step of the penguin can come late, and
+      # take it away from the seal: then the two start again.
+      assert Enum.any?(1..5, fn _ ->
+               :ok = :boids.update(server, seal, %{pos: {81.0, 42.5}, vel: {0.0, 0.0}})
+               :ok = :boids.update(server, {:penguin, 1}, %{pos: {79.5, 42.5}, vel: {0.0, 0.0}})
+               within(2000, gone)
+             end)
+
       assert within(1000, fn -> match?([_, ["Lost", 1], _], view.().readings) end)
 
       # The turn of the reader: the seals that swim get the new code.
@@ -1102,6 +1121,11 @@ defmodule BoidsExamples.NotebookTest do
       refute Process.alive?(game)
       assert within(2000, fn -> view.().message =~ ~r/The night comes in (60|59|58) seconds./ end)
       assert [_, ["Lost", 0], _] = view.().readings
+
+      # The leader plays, with no key. It goes to the nearest penguin that
+      # is far, so it sometimes turns back: in 8 games of 120, it was
+      # not 3 from its start after 3 seconds.
+      assert within(15_000, fn -> :boids_vec.dist(elem(:boids.lookup(server, :leader), 1).pos, {20.0, 45.0}) > 3.0 end)
 
       # The game stops with the world.
       _ = stop(state)

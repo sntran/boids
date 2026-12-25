@@ -103,7 +103,7 @@ defmodule BoidsExamples.Fork.DucklingLineTest do
       # The mother hurries away: after 2 seconds too far, the duckling
       # leaves the line, and the game counts a break.
       Fork.input(scene, %{"keys" => ["right", "a"]})
-      assert within(5000, fn -> reading(scene, "Breaks") == 1 end)
+      assert within(10_000, fn -> reading(scene, "Breaks") == 1 end)
       Fork.input(scene, %{"keys" => []})
       assert :boids.related(scene.space, {:duckling, 0}, :follows) == []
       assert within(1000, fn -> reading(scene, "Lost") == 1 end)

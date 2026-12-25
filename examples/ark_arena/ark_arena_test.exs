@@ -319,30 +319,36 @@ defmodule BoidsExamples.Games.ArkArenaTest do
     id = runner(scene, {120.0, 45.5})
     without(scene, id, names)
 
-    Enum.reduce_while(1..150, {nil, 1.0e9, nil}, fn step, {_, sight, _} ->
-      advance(scene, 0.1)
-      %{pos: pos} = row(scene, id)
-      sight = min(sight, :boids_vec.dist(pos, row(scene, :sight).pos))
-      {dx, dy} = :boids_vec.sub(pos, {60.0, 45.0})
+    result =
+      Enum.reduce_while(1..150, {nil, 1.0e9, nil}, fn step, {_, sight, _} ->
+        advance(scene, 0.1)
+        %{pos: pos} = row(scene, id)
+        sight = min(sight, :boids_vec.dist(pos, row(scene, :sight).pos))
+        {dx, dy} = :boids_vec.sub(pos, {60.0, 45.0})
 
-      if :math.sqrt(dx * dx + dy * dy) < 6,
-        do: {:halt, {abs(:math.atan2(dy, dx)), sight, step}},
-        else: {:cont, {nil, sight, nil}}
-    end)
+        if :math.sqrt(dx * dx + dy * dy) < 6,
+          do: {:halt, {abs(:math.atan2(dy, dx)), sight, step}},
+          else: {:cont, {nil, sight, nil}}
+      end)
+
+    # The site has a limit of the scenes at one time.
+    :ok = Scene.stop(scene)
+    result
   end
 
   test "evade: a runner keeps out of the aim of the rover, and comes from a flank" do
     {angle, sight, late} = flank([])
-    # With no evade, the wander of a runner changes its way a little: 4 runs.
-    controls = for _ <- 1..4, do: flank([:evade])
-    soon = Enum.max(for {_angle, _near, steps} <- controls, do: steps)
+    # With no evade, the wander of a runner changes its way a little: 1
+    # runner of 4 passes the sight at 4.5 units or more. So 8 runs.
+    controls = for _ <- 1..8, do: flank([:evade])
+    soon = Enum.sum(for {_angle, _near, steps} <- controls, do: steps) / 8
     through = Enum.min(for {_angle, near, _steps} <- controls, do: near)
     degrees = fn angle -> if angle, do: angle * 180 / :math.pi() end
 
     # With evade, the runner comes to the rover from a side or from
-    # behind, at 60 degrees or more from the aim (about 75 to 105), or not
-    # in 15 seconds. With no evade, it comes at once: 60 units at 14 units
-    # in a second, in 5 seconds or less.
+    # behind, at 60 degrees or more from the aim (73 to 110 in 800 runs),
+    # or not in 15 seconds. With no evade, it comes at once: 60 units at
+    # 14 units in a second, in 5 seconds or less.
     assert angle == nil or degrees.(angle) > 60, "#{degrees.(angle)} degrees with evade"
     assert soon <= 50 and (late == nil or late > soon + 5), "#{late} steps with evade, #{soon} with no evade"
     # With evade, the runner keeps out of the radius of the rule (12 units)
@@ -390,13 +396,21 @@ defmodule BoidsExamples.Games.ArkArenaTest do
     for id <- ids, do: without(scene, id, names)
     advance(scene, 4.0)
     rows = for id <- ids, do: row(scene, id)
+    :ok = Scene.stop(scene)
     {mx, my} = center(for %{vel: vel} <- rows, do: :boids_vec.scale(vel, 1 / max(:boids_vec.norm(vel), 1.0e-6)))
     {:math.sqrt(mx * mx + my * my), spread(for %{pos: pos} <- rows, do: pos)}
   end
 
   test "cohesion and alignment: the goats of a herd keep together and go one way" do
-    {order, spread} = herd([])
-    {free, scattered} = herd([:alignment, :cohesion])
+    # The means of three herds: in 1 herd of 800, a goat still turned after
+    # 4 seconds, and the order was 0.73.
+    means = fn names ->
+      {orders, spreads} = Enum.unzip(for _ <- 1..3, do: herd(names))
+      {Enum.sum(orders) / 3, Enum.sum(spreads) / 3}
+    end
+
+    {order, spread} = means.([])
+    {free, scattered} = means.([:alignment, :cohesion])
     assert order > 0.8 and free < order - 0.2, "order #{order} with alignment, #{free} with none"
     assert spread < 6 and scattered > 1.5 * spread, "spread #{spread} with cohesion, #{scattered} with none"
   end

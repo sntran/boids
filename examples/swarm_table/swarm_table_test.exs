@@ -460,8 +460,10 @@ defmodule BoidsExamples.Games.SwarmTableTest do
     Process.sleep(1500)
     nests = Table.build().nests
 
+    # 4 seconds: in a shorter time, a wasp that turns back can have a
+    # short path.
     paths =
-      for _ <- 1..20, reduce: %{} do
+      for _ <- 1..40, reduce: %{} do
         acc ->
           Process.sleep(100)
 
@@ -471,13 +473,13 @@ defmodule BoidsExamples.Games.SwarmTableTest do
       end
 
     speeds =
-      for {_id, points} <- paths, length(points) == 20 do
+      for {_id, points} <- paths, length(points) == 40 do
         positions = Enum.map(points, &elem(&1, 0))
 
         Enum.zip(positions, tl(positions))
         |> Enum.map(fn {a, b} -> :boids_vec.dist(a, b) end)
         |> Enum.sum()
-        |> Kernel./(1.9)
+        |> Kernel./(3.9)
       end
 
     far = for {_id, points} <- paths, {pos, nest} <- points, do: :boids_vec.dist(pos, nest)
