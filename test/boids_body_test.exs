@@ -379,6 +379,33 @@ defmodule BoidsBodyTest do
       assert :boids_grid.walkable(wall, moved.pos)
     end
 
+    test "a blocked obstacle does not push a boid into a blocked cell, or across a wall" do
+      wall = :boids_grid.new(size: {20, 20}, blocked: for(j <- 0..19, do: {10, j}))
+      grids = %{grids: %{land: wall}}
+      # The nearest place out of the first rock is in the wall. For the
+      # second rock, it is in the open cell after the wall.
+      for radius <- [2.0, 4.0], vel <- [{0, 0}, {0, 1}, {5, 1}] do
+        moved = step(boid(pos: {9.5, 5.5}, vel: vel, grid: :land), [rock({8.0, 5.5}, radius)], 1.0, grids)
+        assert :boids_grid.walkable(wall, moved.pos)
+        assert elem(moved.pos, 0) < 10.0
+      end
+
+      # With the wall farther away, the boid goes out of the rock.
+      out = step(boid(pos: {9.0, 5.5}, grid: :land), [rock({8.0, 5.5}, 1.5)], 1.0, grids)
+      assert_in_delta elem(out.pos, 0), 9.5, 1.0e-5
+      assert :boids_vec.dist(out.pos, {8.0, 5.5}) > 1.5
+    end
+
+    test "a contact with a rock beside a wall is not in the wall" do
+      wall = :boids_grid.new(size: {20, 20}, blocked: for(j <- 0..19, do: {10, j}))
+      # The boid slides along the rock to the wall. Its place at the edge
+      # of the rock, a very short distance out of it, is in the wall.
+      slider = boid(pos: {9.5, 2.0}, vel: {0, 10}, max_speed: 20, grid: :land)
+      moved = step(slider, [rock({6.0, 8.0}, 5.0)], 1.0, %{grids: %{land: wall}})
+      assert :boids_grid.walkable(wall, moved.pos)
+      assert :boids_vec.dist(moved.pos, {6.0, 8.0}) >= 5.0
+    end
+
     test "in a grid with no open cell, only the obstacles limit a boid" do
       full = :boids_grid.new(size: {2, 2}, blocked: [{0, 0}, {1, 0}, {0, 1}, {1, 1}])
       grids = %{grids: %{land: full}}
@@ -407,6 +434,28 @@ defmodule BoidsBodyTest do
         if outside?.(pos) do
           moved = step(boid(pos: pos, vel: vel, max_speed: 50.0), obstacles, dt)
           assert outside?.(moved.pos)
+        end
+      end
+    end
+
+    property "a boid in an open cell is in an open cell after a step, also in a blocked obstacle" do
+      check all(
+              shape <- member_of([:square, {:hex, :pointy, :odd}, {:hex, :flat, :even}]),
+              blocked <- list_of(tuple({integer(0..7), integer(0..7)}), max_length: 25),
+              pos <- tuple({float(min: 0.0, max: 7.0), float(min: 0.0, max: 7.0)}),
+              vel <- vec(2, 10.0),
+              circles <- list_of(tuple({vec(2, 8.0), float(min: 0.1, max: 4.0)}), max_length: 4)
+            ) do
+        grid = :boids_grid.new(size: {8, 8}, shape: shape, blocked: Enum.uniq(blocked))
+        obstacles = for {{c, r}, n} <- Enum.with_index(circles), do: obstacle(n, c, r, %{blocked: true})
+
+        if :boids_grid.walkable(grid, pos) do
+          moved =
+            step(boid(pos: pos, vel: vel, max_speed: 50.0, grid: :land), obstacles, 0.5, %{
+              grids: %{land: grid}
+            })
+
+          assert :boids_grid.walkable(grid, moved.pos)
         end
       end
     end

@@ -86,7 +86,9 @@ loads as before.
   body is in the row of the boid on all the nodes and in a save. With
   `blocked => true`, a body stops the other boids, as a blocked
   obstacle that moves (`boids_boid:blockers/2`): the bodies of a crowd
-  do not overlap. If not, a body does not stop another boid. A world
+  do not overlap. The walls of the grid come first: a body or an
+  obstacle pushes no boid into a blocked cell. If not `blocked`, a body
+  does not stop another boid. A world
   with no body has one test for each step of a boid
   (`boids_boid:bodies/2`), and a boid makes no line of sight after the
   last neighbor that `max_neighbors` keeps.
