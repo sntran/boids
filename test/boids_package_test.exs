@@ -37,4 +37,18 @@ defmodule BoidsPackageTest do
     pages = for "docs/" <> _ = page <- Mix.Project.config()[:docs][:extras], do: page
     assert links == pages
   end
+
+  test "the CHANGELOG starts with the version of the package" do
+    [_, first] = Regex.run(~r/^## (\S+)/m, File.read!("CHANGELOG.md"))
+    assert first == Mix.Project.config()[:version]
+  end
+
+  test "the lines of Install in the README are for the version of the package" do
+    [_, part] = String.split(File.read!("README.md"), "\n## Install\n")
+    [install | _] = String.split(part, "\n## ")
+    requirements = for [_, requirement] <- Regex.scan(~r/\{:?boids, "([^"]+)"\}/, install), do: requirement
+
+    version = Version.parse!(Mix.Project.config()[:version])
+    assert requirements == List.duplicate("~> #{version.major}.#{version.minor}", 2)
+  end
 end

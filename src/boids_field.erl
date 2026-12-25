@@ -183,7 +183,7 @@ true = boids_field:distance(Ways, Start) > 7.0,
   5 %" is for each way 5 % of its length and 1 width more. On 1,600
   maps, each cost was in that bound, and 3 of 15,017 ways of `path/2`
   were not, by 1.23 widths at most (`docs/fields.md`).
-- **The time:** a field on the map of 61 x 59 hexagons of issue 19 takes
+- **The time:** a field on a map of 61 x 59 hexagons with rivers takes
   about 3 milliseconds, against 46 milliseconds on squares of 0.25 of
   the width of a hexagon. A field of 200 x 200 hexagons takes about 1.3
   times the time of 200 x 200 squares.

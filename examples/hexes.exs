@@ -2,10 +2,10 @@
 #
 #     mix run examples/hexes.exs [MODE] [SEED] [BOIDS] [SECONDS]
 #
-# The map is that of issue 19: pointy hexagons of the width 1 with the
-# odd rows in offset (odd-r), 61 hexagons wide and 59 rows high. The water
-# is 491 hexagons: a river of 5 rows across the map with three bridges of
-# 1 to 3 hexagons, a river of 3 columns in the upper part and a river of 2
+# The map has pointy hexagons of the width 1 with the odd rows in offset
+# (odd-r), 61 hexagons wide and 59 rows high. The water is 491 hexagons:
+# a river of 5 rows across the map with three bridges of 1 to 3
+# hexagons, a river of 3 columns in the upper part and a river of 2
 # columns in the lower part (each with a bridge of 2 rows), and a lake.
 #
 # Each boid goes to one of 12 goals on all the parts of the land, and to

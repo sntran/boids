@@ -315,7 +315,7 @@ ok = boids:remove_obstacle(World, door).
   and not a grid.
 - **The cost.** A boid gets only the obstacles near it (see "The
   world" in [A world of boids](world.md)). With no obstacle with a
-  terrain near a boid, its step costs the same as before. An obstacle
+  terrain near a boid, its step has no more work. An obstacle
   with an opacity near a boid costs one line for each neighbor that is
   farther than the edge of the obstacle: about 0.15 µs for each line
   and each obstacle. One rock or one cloud of smoke near a boid with 14
@@ -504,7 +504,7 @@ true = abs(Down - math:pow(0.7, 2.5)) < 1.0e-9.
   of the obstacles have no effect there.
 - **The cost.** A grid in which no terrain has heights keeps nothing
   more, and a step in which nothing that dims has heights makes one
-  line for each neighbor, as before. With heights, a boid makes a
+  line for each neighbor. With heights, a boid makes a
   second line for each neighbor that a thing dims. For one boid with 14
   neighbors that each have a radius and the opacity 0.3, the sight and
   the rules took 9.0 µs, and 10.1 µs when each boid also has a top and
