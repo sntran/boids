@@ -59,6 +59,11 @@ defmodule BoidsExamples.Fork.LivingLandTest do
 
   defp group(scene, group), do: for(%{group: ^group} = row <- :boids.snapshot(scene.space), do: row)
 
+  # The boid whose nearest other boid of the list is the farthest.
+  defp farthest(rows, others) do
+    Enum.max_by(rows, fn %{pos: pos} -> Enum.min(for other <- others, do: :boids_vec.dist(pos, other.pos)) end)
+  end
+
   # Keep only the boids of these ids.
   defp keep(scene, ids) do
     for %{id: id} <- :boids.snapshot(scene.space), id not in ids, do: :boids.remove(scene.space, id)
@@ -156,8 +161,13 @@ defmodule BoidsExamples.Fork.LivingLandTest do
 
     test "in #{language}, a hunter eats a grazer, a grazer has a young with changed genes, and a grazer with no energy dies" do
       scene = started(@language, no_growth(@language))
-      [a, b | _] = group(scene, :grazers)
-      [hunter | _] = group(scene, :hunters)
+      # The animals start at random places. The two grazers are far from
+      # the hunters: a hunter beside one of them eats it before the first
+      # count of the test. They are also far from each other: the hunter
+      # does not see the grazer b when it eats the grazer a.
+      [hunter | _] = hunters = group(scene, :hunters)
+      a = farthest(group(scene, :grazers), hunters)
+      b = farthest(group(scene, :grazers), [a | hunters])
       keep(scene, [a.id, b.id, hunter.id])
       [eaten, starved] = for name <- ["eaten", "starved"], do: tally(scene, name)
 
@@ -175,14 +185,17 @@ defmodule BoidsExamples.Fork.LivingLandTest do
              end)
 
       assert within(2000, fn -> tally(scene, "eaten") == eaten + 1 end)
-      :boids.remove(scene.space, hunter.id)
+      # After its meal, the hunter can have a young too.
+      for %{id: id} <- group(scene, :hunters), do: :boids.remove(scene.space, id)
 
-      # The grazer b with much energy has a young, and gives it half of its energy.
+      # The grazer b with much energy has a young, and gives it half of its
+      # energy. The game adds the young, then changes the parent.
       energy(scene, b.id, 95.0)
-      assert within(1000, fn -> length(group(scene, :grazers)) == 2 end)
+      parent = fn -> elem(:boids.lookup(scene.space, b.id), 1).data end
+      assert within(1000, fn -> length(group(scene, :grazers)) == 2 and parent.().energy < 50 end)
       [young] = for %{data: %{gen: 1}} = row <- group(scene, :grazers), do: row
-      {:ok, %{data: parent}} = :boids.lookup(scene.space, b.id)
-      assert parent.energy < 50 and young.data.energy < 50
+      parent = parent.()
+      assert young.data.energy < 50
       assert young.data.genes != parent.genes
       assert young.data.genes.speed >= 3.0 and young.data.genes.speed <= 16.0
       assert abs(young.data.genes.speed - parent.genes.speed) <= 0.08 * 13 + 0.001

@@ -253,38 +253,44 @@ defmodule BoidsExamples.Games.SkyGalleryTest do
 
   # dodge: a sight that waits in the way of a flock does not hit it.
   test "a drone dodges the sight that waits in its way (dodge)" do
-    # Two flocks at one time: one with dodge, one with the weight 0 for it.
+    # Six flocks at one time: three with dodge, three with the weight 0 for
+    # it. The leader of a flock wanders, and its drones go with it, so one
+    # flock can pass beside the sight with no dodge.
     runs =
-      for alert <- [1.0, 0.0] do
+      for alert <- [1.0, 0.0], _ <- 1..3 do
         %{space: space} = scene = scene(%{rounds: [test_round(%{alert: alert})]})
         :ok = Scene.input(scene, %{"aim" => [80, 45]})
 
         {leader, drones} =
           Director.flock(scene.director, %{pos: {30.0, 45.0}, stations: [{150.0, 45.0}, {150.0, 80.0}]})
 
-        {space, [leader | drones]}
+        {alert, space, [leader | drones]}
       end
 
     # The nearest that each boid of a flock comes to the sight, while the
-    # flocks fly past it. The two worlds have the same ids.
+    # flocks fly past it. The worlds have the same ids.
     nearest =
       Enum.reduce(1..110, %{}, fn _, acc ->
         Process.sleep(100)
 
-        for {space, ids} <- runs, %{id: id, pos: pos} <- found(space, ids), reduce: acc do
+        for {_alert, space, ids} <- runs, %{id: id, pos: pos} <- found(space, ids), reduce: acc do
           acc ->
             far = :boids_vec.dist(pos, {80.0, 45.0})
             Map.update(acc, {space.owner, id}, far, &min(&1, far))
         end
       end)
 
-    [dodging, still] = for {space, ids} <- runs, do: Enum.map(ids, &Map.fetch!(nearest, {space.owner, &1}))
+    [dodging, still] =
+      for weight <- [1.0, 0.0] do
+        for {^weight, space, ids} <- runs, id <- ids, do: Map.fetch!(nearest, {space.owner, id})
+      end
 
-    # With dodge, 4 or 5 of the 5 pass out of the reach of a shot at a
-    # drone (3), at about 6 on average (5.2 to 7.8 in 8 runs). With no
-    # dodge, at about 2 on average (1.2 to 3.5), and the nearest at 0.1 to
-    # 1.7.
-    assert Enum.count(dodging, &(&1 > SkyGallery.reach(:drones))) >= 4
+    # In 21 flocks of each kind: with dodge, 4 or 5 of the 5 boids of a
+    # flock pass out of the reach of a shot at a drone (3), at about 6 on
+    # average (5.1 to 7.5 for a flock). With no dodge, at about 2 on
+    # average (1.1 to 4.1). The nearest boid of a flock then passes at 2 or
+    # more in only 1 flock of 30 (6 of 173).
+    assert Enum.count(dodging, &(&1 > SkyGallery.reach(:drones))) >= 12
     assert mean(dodging) > 4.5
     assert Enum.min(still) < 2.0
     assert mean(dodging) > mean(still) + 1.5
