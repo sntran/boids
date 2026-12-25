@@ -329,7 +329,9 @@ loads as before.
 - A process with another behavior as a boid (`boids:join/2`,
   `boids:advance/3`).
 - Steps of all the boids from one state of the world (`boids:step/2`),
-  for tests and for simulations that do not follow the clock.
+  for tests, for games with one clock and for simulations that do not
+  follow the clock. A step of 350 boids takes 2.5 ms on 4 processors,
+  and 7.8 ms on 1 processor.
 - A boid that stops with an error does not start again, so a boid with
   an error at each step cannot stop its world.
 - The obstacles are in an index of cells, as the boids. A boid gets only

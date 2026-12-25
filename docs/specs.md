@@ -271,7 +271,7 @@ number: a boid that reads the positions `s` goes to `See(s)`.
 | `Commit(b)` | `b` runs and did not answer: it moves to the position of its plan. | `commit`: act (`handle_act/1`), then the write of the row |
 | `End` | Each boid that runs moved. | |
 | `Tick(b)` | `b` has a clock: it moves at its tick. | `tick` |
-| `Stop(b)` | The process of `b` stops, at each moment. | |
+| `Stop(b)` | The process of `b` stops, at each moment. | When no answer comes for some milliseconds, the caller looks for processes that are not alive, and waits only for the others. |
 
 | Invariant or property | What it says | The fault that it stops |
 |---|---|---|
