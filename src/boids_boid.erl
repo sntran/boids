@@ -213,9 +213,9 @@ boid with `grid => Name` can be only in the open cells of that grid.
   its movement stops it. Such an obstacle acts on a boid with no grid
   too, unless its terrain has the key `grid`: then it acts only on the
   boids of that land. A boid in a blocked obstacle goes to the nearest
-  place of its edge at the start of its next step. With `step/4` of
-  this module, give the obstacles in `Seen`: `#{obstacles =>
-  boids:obstacles(World)}`.
+  place of its edge at the start of its next step, when no wall of its
+  grid is on the way there. With `step/4` of this module, give the
+  obstacles in `Seen`: `#{obstacles => boids:obstacles(World)}`.
 - **Two dimensions.** A grid has two dimensions. A boid with three
   dimensions and a `grid` other than `none` is a bad option. An
   obstacle is a sphere in a world with three dimensions.
@@ -392,7 +392,13 @@ ok = boids:update(World, ox, #{body => #{radius => 1.0}}),
     one step at most, and each boid goes out at its next step.
   - A jam is possible. A crowd of blocked bodies at a narrow door can
     stop, as a real crowd does: keep the rule `separation`, which
-    gives each boid the space to move.
+    gives each boid the space to move. Two streams that meet in a
+    narrow way jam most: see the guide "Boid" for the measurements.
+  - The way out of a body is not a movement of the rules: in that step,
+    a boid can go farther than its `max_speed` permits.
+  - The walls of the grid come first. When a wall is on the way out of
+    a body, the boid stays in that body and makes its step there. Thus
+    a crowd pushes no boid into a wall.
   - A boid that goes exactly to the center of a blocked body stops at
     its edge, as at a wall.
   - `boids:populate/3` does not look at the bodies: two new boids can
@@ -1301,7 +1307,9 @@ box(_Seen) -> none.
 %%
 %% A boid in a blocked cell or in a blocked obstacle (a door closed on
 %% it, or it started there) goes to the nearest walkable place, and
-%% makes its step from there.
+%% makes its step from there. The walls of the grid come first: when a
+%% wall is on the way out of an obstacle or of a body, the boid makes its
+%% step in it.
 slide(Walls, From, Move, Vel, Contacts) ->
     To = boids_vec:add(From, Move),
     case Contacts > 0 andalso contact(Walls, From, To) of
@@ -1325,17 +1333,35 @@ contact({none, _Box, Circles, _Span}, From, To) ->
 contact({Grid, Box, Circles, Span}, From, To) ->
     case boids_grid:hit(Grid, From, To, Box, Span) of
         none ->
-            boids_body:hit(From, To, Circles);
+            outward(Grid, Box, Span, From, boids_body:hit(From, To, Circles));
         inside ->
             case boids_grid:nearest(Grid, From, Box, Span) of
                 none -> boids_body:hit(From, To, Circles);
                 Place -> {inside, Place}
             end;
         Edge = {At, _Normal} ->
-            case boids_body:hit(From, At, Circles) of
+            case outward(Grid, Box, Span, From, boids_body:hit(From, At, Circles)) of
                 none -> Edge;
                 Nearer -> Nearer
             end
+    end.
+
+%% A contact with a circle (boids_body:hit/3) that gives no place in a
+%% wall. A boid in a circle has no contact when a wall is on the line to
+%% the nearest place out of it. The place of a contact is a very short
+%% distance out of the circle: when that is in a wall, the boid has its
+%% contact where it is.
+outward(_Grid, _Box, _Span, _From, none) ->
+    none;
+outward(Grid, Box, Span, From, Contact) ->
+    {Place, Else} =
+        case Contact of
+            {inside, Out} -> {Out, none};
+            {At, Normal} -> {At, {From, Normal}}
+        end,
+    case boids_grid:hit(Grid, From, Place, Box, Span) of
+        none -> Contact;
+        _Wall -> Else
     end.
 
 %% A vector with no part into an edge (Normal has the length 1). A part
