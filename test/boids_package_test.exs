@@ -38,9 +38,21 @@ defmodule BoidsPackageTest do
     assert links == pages
   end
 
-  test "the CHANGELOG starts with the version of the package" do
-    [_, first] = Regex.run(~r/^## (\S+)/m, File.read!("CHANGELOG.md"))
-    assert first == Mix.Project.config()[:version]
+  test "the CHANGELOG starts with the version of the package, or with the changes after it" do
+    names = for [_, name] <- Regex.scan(~r/^## (.+)$/m, File.read!("CHANGELOG.md")), do: name
+    version = Mix.Project.config()[:version]
+    assert Enum.take(names, 1) == [version] or Enum.take(names, 2) == ["Unreleased", version]
+  end
+
+  test "a release comes after all the other jobs of CI" do
+    [_, jobs] = String.split(File.read!(".github/workflows/ci.yml"), "\njobs:\n")
+    names = for [_, name] <- Regex.scan(~r/^  ([a-z0-9-]+):$/m, jobs), do: name
+    [_, version] = String.split(jobs, "\n  version:\n")
+    [_, needs] = Regex.run(~r/^    needs: \[(.+)\]$/m, version)
+    assert length(names) > 2
+    assert Enum.sort(String.split(needs, ", ")) == Enum.sort(names -- ["version", "release"])
+    [_, release] = String.split(jobs, "\n  release:\n")
+    assert release =~ ~r/^    needs: version$/m
   end
 
   test "the lines of Install in the README are for the version of the package" do

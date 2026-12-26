@@ -34,31 +34,39 @@ CI (`.github/workflows/ci.yml`) runs for each push:
 
 ## Make a release
 
-The version is in one place, `src/boids.app.src`: Mix and rebar3 read it
-there. A test checks that the first part of the
-[CHANGELOG](../CHANGELOG.md) and the lines of "Install" in the
-[README](../README.md) are for that version.
+A release is a commit of `main` with a new version. The version is in one
+place, `src/boids.app.src`: Mix and rebar3 read it there.
 
-1. Write the new version in `src/boids.app.src`, and its changes in the
-   CHANGELOG. For a new minor version, change the lines of "Install" too.
-2. Merge the change into `main`, and wait for a green CI.
+1. Write the changes in the [CHANGELOG](../CHANGELOG.md). Between two
+   releases, they are in a first part with the name `Unreleased`.
+2. For the release, write the new version in `src/boids.app.src`, and give
+   the part `Unreleased` the name of that version. For a new minor
+   version, change the lines of "Install" in the [README](../README.md)
+   too. The tests check that the CHANGELOG and the README are for the
+   version.
 3. Look at the files and the data of the package. This sends nothing:
 
    ```sh
    mix hex.build
    ```
 
-4. Put the tag of the version on that commit. The links of HexDocs to the
-   source use the tag:
+4. Merge the change into `main`. When all the jobs of CI are green, the
+   job "Release on Hex" puts the tag of the version (`v0.1.0`) on the
+   commit, and publishes the package and its documentation. If the job
+   fails, run it again: it continues from the tag. When Hex has the
+   version of `main`, there is no release.
 
-   ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
+You can remove or change a version on Hex only in the first hour after its
+publication.
 
-5. Send the package and its documentation to Hex. The command shows the
-   package and asks before it sends:
+The job has no key. It works with two settings, which an owner makes one
+time:
 
-   ```sh
-   mix hex.publish
-   ```
+- **On GitHub:** Settings, Environments, an environment with the name
+  `release`. Its deployment branches are only `main`, so a workflow of
+  another branch cannot publish. With "Required reviewers", each release
+  waits until a person approves it.
+- **On Hex:** Settings, Workload identities of
+  [the package](https://hex.pm/packages/boids), a workload identity with
+  the repository owner `sntran`, the repository `boids`, the workflow
+  `ci.yml` and the environment `release`.

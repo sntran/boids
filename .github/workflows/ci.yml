@@ -27,8 +27,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a branch stops the run before it. On main, each commit has
+# a run of its own to the end: it can be a release (the job release).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -250,3 +252,85 @@ jobs:
         run: mix.com deps.get
       - name: Run the tests
         run: mix.com test --cover
+
+  # The release (docs/development.md, "Make a release"): a commit of main
+  # with a version that Hex does not have is a release, after all the jobs
+  # above are green. test/boids_package_test.exs checks that needs has all
+  # these jobs. The release is a part of this workflow, and not a workflow
+  # that starts after it: Hex refuses the event workflow_run.
+  version:
+    name: Version of the package
+    needs: [test, rebar3, examples-tests, tutorial, examples, beam-com]
+    if: github.ref == 'refs/heads/main' && github.repository == 'sntran/boids'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Ask Hex if it has the version
+        id: version
+        run: |
+          version=$(sed -nE 's/.*\{vsn, "([0-9A-Za-z.+-]+)"\}.*/\1/p' src/boids.app.src)
+          status=$(curl -sS --retry 5 -o /dev/null -w '%{http_code}' "https://hex.pm/api/packages/boids/releases/${version:?no version}")
+          case "$status" in
+            200) new=false ;;
+            404) new=true ;;
+            *) echo "::error::Hex gave the status $status for boids $version."; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          echo "boids $version, new on Hex: $new"
+
+  # The tag, the package and its documentation. There is no key: Hex
+  # trusts this workflow (ci.yml) in the environment release, and gives it
+  # a token for this package only (https://hex.pm/docs/workload-identity).
+  # The job has no cache, so its files come only from the commit and from
+  # mix.lock.
+  release:
+    name: Release on Hex
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    environment:
+      name: release
+      url: https://hex.pm/packages/boids/${{ needs.version.outputs.version }}
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
+        with:
+          otp-version: "29"
+          elixir-version: "1.20"
+      - name: Get the dependencies
+        run: mix deps.get
+      # An error in the package or in the pages stops the job before the tag.
+      - name: Build the package and its pages
+        run: |
+          mix hex.build
+          mix docs
+      # The links of HexDocs to the source use the tag. When the job runs
+      # again after an error, the tag is on this commit already.
+      - name: Put the tag of the version on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          commit=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
+          if [ -z "$commit" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+          elif [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::The tag $TAG is on the commit $commit, and not on $GITHUB_SHA."
+            exit 1
+          fi
+      - name: Publish the package and its pages
+        run: mix hex.publish --yes

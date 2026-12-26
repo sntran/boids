@@ -1,6 +1,8 @@
 /_build/
 /deps/
 /doc/
+# The package (mix hex.build).
+/boids-*.tar
 /cover/
 # The directories of the tmp_dir tag of ExUnit.
 /tmp/
